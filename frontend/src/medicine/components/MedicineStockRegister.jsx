@@ -264,6 +264,7 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
       'Physical Audit',
       '',
       '',
+      '',
     ];
 
     const headerRow2 = [
@@ -285,6 +286,7 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
       'Clg Qty',
       'No of Packs',
       'Physical',
+      'Pack Diff',
       'Difference',
     ];
 
@@ -294,6 +296,7 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
       const packSize = Number(it.packSize) > 0 ? Number(it.packSize) : 1;
       const physPacks = hasPhys ? calcPacksAndLoose(Number(pVal), packSize).packs : '';
       const diff = hasPhys ? Number((Number(pVal) - (it.closing?.total || 0)).toFixed(3)) : '';
+      const packDiff = hasPhys ? Number((diff / packSize).toFixed(2)) : '';
 
       return [
         it.name || '',
@@ -314,6 +317,7 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
         it.closing?.total ?? 0,
         physPacks,
         hasPhys ? Number(pVal) : '',
+        packDiff,
         diff,
       ];
     });
@@ -338,6 +342,7 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
       '',
       '',
       '',
+      '',
     ];
 
     const wsData = [headerRow1, headerRow2, ...dataRows, totalsRow];
@@ -353,7 +358,7 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
       { s: { r: 0, c: 10 }, e: { r: 1, c: 10 } },
       { s: { r: 0, c: 11 }, e: { r: 0, c: 12 } },
       { s: { r: 0, c: 13 }, e: { r: 0, c: 15 } },
-      { s: { r: 0, c: 16 }, e: { r: 0, c: 18 } },
+      { s: { r: 0, c: 16 }, e: { r: 0, c: 19 } },
     ];
 
     ws['!cols'] = [
@@ -373,6 +378,7 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
       { wch: 10 },
       { wch: 10 },
       { wch: 10 },
+      { wch: 11 },
       { wch: 11 },
       { wch: 11 },
       { wch: 11 },
@@ -595,7 +601,7 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
                 <th colSpan="3" className="py-1.5 px-2 bg-teal-100/70 text-teal-800 border-r border-slate-200">
                   Balance (Closing)
                 </th>
-                <th colSpan="3" className="py-1.5 px-2 bg-purple-100/70 text-purple-900">
+                <th colSpan="4" className="py-1.5 px-2 bg-purple-100/70 text-purple-900">
                   Physical Audit ⭐
                 </th>
               </tr>
@@ -647,6 +653,9 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
                 <th className="py-1.5 px-2 border-r border-slate-200 min-w-[80px] bg-purple-50 font-black text-purple-900">
                   Physical
                 </th>
+                <th className="py-1.5 px-1.5 border-r border-slate-200 min-w-[75px] bg-purple-50/70 font-bold text-purple-900">
+                  Pack Diff
+                </th>
                 <th className="py-1.5 px-2 min-w-[90px] bg-purple-50 font-black text-purple-900">
                   Difference
                 </th>
@@ -656,13 +665,13 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan="20" className="py-8 text-center text-slate-400">
+                  <td colSpan="21" className="py-8 text-center text-slate-400">
                     <span className="inline-block animate-spin mr-1">⏳</span> Loading stock register data...
                   </td>
                 </tr>
               ) : filteredItems.length === 0 ? (
                 <tr>
-                  <td colSpan="20" className="py-8 text-center text-slate-400">
+                  <td colSpan="21" className="py-8 text-center text-slate-400">
                     No medicine records found.
                   </td>
                 </tr>
@@ -673,6 +682,7 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
                   const packSize = Number(it.packSize) > 0 ? Number(it.packSize) : 1;
                   const physicalPacksVal = hasPhysical ? calcPacksAndLoose(Number(physicalVal), packSize).packs : '';
                   const diff = hasPhysical ? Number((Number(physicalVal) - (it.closing?.total || 0)).toFixed(3)) : null;
+                  const packDiff = diff !== null ? Number((diff / packSize).toFixed(2)) : null;
                   const hasMovement = (Number(it.received?.total) || 0) > 0 || (Number(it.issued?.total) || 0) > 0;
 
                   return (
@@ -782,7 +792,7 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
                           onChange={(e) => handlePhysicalPacksChange(it._id, e.target.value, packSize)}
                           placeholder={String(it.closing?.packs ?? 0)}
                           title={`Enter No of Packs (1 pack = ${packSize} ${formatUnit(it.unit)})`}
-                          className="w-14 h-6 text-center font-bold text-purple-900 px-1 py-0.5 bg-white border border-purple-200 rounded shadow-2xs focus:outline-none focus:ring-1 focus:ring-purple-400 font-mono text-xs"
+                          className="w-14 h-6 text-center font-bold text-purple-900 px-1 py-0.5 bg-white border border-purple-200 rounded shadow-2xs focus:outline-none focus:ring-1 focus:ring-purple-400 font-mono text-xs [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                         />
                       </td>
 
@@ -795,8 +805,27 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
                           value={physicalVal !== undefined ? physicalVal : ''}
                           onChange={(e) => handlePhysicalChange(it._id, e.target.value)}
                           placeholder={String(it.closing?.total ?? 0)}
-                          className="w-16 h-6 text-center font-bold text-purple-900 px-1 py-0.5 bg-white border border-purple-200 rounded shadow-2xs focus:outline-none focus:ring-1 focus:ring-purple-400 font-mono text-xs"
+                          className="w-16 h-6 text-center font-bold text-purple-900 px-1 py-0.5 bg-white border border-purple-200 rounded shadow-2xs focus:outline-none focus:ring-1 focus:ring-purple-400 font-mono text-xs [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                         />
+                      </td>
+
+                      {/* Pack Difference */}
+                      <td className="py-1 px-1.5 border-r border-slate-100 bg-purple-50/20 font-mono text-xs">
+                        {packDiff === null ? (
+                          <span className="text-slate-400">-</span>
+                        ) : Math.abs(diff) < 0.001 ? (
+                          <span className="inline-flex items-center px-1.5 py-0.2 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                            ✓ 0
+                          </span>
+                        ) : packDiff < 0 ? (
+                          <span className="inline-flex items-center px-1.5 py-0.2 rounded-full text-[10px] font-extrabold bg-rose-100 text-rose-800 border border-rose-200">
+                            {packDiff}
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center px-1.5 py-0.2 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-900 border border-amber-300">
+                            +{packDiff}
+                          </span>
+                        )}
                       </td>
 
                       {/* Difference */}
