@@ -560,6 +560,8 @@ export async function approveStockAudit(req, res) {
   }
 
   const adjustedItems = [];
+  const pendingBatchOps = [];
+  const pendingTxDocs = [];
 
   for (const item of audit.items) {
     const targetPhysical = Number(item.physicalQuantity);
@@ -587,14 +589,19 @@ export async function approveStockAudit(req, res) {
         if (avail <= 0) continue;
 
         const take = Number(Math.min(avail, remaining).toFixed(3));
+        const prevSnap = {
+          quantityAvailable: b.quantityAvailable,
+          auditAdjustmentQuantity: b.auditAdjustmentQuantity || 0,
+          status: b.status,
+        };
+
         b.quantityAvailable = Number(Math.max(0, avail - take).toFixed(3));
         b.auditAdjustmentQuantity = Number(((b.auditAdjustmentQuantity || 0) - take).toFixed(3));
         if (b.quantityAvailable === 0 && (b.quantityOnHold || 0) === 0 && b.status !== 'EXPIRED') {
           b.status = 'DEPLETED';
         }
-        await b.save();
 
-        await MedicineTransaction.create({
+        const txDoc = new MedicineTransaction({
           transactionType: 'ADJUSTMENT_OUT',
           medicine: item.medicine,
           batch: b._id,
@@ -608,7 +615,10 @@ export async function approveStockAudit(req, res) {
           performedBy: req.user._id,
           remarks: `Physical Audit Approved (${audit.date}) by ${req.user?.name || 'Admin'}`,
         });
+        await txDoc.validate();
 
+        pendingBatchOps.push({ batch: b, prevSnap });
+        pendingTxDocs.push(txDoc);
         remaining = Number((remaining - take).toFixed(3));
       }
       adjustedItems.push({ medicine: item.medicineName, delta });
@@ -620,14 +630,19 @@ export async function approveStockAudit(req, res) {
         batches[batches.length - 1];
 
       if (targetBatch) {
+        const prevSnap = {
+          quantityAvailable: targetBatch.quantityAvailable,
+          auditAdjustmentQuantity: targetBatch.auditAdjustmentQuantity || 0,
+          status: targetBatch.status,
+        };
+
         targetBatch.quantityAvailable = Number(((targetBatch.quantityAvailable || 0) + delta).toFixed(3));
         targetBatch.auditAdjustmentQuantity = Number(((targetBatch.auditAdjustmentQuantity || 0) + delta).toFixed(3));
         if (targetBatch.status === 'DEPLETED' && targetBatch.quantityAvailable > 0) {
           targetBatch.status = 'AVAILABLE';
         }
-        await targetBatch.save();
 
-        await MedicineTransaction.create({
+        const txDoc = new MedicineTransaction({
           transactionType: 'ADJUSTMENT_IN',
           medicine: item.medicine,
           batch: targetBatch._id,
@@ -641,17 +656,40 @@ export async function approveStockAudit(req, res) {
           performedBy: req.user._id,
           remarks: `Physical Audit Approved (${audit.date}) by ${req.user?.name || 'Admin'}`,
         });
+        await txDoc.validate();
 
+        pendingBatchOps.push({ batch: targetBatch, prevSnap });
+        pendingTxDocs.push(txDoc);
         adjustedItems.push({ medicine: item.medicineName, delta });
       }
     }
   }
 
-  audit.status = 'APPROVED';
-  audit.approvedBy = req.user?._id || null;
-  audit.approvedByName = req.user?.name || req.user?.username || 'Admin';
-  audit.approvedAt = new Date();
-  await audit.save();
+  // Commit all batch updates and transactions; roll back batches if any write fails
+  const savedBatches = [];
+  try {
+    for (const op of pendingBatchOps) {
+      await op.batch.save();
+      savedBatches.push(op);
+    }
+    if (pendingTxDocs.length > 0) {
+      await MedicineTransaction.insertMany(pendingTxDocs);
+    }
+
+    audit.status = 'APPROVED';
+    audit.approvedBy = req.user?._id || null;
+    audit.approvedByName = req.user?.name || req.user?.username || 'Admin';
+    audit.approvedAt = new Date();
+    await audit.save();
+  } catch (err) {
+    for (const op of savedBatches) {
+      op.batch.quantityAvailable = op.prevSnap.quantityAvailable;
+      op.batch.auditAdjustmentQuantity = op.prevSnap.auditAdjustmentQuantity;
+      op.batch.status = op.prevSnap.status;
+      await op.batch.save().catch(() => {});
+    }
+    throw err;
+  }
 
   res.json({
     success: true,
