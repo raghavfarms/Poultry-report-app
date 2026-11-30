@@ -17,6 +17,19 @@ function formatUnit(unit = '') {
   return trimmed;
 }
 
+function calcPacksAndLoose(qty, packSize) {
+  const size = Number(packSize) > 0 ? Number(packSize) : 1;
+  const q = Number(qty) || 0;
+  const exactPacks = q / size;
+  const rounded = Math.round(exactPacks);
+  if (Math.abs(exactPacks - rounded) < 0.0001) {
+    return { packs: rounded, loose: 0 };
+  }
+  const packs = Math.floor(exactPacks + 0.00001);
+  const loose = Number(Math.max(0, q - packs * size).toFixed(3));
+  return { packs, loose };
+}
+
 export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
   const [farm, setFarm] = useState(selectedFarm || '');
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
@@ -91,8 +104,8 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
       const existingTotal = prev[medicineId];
       const hasExisting = existingTotal !== undefined && existingTotal !== '';
       const existingLoose =
-        hasExisting && size > 1
-          ? Number((Number(existingTotal) % size).toFixed(3))
+        hasExisting && size > 0
+          ? calcPacksAndLoose(Number(existingTotal), size).loose
           : 0;
       const newTotal = Number((numPacks * size + existingLoose).toFixed(3));
       return {
@@ -279,7 +292,7 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
       const pVal = physicalCounts[it._id];
       const hasPhys = pVal !== undefined && pVal !== '';
       const packSize = Number(it.packSize) > 0 ? Number(it.packSize) : 1;
-      const physPacks = hasPhys ? Math.floor(Number(pVal) / packSize) : '';
+      const physPacks = hasPhys ? calcPacksAndLoose(Number(pVal), packSize).packs : '';
       const diff = hasPhys ? Number((Number(pVal) - (it.closing?.total || 0)).toFixed(3)) : '';
 
       return [
@@ -658,7 +671,7 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
                   const physicalVal = physicalCounts[it._id];
                   const hasPhysical = physicalVal !== undefined && physicalVal !== '';
                   const packSize = Number(it.packSize) > 0 ? Number(it.packSize) : 1;
-                  const physicalPacksVal = hasPhysical ? Math.floor(Number(physicalVal) / packSize) : '';
+                  const physicalPacksVal = hasPhysical ? calcPacksAndLoose(Number(physicalVal), packSize).packs : '';
                   const diff = hasPhysical ? Number((Number(physicalVal) - (it.closing?.total || 0)).toFixed(3)) : null;
                   const hasMovement = (Number(it.received?.total) || 0) > 0 || (Number(it.issued?.total) || 0) > 0;
 
