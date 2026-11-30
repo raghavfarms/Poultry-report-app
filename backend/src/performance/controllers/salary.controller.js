@@ -30,9 +30,9 @@ function computeWorkerMonthlyStats({
   workerEvals,
   gradeDoc,
   totalMaxPoints,
-  minGradeAScore,
-  minGradeBScore,
-  minGradeCScore,
+  percentA,
+  percentB,
+  percentC,
   month,
   daysInMonth,
   todayDate,
@@ -126,25 +126,27 @@ function computeWorkerMonthlyStats({
   let averageScore = 0;
   let totalEarnedPoints = 0;
   let totalPossiblePoints = 0;
+  let percentage = 0;
   if (hasWorkingRating && effectiveEvaluationDays > 0) {
     averageScore = Math.round((dailyAveragesSum / effectiveEvaluationDays) * 10) / 10;
     totalEarnedPoints = Math.round(dailyAveragesSum * 10) / 10;
     totalPossiblePoints = effectiveEvaluationDays * totalMaxPoints;
+    percentage = totalPossiblePoints > 0 ? Math.round((totalEarnedPoints / totalPossiblePoints) * 1000) / 10 : 0;
   }
 
   let finalGrade = 'NO_DATA';
   if (gradeDoc?.overrideGrade) {
     finalGrade = gradeDoc.overrideGrade;
   } else if (hasWorkingRating && effectiveEvaluationDays > 0) {
-    if (averageScore >= minGradeAScore) {
+    if (percentage >= percentA) {
       if (absentDays <= 1) {
         finalGrade = 'A';
       } else {
         finalGrade = 'B';
       }
-    } else if (averageScore >= minGradeBScore) {
+    } else if (percentage >= percentB) {
       finalGrade = 'B';
-    } else if (averageScore >= minGradeCScore) {
+    } else if (percentage >= percentC) {
       finalGrade = 'C';
     } else {
       finalGrade = 'D';
@@ -159,6 +161,7 @@ function computeWorkerMonthlyStats({
     averageScore,
     totalEarnedPoints,
     totalPossiblePoints,
+    percentage,
     finalGrade,
   };
 }
@@ -187,9 +190,6 @@ export async function getComputedMonthlyGradesMap(firmId, month) {
   const percentA = config.gradeRules?.gradeA?.minPercentage || 85;
   const percentB = config.gradeRules?.gradeB?.minPercentage || 77;
   const percentC = (config.gradeRules?.gradeC?.minPercentage > 0) ? config.gradeRules.gradeC.minPercentage : 50;
-  const minGradeAScore = Math.round(totalMaxPoints * (percentA / 100));
-  const minGradeBScore = Math.round(totalMaxPoints * (percentB / 100));
-  const minGradeCScore = Math.round(totalMaxPoints * (percentC / 100));
 
   const todayDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
   const [yearStr, monthStr] = month.split('-');
@@ -228,9 +228,9 @@ export async function getComputedMonthlyGradesMap(firmId, month) {
       workerEvals: evalsByWorker.get(wId) || [],
       gradeDoc: gradeMap.get(wId),
       totalMaxPoints,
-      minGradeAScore,
-      minGradeBScore,
-      minGradeCScore,
+      percentA,
+      percentB,
+      percentC,
       month,
       daysInMonth,
       todayDate,
@@ -272,9 +272,6 @@ export async function getMonthlySalarySummary(req, res) {
   const percentA = config.gradeRules?.gradeA?.minPercentage || 85;
   const percentB = config.gradeRules?.gradeB?.minPercentage || 77;
   const percentC = (config.gradeRules?.gradeC?.minPercentage > 0) ? config.gradeRules.gradeC.minPercentage : 50;
-  const minGradeAScore = Math.round(totalMaxPoints * (percentA / 100));
-  const minGradeBScore = Math.round(totalMaxPoints * (percentB / 100));
-  const minGradeCScore = Math.round(totalMaxPoints * (percentC / 100));
 
   // Fetch all attendance sessions in this month strictly read-only
   const todayDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
@@ -342,6 +339,7 @@ export async function getMonthlySalarySummary(req, res) {
       averageScore,
       totalEarnedPoints,
       totalPossiblePoints,
+      percentage,
       finalGrade,
     } = computeWorkerMonthlyStats({
       w,
@@ -349,9 +347,9 @@ export async function getMonthlySalarySummary(req, res) {
       workerEvals: evalsByWorker.get(wId) || [],
       gradeDoc,
       totalMaxPoints,
-      minGradeAScore,
-      minGradeBScore,
-      minGradeCScore,
+      percentA,
+      percentB,
+      percentC,
       month,
       daysInMonth,
       todayDate,
@@ -430,6 +428,7 @@ export async function getMonthlySalarySummary(req, res) {
       averageScore,
       totalEarnedPoints,
       totalPossiblePoints,
+      percentage,
       finalGrade,
       isGradeOverridden: Boolean(gradeDoc?.overrideGrade),
       gradeRemarks: gradeDoc?.remarks || '',
@@ -453,9 +452,6 @@ export async function getMonthlySalarySummary(req, res) {
       percentA,
       percentB,
       percentC,
-      minGradeAScore,
-      minGradeBScore,
-      minGradeCScore,
     },
     workers: rows,
   });

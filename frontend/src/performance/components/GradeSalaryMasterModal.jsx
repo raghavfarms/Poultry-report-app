@@ -336,7 +336,7 @@ export default function GradeSalaryMasterModal({ isOpen, onClose }) {
                           Grade A
                         </span>
                         <span className="text-xs font-bold text-emerald-900 truncate">
-                          Score {calculatedMinA}–{totalWeight} pts
+                          Score ≥ {percentages.gradeA}%
                         </span>
                       </div>
 
@@ -369,7 +369,7 @@ export default function GradeSalaryMasterModal({ isOpen, onClose }) {
                           Grade B
                         </span>
                         <span className="text-xs font-bold text-amber-950 truncate">
-                          Score {calculatedMinB}–{calculatedMaxB} pts
+                          Score {percentages.gradeB}% – {Math.max(Number(percentages.gradeB) || 0, (Number(percentages.gradeA) || 0) - 0.1).toFixed(1).replace(/\.0$/, '')}%
                         </span>
                       </div>
 
@@ -402,7 +402,7 @@ export default function GradeSalaryMasterModal({ isOpen, onClose }) {
                           Grade C
                         </span>
                         <span className="text-xs font-bold text-rose-950 truncate">
-                          Score {calculatedMinC}–{calculatedMaxC} pts
+                          Score {percentages.gradeC}% – {Math.max(Number(percentages.gradeC) || 0, (Number(percentages.gradeB) || 0) - 0.1).toFixed(1).replace(/\.0$/, '')}%
                         </span>
                       </div>
 
@@ -435,7 +435,7 @@ export default function GradeSalaryMasterModal({ isOpen, onClose }) {
                           Grade D (BlackList)
                         </span>
                         <span className="text-xs font-bold text-slate-200 truncate">
-                          Score below {calculatedMinC} pts
+                          Score below {percentages.gradeC}%
                         </span>
                       </div>
 
@@ -450,7 +450,7 @@ export default function GradeSalaryMasterModal({ isOpen, onClose }) {
 
                   {/* Dynamic summary indicator - Compact */}
                   <div className="rounded-md bg-slate-50 p-2 text-center text-[10px] text-slate-500 border border-slate-200">
-                    💡 <strong>{summary.totalQuestions}</strong> operational questions, <strong>{totalWeight} total pts</strong>. Points auto-calculate from percentages.
+                    💡 <strong>{summary.totalQuestions}</strong> operational questions (<strong>{totalWeight} pts/day</strong>). Monthly grades are calculated directly from exact <strong>%</strong> (Earned ÷ Total × 100).
                   </div>
                 </div>
               )}

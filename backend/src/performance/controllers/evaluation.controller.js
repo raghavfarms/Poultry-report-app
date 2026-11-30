@@ -101,23 +101,21 @@ function calculateDailyPerformance(answers, config, attendanceStatus, isDriverOr
   // Daily score directly in points earned
   let dailyScore = totalPoints;
 
-  // Dynamically calculate grade thresholds based on total points of active operational questions
+  // Dynamically calculate grade directly from exact percentage of active operational questions
   const effectiveMax = maxPossiblePoints || 9;
   const percentA = config?.gradeRules?.gradeA?.minPercentage || 85;
   const percentB = config?.gradeRules?.gradeB?.minPercentage || 77;
   const percentC = (config?.gradeRules?.gradeC?.minPercentage > 0) ? config.gradeRules.gradeC.minPercentage : 50;
-  const minGradeA = Math.round(effectiveMax * (percentA / 100));
-  const minGradeB = Math.round(effectiveMax * (percentB / 100));
-  const minGradeC = Math.round(effectiveMax * (percentC / 100));
+  const dailyPercentage = effectiveMax > 0 ? (dailyScore / effectiveMax) * 100 : 0;
 
   let grade = 'D';
   if (hasCriticalViolation) {
     grade = config?.criticalViolationGrade || 'D';
-  } else if (dailyScore >= minGradeA) {
+  } else if (dailyPercentage >= percentA) {
     grade = 'A';
-  } else if (dailyScore >= minGradeB) {
+  } else if (dailyPercentage >= percentB) {
     grade = 'B';
-  } else if (dailyScore >= minGradeC) {
+  } else if (dailyPercentage >= percentC) {
     grade = 'C';
   } else {
     grade = 'D';

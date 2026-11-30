@@ -260,16 +260,16 @@ export default function WorkersSalaryTab({ firms, selectedFirmId, onFirmChange, 
                     <td className="px-2 py-3 text-center font-bold text-sky-700">{w.halfDays}</td>
                     <td className="px-2 py-3 text-center font-bold text-red-600">{w.absentDays}</td>
 
-                    {/* Numerical Average Score */}
+                    {/* Numerical Percentage Score */}
                     <td className="px-3 py-3 text-center">
                       {w.evaluationDays > 0 ? (
                         <div className="flex flex-col items-center justify-center">
                           <span className="font-black text-slate-800 text-sm leading-tight">
-                            {w.averageScore} / {totalMaxPoints}
+                            {w.percentage ?? 0}%
                           </span>
                           <span
                             className="text-[10px] font-semibold text-slate-500 mt-0.5 tracking-tight"
-                            title={`${w.totalEarnedPoints} points earned out of ${w.totalPossiblePoints} max points across ${w.evaluationDays} evaluated days`}
+                            title={`${w.totalEarnedPoints} ÷ ${w.totalPossiblePoints} × 100 = ${w.percentage ?? 0}% across ${w.evaluationDays} evaluated days`}
                           >
                             ({w.totalEarnedPoints} / {w.totalPossiblePoints} pts • {w.evaluationDays}d)
                           </span>
@@ -339,11 +339,11 @@ export default function WorkersSalaryTab({ firms, selectedFirmId, onFirmChange, 
                 <span className="font-semibold text-slate-800">{gradeModal.worker?.designationName}</span>
               </div>
               <div className="flex items-center justify-between text-slate-600">
-                <span>Monthly Avg Score:</span>
+                <span>Monthly Score:</span>
                 <span className="font-black text-slate-900">
                   {gradeModal.worker?.evaluationDays > 0 ? (
                     <span>
-                      {gradeModal.worker.averageScore} / {totalMaxPoints}{' '}
+                      {gradeModal.worker.percentage ?? 0}%{' '}
                       <span className="text-[11px] font-medium text-slate-500">
                         ({gradeModal.worker.totalEarnedPoints} / {gradeModal.worker.totalPossiblePoints} pts • {gradeModal.worker.evaluationDays}d)
                       </span>
