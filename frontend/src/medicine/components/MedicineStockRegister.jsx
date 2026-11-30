@@ -76,6 +76,32 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
     }));
   };
 
+  // Handle physical packs change -> syncs Physical total (preserving any existing loose qty)
+  const handlePhysicalPacksChange = (medicineId, packsVal, packSize) => {
+    const size = Number(packSize) > 0 ? Number(packSize) : 1;
+    if (packsVal === '') {
+      setPhysicalCounts((prev) => ({
+        ...prev,
+        [medicineId]: '',
+      }));
+      return;
+    }
+    const numPacks = Math.max(0, Number(packsVal) || 0);
+    setPhysicalCounts((prev) => {
+      const existingTotal = prev[medicineId];
+      const hasExisting = existingTotal !== undefined && existingTotal !== '';
+      const existingLoose =
+        hasExisting && size > 1
+          ? Number((Number(existingTotal) % size).toFixed(3))
+          : 0;
+      const newTotal = Number((numPacks * size + existingLoose).toFixed(3));
+      return {
+        ...prev,
+        [medicineId]: newTotal,
+      };
+    });
+  };
+
   // Filter items by search and sort: moved items (Received > 0 or Issued > 0) on top, then alphabetical
   const filteredItems = useMemo(() => {
     const rawList = data.items || [];
@@ -224,6 +250,7 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
       '',
       'Physical Audit',
       '',
+      '',
     ];
 
     const headerRow2 = [
@@ -243,6 +270,7 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
       'No of Packs',
       'Loose Qty',
       'Clg Qty',
+      'No of Packs',
       'Physical',
       'Difference',
     ];
@@ -250,6 +278,8 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
     const dataRows = filteredItems.map((it) => {
       const pVal = physicalCounts[it._id];
       const hasPhys = pVal !== undefined && pVal !== '';
+      const packSize = Number(it.packSize) > 0 ? Number(it.packSize) : 1;
+      const physPacks = hasPhys ? Math.floor(Number(pVal) / packSize) : '';
       const diff = hasPhys ? Number((Number(pVal) - (it.closing?.total || 0)).toFixed(3)) : '';
 
       return [
@@ -269,6 +299,7 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
         it.closing?.packs ?? 0,
         it.closing?.loose ?? 0,
         it.closing?.total ?? 0,
+        physPacks,
         hasPhys ? Number(pVal) : '',
         diff,
       ];
@@ -293,6 +324,7 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
       summary.totalClosing,
       '',
       '',
+      '',
     ];
 
     const wsData = [headerRow1, headerRow2, ...dataRows, totalsRow];
@@ -308,7 +340,7 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
       { s: { r: 0, c: 10 }, e: { r: 1, c: 10 } },
       { s: { r: 0, c: 11 }, e: { r: 0, c: 12 } },
       { s: { r: 0, c: 13 }, e: { r: 0, c: 15 } },
-      { s: { r: 0, c: 16 }, e: { r: 0, c: 17 } },
+      { s: { r: 0, c: 16 }, e: { r: 0, c: 18 } },
     ];
 
     ws['!cols'] = [
@@ -328,6 +360,7 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
       { wch: 10 },
       { wch: 10 },
       { wch: 10 },
+      { wch: 11 },
       { wch: 11 },
       { wch: 11 },
     ];
@@ -549,7 +582,7 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
                 <th colSpan="3" className="py-1.5 px-2 bg-teal-100/70 text-teal-800 border-r border-slate-200">
                   Balance (Closing)
                 </th>
-                <th colSpan="2" className="py-1.5 px-2 bg-purple-100/70 text-purple-900">
+                <th colSpan="3" className="py-1.5 px-2 bg-purple-100/70 text-purple-900">
                   Physical Audit ⭐
                 </th>
               </tr>
@@ -595,6 +628,9 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
                 </th>
 
                 {/* Physical Audit */}
+                <th className="py-1.5 px-1.5 border-r border-slate-200 min-w-[65px] bg-purple-50/70 font-bold text-purple-900">
+                  No of Packs
+                </th>
                 <th className="py-1.5 px-2 border-r border-slate-200 min-w-[80px] bg-purple-50 font-black text-purple-900">
                   Physical
                 </th>
@@ -607,13 +643,13 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan="19" className="py-8 text-center text-slate-400">
+                  <td colSpan="20" className="py-8 text-center text-slate-400">
                     <span className="inline-block animate-spin mr-1">⏳</span> Loading stock register data...
                   </td>
                 </tr>
               ) : filteredItems.length === 0 ? (
                 <tr>
-                  <td colSpan="19" className="py-8 text-center text-slate-400">
+                  <td colSpan="20" className="py-8 text-center text-slate-400">
                     No medicine records found.
                   </td>
                 </tr>
@@ -621,6 +657,8 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
                 filteredItems.map((it, idx) => {
                   const physicalVal = physicalCounts[it._id];
                   const hasPhysical = physicalVal !== undefined && physicalVal !== '';
+                  const packSize = Number(it.packSize) > 0 ? Number(it.packSize) : 1;
+                  const physicalPacksVal = hasPhysical ? Math.floor(Number(physicalVal) / packSize) : '';
                   const diff = hasPhysical ? Number((Number(physicalVal) - (it.closing?.total || 0)).toFixed(3)) : null;
                   const hasMovement = (Number(it.received?.total) || 0) > 0 || (Number(it.issued?.total) || 0) > 0;
 
@@ -719,6 +757,20 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
                       </td>
                       <td className="py-1.5 px-1.5 border-r border-slate-100 font-extrabold text-teal-900 bg-teal-50/40 font-mono">
                         {it.closing?.total ?? 0}
+                      </td>
+
+                      {/* Physical Audit - No of Packs (Input) */}
+                      <td className="py-1 px-1.5 border-r border-slate-100 bg-purple-50/20">
+                        <input
+                          type="number"
+                          step="1"
+                          min="0"
+                          value={physicalPacksVal}
+                          onChange={(e) => handlePhysicalPacksChange(it._id, e.target.value, packSize)}
+                          placeholder={String(it.closing?.packs ?? 0)}
+                          title={`Enter No of Packs (1 pack = ${packSize} ${formatUnit(it.unit)})`}
+                          className="w-14 h-6 text-center font-bold text-purple-900 px-1 py-0.5 bg-white border border-purple-200 rounded shadow-2xs focus:outline-none focus:ring-1 focus:ring-purple-400 font-mono text-xs"
+                        />
                       </td>
 
                       {/* Physical Audit (Input) */}
