@@ -147,7 +147,7 @@ export async function getDashboardStats(req, res) {
   for (const b of batches) {
     // Ultra-fast in-memory reconciliation
     const batchIssuedSum = issuesMap.get(String(b._id)) || 0;
-    const correctQty = Math.max(0, (b.initialQuantity || 0) - batchIssuedSum - (b.disposedQuantity || 0) - (b.transferredOutQuantity || 0) - (b.quantityOnHold || 0));
+    const correctQty = Math.max(0, (b.initialQuantity || 0) - batchIssuedSum - (b.disposedQuantity || 0) - (b.transferredOutQuantity || 0) - (b.quantityOnHold || 0) + (b.auditAdjustmentQuantity || 0));
     if (b.quantityAvailable !== correctQty) {
       reconciliationUpdates.push(
         MedicineBatch.updateOne(
@@ -650,8 +650,8 @@ export async function getBatchTraceability(req, res) {
   const finalOnHold = Math.max(batch.quantityOnHold || 0, totalPendingHold);
   const finalDisposed = batch.disposedQuantity || 0;
 
-  // Self-heal: ensure batch.quantityAvailable matches initialQuantity - totalIssuedQty - disposed - transferred - onHold
-  const correctAvailable = Math.max(0, (batch.initialQuantity || 0) - totalIssuedQty - finalDisposed - finalTransferredOut - finalOnHold);
+  // Self-heal: ensure batch.quantityAvailable matches initialQuantity - totalIssuedQty - disposed - transferred - onHold + auditAdjustment
+  const correctAvailable = Math.max(0, (batch.initialQuantity || 0) - totalIssuedQty - finalDisposed - finalTransferredOut - finalOnHold + (batch.auditAdjustmentQuantity || 0));
   if (batch.quantityAvailable !== correctAvailable) {
     await MedicineBatch.updateOne(
       { _id: batch._id },

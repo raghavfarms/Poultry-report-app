@@ -72,6 +72,7 @@ const medicineBatchSchema = new mongoose.Schema(
     },
     transferredOutQuantity: { type: Number, default: 0, min: 0 },
     disposedQuantity: { type: Number, default: 0, min: 0 },
+    auditAdjustmentQuantity: { type: Number, default: 0 },
     disposals: [{
       quantity: { type: Number, required: true },
       performedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },

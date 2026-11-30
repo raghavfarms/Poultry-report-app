@@ -30,7 +30,12 @@ function calcPacksAndLoose(qty, packSize) {
   return { packs, loose };
 }
 
-export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
+export default function MedicineStockRegister({
+  selectedFarm,
+  firms = [],
+  onAuditSubmitted,
+  refreshTrigger = 0,
+}) {
   const [farm, setFarm] = useState(selectedFarm || '');
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [search, setSearch] = useState('');
@@ -79,7 +84,7 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
 
   useEffect(() => {
     loadRegister();
-  }, [farm, date]);
+  }, [farm, date, refreshTrigger]);
 
   // Handle physical count change
   const handlePhysicalChange = (medicineId, val) => {
@@ -189,31 +194,40 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
     };
   }, [filteredItems, physicalCounts]);
 
-  // Save audit counts to backend
+  // Submit physical audit counts to Admin for approval
   const handleSaveAudit = async () => {
     try {
       setSavingAudit(true);
       setError('');
       setSaveSuccessMsg('');
 
-      const auditItems = (data.items || []).map((it) => {
-        const pVal = physicalCounts[it._id];
-        const hasPhys = pVal !== undefined && pVal !== '';
-        const physical = hasPhys ? Number(pVal) : null;
-        const diff = hasPhys ? Number((physical - (it.closing?.total || 0)).toFixed(3)) : 0;
-        return {
-          medicine: it._id,
-          name: it.name,
-          packSize: it.packSize,
-          unit: it.unit,
-          openingQuantity: it.opening?.total || 0,
-          receivedQuantity: it.received?.total || 0,
-          issuedQuantity: it.issued?.total || 0,
-          closingQuantity: it.closing?.total || 0,
-          physicalQuantity: physical !== null ? physical : it.closing?.total || 0,
-          difference: diff,
-        };
-      });
+      const auditItems = (data.items || [])
+        .filter((it) => {
+          const pVal = physicalCounts[it._id];
+          return pVal !== undefined && pVal !== '';
+        })
+        .map((it) => {
+          const physical = Number(physicalCounts[it._id]);
+          const diff = Number((physical - (it.closing?.total || 0)).toFixed(3));
+          return {
+            medicine: it._id,
+            name: it.name,
+            packSize: it.packSize,
+            unit: it.unit,
+            openingQuantity: it.opening?.total || 0,
+            receivedQuantity: it.received?.total || 0,
+            issuedQuantity: it.issued?.total || 0,
+            closingQuantity: it.closing?.total || 0,
+            physicalQuantity: physical,
+            difference: diff,
+          };
+        });
+
+      if (auditItems.length === 0) {
+        setError('Please enter physical count for at least one medicine before submitting.');
+        setSavingAudit(false);
+        return;
+      }
 
       const res = await saveStockAuditApi({
         farm,
@@ -222,14 +236,19 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
       });
 
       if (res && res.success) {
-        setSaveSuccessMsg(`✓ Saved audit for ${date}`);
-        setData((prev) => ({ ...prev, auditStatus: 'SUBMITTED' }));
-        setTimeout(() => setSaveSuccessMsg(''), 4000);
+        setSaveSuccessMsg(`✓ Submitted ${auditItems.length} medicine(s) to Admin for approval (${date})`);
+        setData((prev) => ({
+          ...prev,
+          auditStatus: 'PENDING_APPROVAL',
+          rejectionReason: '',
+        }));
+        if (onAuditSubmitted) onAuditSubmitted();
+        setTimeout(() => setSaveSuccessMsg(''), 5000);
       } else {
-        setError(res?.message || 'Failed to save stock audit');
+        setError(res?.message || 'Failed to submit stock audit');
       }
     } catch (err) {
-      setError(err?.message || 'Error saving stock audit');
+      setError(err?.message || 'Error submitting stock audit');
     } finally {
       setSavingAudit(false);
     }
@@ -444,15 +463,15 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
               </button>
             </div>
 
-            {/* Save Audit on Mobile: Half-width directly after Date */}
+            {/* Submit Audit on Mobile: Half-width directly after Date */}
             <button
               type="button"
               onClick={handleSaveAudit}
               disabled={savingAudit}
               className="sm:hidden w-full h-9 inline-flex items-center justify-center gap-1 px-2.5 bg-emerald-600 text-white hover:bg-emerald-700 text-xs font-bold rounded-lg shadow-2xs transition cursor-pointer disabled:opacity-50"
-              title="Save physical stock counts to database"
+              title="Submit physical stock counts to Admin for approval"
             >
-              <span>💾</span> {savingAudit ? 'Saving...' : 'Save Audit'}
+              <span>📤</span> {savingAudit ? 'Submitting...' : 'Submit Audit'}
             </button>
           </div>
 
@@ -518,9 +537,9 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
             onClick={handleSaveAudit}
             disabled={savingAudit}
             className="inline-flex items-center justify-center gap-1 px-3 py-1 bg-emerald-600 text-white hover:bg-emerald-700 text-xs font-bold rounded-lg shadow-2xs transition cursor-pointer disabled:opacity-50"
-            title="Save physical stock counts to database"
+            title="Submit physical stock counts to Admin for approval"
           >
-            <span>💾</span> {savingAudit ? 'Saving...' : 'Save Audit'}
+            <span>📤</span> {savingAudit ? 'Submitting...' : 'Submit Audit'}
           </button>
         </div>
       </div>
@@ -529,7 +548,13 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
       {saveSuccessMsg && (
         <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold px-3 py-1.5 rounded-lg flex items-center justify-between">
           <span>{saveSuccessMsg}</span>
-          <span className="text-[10px] text-emerald-600 uppercase font-bold">Status: Saved</span>
+          <span className="text-[10px] text-amber-700 uppercase font-bold">Pending Admin Approval</span>
+        </div>
+      )}
+      {data.auditStatus === 'REJECTED' && data.rejectionReason && (
+        <div className="bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold px-3 py-1.5 rounded-lg flex items-center justify-between">
+          <span>❌ Audit Rejected by Admin ({data.approvedByName || 'Admin'}): <strong>{data.rejectionReason}</strong></span>
+          <span className="text-[10px] text-rose-600 font-bold">Edit & re-submit</span>
         </div>
       )}
       {error && (
@@ -549,6 +574,21 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
             <span className="font-bold text-slate-800 flex items-center gap-1.5">
               <span>📑</span> Stock Register: <span className="font-mono text-emerald-700">{date}</span>
             </span>
+            {data.auditStatus === 'PENDING_APPROVAL' && (
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200">
+                ⏳ Pending Admin Approval
+              </span>
+            )}
+            {(data.auditStatus === 'APPROVED' || data.auditStatus === 'RECONCILED') && (
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
+                ✅ Approved{data.approvedByName ? ` by ${data.approvedByName}` : ''}
+              </span>
+            )}
+            {data.auditStatus === 'REJECTED' && (
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-200">
+                ❌ Rejected
+              </span>
+            )}
             {data.auditStatus === 'SUBMITTED' && (
               <span className="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
                 Audited

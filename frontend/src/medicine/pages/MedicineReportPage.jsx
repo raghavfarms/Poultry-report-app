@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import { exportReportToPdf } from '../../utils/exportPdf.js';
 import { formatStockDisplay, formatUnit, getPackagingPlural, formatPackAndLoose } from '../utils/packagingHelper.js';
-import { fetchDashboardStats, fetchBatchTraceability, updateBatchApi, deleteBatchApi } from '../api/reportApi.js';
+import { fetchDashboardStats, fetchBatchTraceability, updateBatchApi, deleteBatchApi, fetchPendingAuditsApi } from '../api/reportApi.js';
 import { fetchMedicines } from '../api/medicineApi.js';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
@@ -237,10 +237,12 @@ export default function MedicineReportPage() {
   const canAccessTraceAndAction = ['admin', 'developer'].includes(user?.role);
   const canTransferStock = ['admin', 'developer'].includes(user?.role) || user?.permissions?.medicine_transfer === true;
 
-  // Transfer Modals & Notification State
+  // Transfer & Audit Modals & Notification State
   const [isTransferModalOpen, setIsTransferModalOpen] = useState(false);
   const [isInboxModalOpen, setIsInboxModalOpen] = useState(false);
   const [pendingTransfers, setPendingTransfers] = useState([]);
+  const [pendingAudits, setPendingAudits] = useState([]);
+  const [stockRegisterRefreshKey, setStockRegisterRefreshKey] = useState(0);
 
   const loadPendingTransfers = async () => {
     if (!canTransferStock) return;
@@ -250,7 +252,16 @@ export default function MedicineReportPage() {
     } catch (err) {
       console.error('Failed to load pending transfers:', err);
     }
-  };    
+  };
+
+  const loadPendingAudits = async () => {
+    try {
+      const res = await fetchPendingAuditsApi(selectedFarm ? { farm: selectedFarm } : {});
+      setPendingAudits(res.audits || []);
+    } catch (err) {
+      console.error('Failed to load pending audits:', err);
+    }
+  };
 
   const incomingTransferCount = React.useMemo(() => {
     if (!selectedFarm) return pendingTransfers.length;
@@ -268,10 +279,14 @@ export default function MedicineReportPage() {
 
   useEffect(() => {
     loadPendingTransfers();
-    // Poll pending transfers every 30 seconds
-    const interval = setInterval(loadPendingTransfers, 30000);
+    loadPendingAudits();
+    // Poll pending transfers & audits every 30 seconds
+    const interval = setInterval(() => {
+      loadPendingTransfers();
+      loadPendingAudits();
+    }, 30000);
     return () => clearInterval(interval);
-  }, [canTransferStock]);
+  }, [canTransferStock, selectedFarm]);
 
   useEffect(() => {
     if (!canAccessTraceAndAction && activeTab === 'traceability') {
@@ -987,36 +1002,39 @@ export default function MedicineReportPage() {
             {isAdmin && (
               <div className="flex items-center gap-1 shrink-0">
                 {/* Transfer Notification Bell / Chat Icon */}
-                {canTransferStock && (
+                {(canTransferStock || isAdminUser || pendingAudits.length > 0) && (
                   <button
                     type="button"
                     onClick={() => setIsInboxModalOpen(true)}
                     className="relative h-7 sm:h-8 px-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 font-bold text-[10px] sm:text-[11px] rounded-lg transition flex items-center gap-1 shrink-0 cursor-pointer"
-                    title="Incoming & Pending Transfer Requests"
+                    title="Transfer & Physical Audit Requests"
                   >
                     <span>💬</span>
                     <span className="hidden sm:inline">Requests</span>
-                    {selectedFarm ? (
-                      incomingTransferCount > 0 ? (
-                        <span
-                          className="px-1.5 py-0.5 bg-rose-600 text-white rounded-full text-[9px] font-black animate-pulse leading-none"
-                          title={`${incomingTransferCount} incoming transfers waiting for acceptance`}
-                        >
-                          {incomingTransferCount}
-                        </span>
-                      ) : outgoingTransferCount > 0 ? (
-                        <span
-                          className="px-1.5 py-0.5 bg-blue-600 text-white rounded-full text-[9px] font-black leading-none"
-                          title={`${outgoingTransferCount} outgoing transfers on hold`}
-                        >
-                          {outgoingTransferCount}
-                        </span>
-                      ) : null
-                    ) : pendingTransfers.length > 0 ? (
-                      <span className="px-1.5 py-0.5 bg-rose-600 text-white rounded-full text-[9px] font-black animate-pulse leading-none">
-                        {pendingTransfers.length}
-                      </span>
-                    ) : null}
+                    {(() => {
+                      const urgentCount = (selectedFarm ? incomingTransferCount : pendingTransfers.length) + pendingAudits.length;
+                      if (urgentCount > 0) {
+                        return (
+                          <span
+                            className="px-1.5 py-0.5 bg-rose-600 text-white rounded-full text-[9px] font-black animate-pulse leading-none"
+                            title={`${urgentCount} pending request(s)`}
+                          >
+                            {urgentCount}
+                          </span>
+                        );
+                      }
+                      if (selectedFarm && outgoingTransferCount > 0) {
+                        return (
+                          <span
+                            className="px-1.5 py-0.5 bg-blue-600 text-white rounded-full text-[9px] font-black leading-none"
+                            title={`${outgoingTransferCount} outgoing transfers on hold`}
+                          >
+                            {outgoingTransferCount}
+                          </span>
+                        );
+                      }
+                      return null;
+                    })()}
                   </button>
                 )}
 
@@ -1908,6 +1926,8 @@ export default function MedicineReportPage() {
         <MedicineStockRegister
           selectedFarm={selectedFarm}
           firms={firms}
+          onAuditSubmitted={loadPendingAudits}
+          refreshTrigger={stockRegisterRefreshKey}
         />
       )}
 
@@ -2169,17 +2189,24 @@ export default function MedicineReportPage() {
         />
       )}
 
-      {/* Pending Transfers Inbox Modal */}
-      {canTransferStock && (
+      {/* Pending Transfers & Physical Audits Inbox Modal */}
+      {(canTransferStock || isAdminUser || pendingAudits.length > 0) && (
         <MedicineTransferInboxModal
           isOpen={isInboxModalOpen}
           onClose={() => setIsInboxModalOpen(false)}
           pendingTransfers={pendingTransfers}
+          pendingAudits={pendingAudits}
+          isAdmin={isAdminUser}
           currentFarmId={selectedFarm}
           firms={firms}
           onActionComplete={() => {
             loadStats();
             loadPendingTransfers();
+          }}
+          onAuditActionComplete={() => {
+            loadStats();
+            loadPendingAudits();
+            setStockRegisterRefreshKey((k) => k + 1);
           }}
         />
       )}

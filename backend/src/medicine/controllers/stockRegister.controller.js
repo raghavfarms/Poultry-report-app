@@ -4,6 +4,7 @@ import MedicineBatch from '../models/MedicineBatch.js';
 import MedicineIssue from '../models/MedicineIssue.js';
 import MedicineReceipt from '../models/MedicineReceipt.js';
 import MedicineTransfer from '../models/MedicineTransfer.js';
+import MedicineTransaction from '../models/MedicineTransaction.js';
 import MedicineStockAudit from '../models/MedicineStockAudit.js';
 import Firm from '../../models/Firm.js';
 import { getPermittedFirmsForModule } from '../../utils/userFirms.js';
@@ -424,6 +425,9 @@ export async function getStockRegister(req, res) {
     auditStatus: existingAudit ? existingAudit.status : 'NOT_AUDITED',
     auditNotes: existingAudit?.notes || '',
     auditedByName: existingAudit?.auditedByName || '',
+    approvedByName: existingAudit?.approvedByName || '',
+    approvedAt: existingAudit?.approvedAt || null,
+    rejectionReason: existingAudit?.rejectionReason || '',
     updatedAt: existingAudit?.updatedAt || null,
     items: registerItems,
   });
@@ -431,12 +435,13 @@ export async function getStockRegister(req, res) {
 
 /**
  * POST /api/medicine/reports/stock-register/audit
+ * Incharge submits physical audit for Admin approval (does NOT mutate live stock yet).
  * Body: { farm, date, items, notes }
  */
 export async function saveStockAudit(req, res) {
   const { farm, date, items, notes } = req.body;
   if (!farm || !date) {
-    throw badRequest('Farm and date are required to save stock audit');
+    throw badRequest('Farm and date are required to submit stock audit');
   }
 
   const farmId = await resolveFarmId(farm);
@@ -450,29 +455,34 @@ export async function saveStockAudit(req, res) {
   }
 
   const auditItems = Array.isArray(items)
-    ? items.map((it) => {
-        const pQty =
-          it.physical !== null && it.physical !== undefined && it.physical !== ''
-            ? Number(it.physical)
-            : it.physicalQuantity !== null && it.physicalQuantity !== undefined && it.physicalQuantity !== ''
-            ? Number(it.physicalQuantity)
-            : 0;
-        const cQty = Number(it.closing?.total ?? it.closingQuantity) || 0;
-        return {
-          medicine: it.medicine || it._id,
-          medicineName: it.name || it.medicineName || '',
-          packSize: Number(it.packSize) || 1,
-          unit: it.unit || '',
-          openingQuantity: Number(it.opening?.total ?? it.openingQuantity) || 0,
-          receivedQuantity: Number(it.received?.total ?? it.receivedQuantity) || 0,
-          issuedQuantity: Number(it.issued?.total ?? it.issuedQuantity) || 0,
-          closingQuantity: cQty,
-          physicalQuantity: pQty,
-          difference: Number((pQty - cQty).toFixed(3)),
-          remarks: it.remarks || '',
-        };
-      })
+    ? items
+        .filter((it) => {
+          const raw = it.physical !== undefined ? it.physical : it.physicalQuantity;
+          return raw !== null && raw !== undefined && raw !== '';
+        })
+        .map((it) => {
+          const raw = it.physical !== undefined ? it.physical : it.physicalQuantity;
+          const pQty = Number(raw);
+          const cQty = Number(it.closing?.total ?? it.closingQuantity) || 0;
+          return {
+            medicine: it.medicine || it._id,
+            medicineName: it.name || it.medicineName || '',
+            packSize: Number(it.packSize) || 1,
+            unit: it.unit || '',
+            openingQuantity: Number(it.opening?.total ?? it.openingQuantity) || 0,
+            receivedQuantity: Number(it.received?.total ?? it.receivedQuantity) || 0,
+            issuedQuantity: Number(it.issued?.total ?? it.issuedQuantity) || 0,
+            closingQuantity: cQty,
+            physicalQuantity: pQty,
+            difference: Number((pQty - cQty).toFixed(3)),
+            remarks: it.remarks || '',
+          };
+        })
     : [];
+
+  if (auditItems.length === 0) {
+    throw badRequest('Please enter physical count for at least one medicine before submitting.');
+  }
 
   const audit = await MedicineStockAudit.findOneAndUpdate(
     { farm: farmId, date: targetDate },
@@ -481,7 +491,12 @@ export async function saveStockAudit(req, res) {
       date: targetDate,
       auditedBy: req.user?._id || null,
       auditedByName: req.user?.name || req.user?.username || 'Supervisor',
-      status: 'SUBMITTED',
+      status: 'PENDING_APPROVAL',
+      submittedAt: new Date(),
+      approvedBy: null,
+      approvedByName: '',
+      approvedAt: null,
+      rejectionReason: '',
       items: auditItems,
       notes: notes || '',
     },
@@ -490,7 +505,184 @@ export async function saveStockAudit(req, res) {
 
   res.json({
     success: true,
-    message: 'Stock audit saved successfully',
+    message: 'Physical stock audit submitted to Admin for approval.',
+    audit,
+  });
+}
+
+/**
+ * GET /api/medicine/reports/stock-register/audits/pending
+ * Lists pending physical stock audits awaiting Admin approval.
+ */
+export async function getPendingAudits(req, res) {
+  const { farm } = req.query;
+  const query = { status: 'PENDING_APPROVAL' };
+  if (farm) {
+    const farmId = await resolveFarmId(farm);
+    if (farmId) query.farm = farmId;
+  }
+
+  const audits = await MedicineStockAudit.find(query)
+    .populate('farm', 'name code')
+    .sort({ submittedAt: -1, updatedAt: -1 })
+    .lean();
+
+  res.json({
+    success: true,
+    count: audits.length,
+    audits,
+  });
+}
+
+/**
+ * PATCH /api/medicine/reports/stock-register/audits/:id/approve
+ * Admin approves physical audit and updates live MedicineBatch stock to match physical values.
+ */
+export async function approveStockAudit(req, res) {
+  const { id } = req.params;
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    throw badRequest('Invalid audit ID');
+  }
+
+  const audit = await MedicineStockAudit.findById(id);
+  if (!audit) {
+    throw badRequest('Stock audit request not found');
+  }
+  if (audit.status !== 'PENDING_APPROVAL') {
+    throw badRequest(`Cannot approve audit with status: ${audit.status}`);
+  }
+
+  const adjustedItems = [];
+
+  for (const item of audit.items) {
+    const targetPhysical = Number(item.physicalQuantity);
+    if (isNaN(targetPhysical) || targetPhysical < 0) continue;
+
+    // Fetch all batches for this medicine at this farm sorted by expiryDate (FEFO)
+    const batches = await MedicineBatch.find({
+      farm: audit.farm,
+      medicine: item.medicine,
+    }).sort({ expiryDate: 1, createdAt: 1 });
+
+    const currentLiveStock = Number(
+      batches.reduce((sum, b) => sum + (Number(b.quantityAvailable) || 0), 0).toFixed(3)
+    );
+    const delta = Number((targetPhysical - currentLiveStock).toFixed(3));
+
+    if (Math.abs(delta) < 0.001) continue;
+
+    if (delta < 0) {
+      // Shortage: deduct from available batches via FEFO
+      let remaining = Math.abs(delta);
+      for (const b of batches) {
+        if (remaining <= 0) break;
+        const avail = Number(b.quantityAvailable) || 0;
+        if (avail <= 0) continue;
+
+        const take = Number(Math.min(avail, remaining).toFixed(3));
+        b.quantityAvailable = Number(Math.max(0, avail - take).toFixed(3));
+        b.auditAdjustmentQuantity = Number(((b.auditAdjustmentQuantity || 0) - take).toFixed(3));
+        if (b.quantityAvailable === 0 && (b.quantityOnHold || 0) === 0 && b.status !== 'EXPIRED') {
+          b.status = 'DEPLETED';
+        }
+        await b.save();
+
+        await MedicineTransaction.create({
+          transactionType: 'ADJUSTMENT_OUT',
+          medicine: item.medicine,
+          batch: b._id,
+          batchNumber: b.batchNumber,
+          farm: audit.farm,
+          quantity: take,
+          balanceAfter: b.quantityAvailable,
+          unit: item.unit || b.unit || 'Units',
+          referenceModel: 'MedicineStockAudit',
+          referenceId: audit._id,
+          performedBy: req.user._id,
+          remarks: `Physical Audit Approved (${audit.date}) by ${req.user?.name || 'Admin'}`,
+        });
+
+        remaining = Number((remaining - take).toFixed(3));
+      }
+      adjustedItems.push({ medicine: item.medicineName, delta });
+    } else {
+      // Excess: add to latest non-expired batch (or latest batch)
+      const todayStr = new Date().toISOString().slice(0, 10);
+      const targetBatch =
+        [...batches].reverse().find((b) => b.status !== 'EXPIRED' && (!b.expiryDate || b.expiryDate >= todayStr)) ||
+        batches[batches.length - 1];
+
+      if (targetBatch) {
+        targetBatch.quantityAvailable = Number(((targetBatch.quantityAvailable || 0) + delta).toFixed(3));
+        targetBatch.auditAdjustmentQuantity = Number(((targetBatch.auditAdjustmentQuantity || 0) + delta).toFixed(3));
+        if (targetBatch.status === 'DEPLETED' && targetBatch.quantityAvailable > 0) {
+          targetBatch.status = 'AVAILABLE';
+        }
+        await targetBatch.save();
+
+        await MedicineTransaction.create({
+          transactionType: 'ADJUSTMENT_IN',
+          medicine: item.medicine,
+          batch: targetBatch._id,
+          batchNumber: targetBatch.batchNumber,
+          farm: audit.farm,
+          quantity: delta,
+          balanceAfter: targetBatch.quantityAvailable,
+          unit: item.unit || targetBatch.unit || 'Units',
+          referenceModel: 'MedicineStockAudit',
+          referenceId: audit._id,
+          performedBy: req.user._id,
+          remarks: `Physical Audit Approved (${audit.date}) by ${req.user?.name || 'Admin'}`,
+        });
+
+        adjustedItems.push({ medicine: item.medicineName, delta });
+      }
+    }
+  }
+
+  audit.status = 'APPROVED';
+  audit.approvedBy = req.user?._id || null;
+  audit.approvedByName = req.user?.name || req.user?.username || 'Admin';
+  audit.approvedAt = new Date();
+  await audit.save();
+
+  res.json({
+    success: true,
+    message: `Audit approved. ${adjustedItems.length} medicine(s) stock updated to match physical count.`,
+    audit,
+    adjustedCount: adjustedItems.length,
+  });
+}
+
+/**
+ * PATCH /api/medicine/reports/stock-register/audits/:id/reject
+ * Admin rejects physical audit without changing live stock.
+ */
+export async function rejectStockAudit(req, res) {
+  const { id } = req.params;
+  const { reason = '' } = req.body || {};
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    throw badRequest('Invalid audit ID');
+  }
+
+  const audit = await MedicineStockAudit.findById(id);
+  if (!audit) {
+    throw badRequest('Stock audit request not found');
+  }
+  if (audit.status !== 'PENDING_APPROVAL') {
+    throw badRequest(`Cannot reject audit with status: ${audit.status}`);
+  }
+
+  audit.status = 'REJECTED';
+  audit.rejectionReason = String(reason || '').trim() || 'Rejected by Admin';
+  audit.approvedBy = req.user?._id || null;
+  audit.approvedByName = req.user?.name || req.user?.username || 'Admin';
+  audit.approvedAt = new Date();
+  await audit.save();
+
+  res.json({
+    success: true,
+    message: 'Physical stock audit rejected. Live stock was not modified.',
     audit,
   });
 }
