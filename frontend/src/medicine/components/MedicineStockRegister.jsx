@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import * as XLSX from 'xlsx';
 import { exportReportToPdf } from '../../utils/exportPdf.js';
+import { useAuth } from '../../context/AuthContext.jsx';
 import { fetchStockRegister, saveStockAuditApi } from '../api/reportApi.js';
 
 function formatUnit(unit = '') {
@@ -36,6 +37,9 @@ export default function MedicineStockRegister({
   onAuditSubmitted,
   refreshTrigger = 0,
 }) {
+  const { user } = useAuth();
+  const isAdminUser = ['admin', 'developer'].includes(user?.role);
+
   const [farm, setFarm] = useState(selectedFarm || '');
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [search, setSearch] = useState('');
@@ -46,6 +50,11 @@ export default function MedicineStockRegister({
   const [savingAudit, setSavingAudit] = useState(false);
   const [saveSuccessMsg, setSaveSuccessMsg] = useState('');
   const printRef = useRef(null);
+
+  const isAlreadySubmitted = ['PENDING_APPROVAL', 'APPROVED', 'SUBMITTED', 'RECONCILED', 'REJECTED'].includes(
+    data.auditStatus
+  );
+  const isLockedForUser = isAlreadySubmitted && !isAdminUser;
 
   // Sync selectedFarm prop if changed from parent
   useEffect(() => {
@@ -464,15 +473,21 @@ export default function MedicineStockRegister({
             </div>
 
             {/* Submit Audit on Mobile: Half-width directly after Date */}
-            <button
-              type="button"
-              onClick={handleSaveAudit}
-              disabled={savingAudit}
-              className="sm:hidden w-full h-9 inline-flex items-center justify-center gap-1 px-2.5 bg-emerald-600 text-white hover:bg-emerald-700 text-xs font-bold rounded-lg shadow-2xs transition cursor-pointer disabled:opacity-50"
-              title="Submit physical stock counts to Admin for approval"
-            >
-              <span>📤</span> {savingAudit ? 'Submitting...' : 'Submit Audit'}
-            </button>
+            {isLockedForUser ? (
+              <div className="sm:hidden w-full h-9 inline-flex items-center justify-center gap-1 px-2.5 bg-slate-100 text-slate-600 border border-slate-200 text-xs font-bold rounded-lg">
+                <span>🔒</span> Submitted
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={handleSaveAudit}
+                disabled={savingAudit}
+                className="sm:hidden w-full h-9 inline-flex items-center justify-center gap-1 px-2.5 bg-emerald-600 text-white hover:bg-emerald-700 text-xs font-bold rounded-lg shadow-2xs transition cursor-pointer disabled:opacity-50"
+                title={isAlreadySubmitted ? 'Re-submit physical stock counts to Admin' : 'Submit physical stock counts to Admin for approval'}
+              >
+                <span>📤</span> {savingAudit ? 'Submitting...' : isAlreadySubmitted ? 'Re-submit Audit' : 'Submit Audit'}
+              </button>
+            )}
           </div>
 
           {/* Row 2 on Mobile: CSV (50%) + PDF (50%) */}
@@ -532,15 +547,24 @@ export default function MedicineStockRegister({
             <span>📄</span>
             <span>Export PDF</span>
           </button>
-          <button
-            type="button"
-            onClick={handleSaveAudit}
-            disabled={savingAudit}
-            className="inline-flex items-center justify-center gap-1 px-3 py-1 bg-emerald-600 text-white hover:bg-emerald-700 text-xs font-bold rounded-lg shadow-2xs transition cursor-pointer disabled:opacity-50"
-            title="Submit physical stock counts to Admin for approval"
-          >
-            <span>📤</span> {savingAudit ? 'Submitting...' : 'Submit Audit'}
-          </button>
+          {isLockedForUser ? (
+            <span
+              className="inline-flex items-center justify-center gap-1 px-3 py-1 bg-slate-100 text-slate-600 border border-slate-200 text-xs font-bold rounded-lg"
+              title="Already submitted. Only Admin can edit or re-submit."
+            >
+              <span>🔒</span> Submitted (Read Only)
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={handleSaveAudit}
+              disabled={savingAudit}
+              className="inline-flex items-center justify-center gap-1 px-3 py-1 bg-emerald-600 text-white hover:bg-emerald-700 text-xs font-bold rounded-lg shadow-2xs transition cursor-pointer disabled:opacity-50"
+              title={isAlreadySubmitted ? 'Re-submit physical stock counts to Admin' : 'Submit physical stock counts to Admin for approval'}
+            >
+              <span>📤</span> {savingAudit ? 'Submitting...' : isAlreadySubmitted ? 'Re-submit Audit' : 'Submit Audit'}
+            </button>
+          )}
         </div>
       </div>
 
@@ -822,31 +846,43 @@ export default function MedicineStockRegister({
                         {it.closing?.total ?? 0}
                       </td>
 
-                      {/* Physical Audit - No of Packs (Input) */}
-                      <td className="py-1 px-1.5 border-r border-slate-100 bg-purple-50/20">
-                        <input
-                          type="number"
-                          step="1"
-                          min="0"
-                          value={physicalPacksVal}
-                          onChange={(e) => handlePhysicalPacksChange(it._id, e.target.value, packSize)}
-                          placeholder={String(it.closing?.packs ?? 0)}
-                          title={`Enter No of Packs (1 pack = ${packSize} ${formatUnit(it.unit)})`}
-                          className="w-14 h-6 text-center font-bold text-purple-900 px-1 py-0.5 bg-white border border-purple-200 rounded shadow-2xs focus:outline-none focus:ring-1 focus:ring-purple-400 font-mono text-xs [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                        />
+                      {/* Physical Audit - No of Packs (Input or Read-only Text) */}
+                      <td className="py-1 px-1.5 border-r border-slate-100 bg-purple-50/20 font-mono text-xs">
+                        {isLockedForUser ? (
+                          <span className="font-bold text-purple-900">
+                            {hasPhysical ? physicalPacksVal : '-'}
+                          </span>
+                        ) : (
+                          <input
+                            type="number"
+                            step="1"
+                            min="0"
+                            value={physicalPacksVal}
+                            onChange={(e) => handlePhysicalPacksChange(it._id, e.target.value, packSize)}
+                            placeholder={String(it.closing?.packs ?? 0)}
+                            title={`Enter No of Packs (1 pack = ${packSize} ${formatUnit(it.unit)})`}
+                            className="w-14 h-6 text-center font-bold text-purple-900 px-1 py-0.5 bg-white border border-purple-200 rounded shadow-2xs focus:outline-none focus:ring-1 focus:ring-purple-400 font-mono text-xs [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                          />
+                        )}
                       </td>
 
-                      {/* Physical Audit (Input) */}
-                      <td className="py-1 px-1.5 border-r border-slate-100 bg-purple-50/30">
-                        <input
-                          type="number"
-                          step="any"
-                          min="0"
-                          value={physicalVal !== undefined ? physicalVal : ''}
-                          onChange={(e) => handlePhysicalChange(it._id, e.target.value)}
-                          placeholder={String(it.closing?.total ?? 0)}
-                          className="w-16 h-6 text-center font-bold text-purple-900 px-1 py-0.5 bg-white border border-purple-200 rounded shadow-2xs focus:outline-none focus:ring-1 focus:ring-purple-400 font-mono text-xs [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                        />
+                      {/* Physical Audit (Input or Read-only Text) */}
+                      <td className="py-1 px-1.5 border-r border-slate-100 bg-purple-50/30 font-mono text-xs">
+                        {isLockedForUser ? (
+                          <span className="font-bold text-purple-900">
+                            {hasPhysical ? physicalVal : '-'}
+                          </span>
+                        ) : (
+                          <input
+                            type="number"
+                            step="any"
+                            min="0"
+                            value={physicalVal !== undefined ? physicalVal : ''}
+                            onChange={(e) => handlePhysicalChange(it._id, e.target.value)}
+                            placeholder={String(it.closing?.total ?? 0)}
+                            className="w-16 h-6 text-center font-bold text-purple-900 px-1 py-0.5 bg-white border border-purple-200 rounded shadow-2xs focus:outline-none focus:ring-1 focus:ring-purple-400 font-mono text-xs [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                          />
+                        )}
                       </td>
 
                       {/* Pack Difference */}

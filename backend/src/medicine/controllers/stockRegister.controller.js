@@ -8,7 +8,7 @@ import MedicineTransaction from '../models/MedicineTransaction.js';
 import MedicineStockAudit from '../models/MedicineStockAudit.js';
 import Firm from '../../models/Firm.js';
 import { getPermittedFirmsForModule } from '../../utils/userFirms.js';
-import { badRequest } from '../../utils/http.js';
+import { badRequest, forbiddenError } from '../../utils/http.js';
 
 /**
  * Accurately calculate full packs and remaining loose quantity.
@@ -452,6 +452,13 @@ export async function saveStockAudit(req, res) {
   const targetDate = String(date).trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(targetDate)) {
     throw badRequest('Date must be in YYYY-MM-DD format');
+  }
+
+  // Enforce single submission for non-admin accounts: once submitted, only admin/developer can re-submit
+  const isAdminUser = ['admin', 'developer'].includes(req.user?.role);
+  const existingAudit = await MedicineStockAudit.findOne({ farm: farmId, date: targetDate }).lean();
+  if (existingAudit && !isAdminUser) {
+    throw forbiddenError('Physical audit has already been submitted for this date. Only Admin can re-submit or modify it.');
   }
 
   const auditItems = Array.isArray(items)
