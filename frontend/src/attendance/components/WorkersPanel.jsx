@@ -1434,18 +1434,30 @@ export default function WorkersPanel({ firmId, firms = [], revision, onChanged }
                             <span>📷</span>
                             <span>Face</span>
                           </button>
-                          <WorkerActionDropdown
-                            worker={worker}
-                            onToggle={toggleWorker}
-                            onDelete={handleDeleteWorker}
-                            onEdit={setEditing}
-                            onTransfer={setTransferringWorker}
-                            onDetails={setDetailsWorker}
-                            onEnrolFace={setEnrollingFaceWorker}
-                            busy={busy}
-                            canTransfer={canTransfer}
-                            compact={true}
-                          />
+                          {!isAdminOrDev && canTransfer && (
+                            <button
+                              type="button"
+                              className="inline-flex items-center gap-0.5 rounded-md border border-cyan-200 bg-cyan-50 px-1.5 py-0.5 text-[10px] font-bold text-cyan-800 hover:bg-cyan-100 cursor-pointer shadow-2xs whitespace-nowrap"
+                              title="Transfer worker to new shed or firm"
+                              onClick={() => setTransferringWorker(worker)}
+                            >
+                              <span>⇄</span>
+                            </button>
+                          )}
+                          {isAdminOrDev && (
+                            <WorkerActionDropdown
+                              worker={worker}
+                              onToggle={toggleWorker}
+                              onDelete={handleDeleteWorker}
+                              onEdit={setEditing}
+                              onTransfer={setTransferringWorker}
+                              onDetails={setDetailsWorker}
+                              onEnrolFace={setEnrollingFaceWorker}
+                              busy={busy}
+                              canTransfer={canTransfer}
+                              compact={true}
+                            />
+                          )}
                         </div>
                       </div>
                     </div>
@@ -1558,20 +1570,24 @@ export default function WorkersPanel({ firmId, firms = [], revision, onChanged }
                           >
                             Details
                           </button>
-                          <button
-                            type="button"
-                            className={`${secondaryButton} !min-h-9 !px-2.5 !py-1 text-xs whitespace-nowrap`}
-                            onClick={() => setEditing(worker)}
-                          >
-                            Edit
-                          </button>
-                          <WorkerActionDropdown
-                            worker={worker}
-                            onToggle={toggleWorker}
-                            onDelete={handleDeleteWorker}
-                            busy={busy}
-                            canTransfer={canTransfer}
-                          />
+                          {isAdminOrDev && (
+                            <>
+                              <button
+                                type="button"
+                                className={`${secondaryButton} !min-h-9 !px-2.5 !py-1 text-xs whitespace-nowrap`}
+                                onClick={() => setEditing(worker)}
+                              >
+                                Edit
+                              </button>
+                              <WorkerActionDropdown
+                                worker={worker}
+                                onToggle={toggleWorker}
+                                onDelete={handleDeleteWorker}
+                                busy={busy}
+                                canTransfer={canTransfer}
+                              />
+                            </>
+                          )}
                         </div>
                       </td>
                     </tr>
