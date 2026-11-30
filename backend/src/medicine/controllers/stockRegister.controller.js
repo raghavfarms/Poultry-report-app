@@ -3,6 +3,7 @@ import MedicineMaster from '../models/MedicineMaster.js';
 import MedicineBatch from '../models/MedicineBatch.js';
 import MedicineIssue from '../models/MedicineIssue.js';
 import MedicineReceipt from '../models/MedicineReceipt.js';
+import MedicineTransfer from '../models/MedicineTransfer.js';
 import MedicineStockAudit from '../models/MedicineStockAudit.js';
 import Firm from '../../models/Firm.js';
 import { getPermittedFirmsForModule } from '../../utils/userFirms.js';
@@ -100,6 +101,19 @@ async function resolveUserFarmScope(req, farmQuery) {
 }
 
 /**
+ * Check if a farm ObjectId matches the resolved farmFilter ({ farm: id } or { farm: { $in: [...] } } or {}).
+ */
+function matchesFarmScope(farmId, farmFilter) {
+  if (!farmFilter || !farmFilter.farm) return true;
+  const target = farmId?._id ? farmId._id.toString() : farmId?.toString();
+  if (!target) return false;
+  if (farmFilter.farm.$in) {
+    return farmFilter.farm.$in.map((id) => id.toString()).includes(target);
+  }
+  return farmFilter.farm.toString() === target;
+}
+
+/**
  * GET /api/medicine/reports/stock-register
  * Query params: farm, date (YYYY-MM-DD, defaults to today)
  */
@@ -156,6 +170,49 @@ export async function getStockRegister(req, res) {
     if (shedName) issueMap[medId].sheds.add(shedName);
   }
 
+  // 4b. Accepted Inter-Farm Transfers on targetDate
+  const transferDateFilter = {
+    status: 'ACCEPTED',
+    $or: [
+      { actionedAt: { $gte: startOfDay, $lte: endOfDay } },
+      { actionedAt: null, createdAt: { $gte: startOfDay, $lte: endOfDay } },
+    ],
+  };
+  if (farmFilter.farm) {
+    transferDateFilter.$and = [
+      {
+        $or: [
+          { fromFarm: farmFilter.farm },
+          { toFarm: farmFilter.farm },
+        ],
+      },
+    ];
+  }
+  const dayTransfers = await MedicineTransfer.find(transferDateFilter)
+    .populate('fromFarm', 'name')
+    .populate('toFarm', 'name')
+    .lean();
+
+  for (const tr of dayTransfers) {
+    const medId = tr.medicine?.toString();
+    if (!medId) continue;
+    const qty = Number(tr.quantity) || 0;
+    if (qty <= 0) continue;
+
+    // Inward transfer adds to Received
+    if (matchesFarmScope(tr.toFarm, farmFilter)) {
+      receiptMap[medId] = (receiptMap[medId] || 0) + qty;
+    }
+    // Outward transfer adds to Issued with destination label
+    if (matchesFarmScope(tr.fromFarm, farmFilter)) {
+      if (!issueMap[medId]) {
+        issueMap[medId] = { total: 0, sheds: new Set() };
+      }
+      issueMap[medId].total += qty;
+      issueMap[medId].sheds.add(`Transfer → ${tr.toFarm?.name || 'Other Farm'}`);
+    }
+  }
+
   // 5. Live available stock in batches
   const batches = await MedicineBatch.find({
     ...farmFilter,
@@ -204,6 +261,41 @@ export async function getStockRegister(req, res) {
       if (!mid) continue;
       if (!futureAdjustments[mid]) futureAdjustments[mid] = { inward: 0, outward: 0 };
       futureAdjustments[mid].inward += Number(fr.storeAcceptedQuantity || fr.receivedQuantity) || 0;
+    }
+
+    const futureTransferFilter = {
+      status: 'ACCEPTED',
+      $or: [
+        { actionedAt: { $gt: afterStart } },
+        { actionedAt: null, createdAt: { $gt: afterStart } },
+      ],
+    };
+    if (farmFilter.farm) {
+      futureTransferFilter.$and = [
+        {
+          $or: [
+            { fromFarm: farmFilter.farm },
+            { toFarm: farmFilter.farm },
+          ],
+        },
+      ];
+    }
+    const futureTransfers = await MedicineTransfer.find(futureTransferFilter)
+      .select('medicine fromFarm toFarm quantity')
+      .lean();
+
+    for (const ft of futureTransfers) {
+      const mid = ft.medicine?.toString();
+      if (!mid) continue;
+      const qty = Number(ft.quantity) || 0;
+      if (qty <= 0) continue;
+      if (!futureAdjustments[mid]) futureAdjustments[mid] = { inward: 0, outward: 0 };
+      if (matchesFarmScope(ft.toFarm, farmFilter)) {
+        futureAdjustments[mid].inward += qty;
+      }
+      if (matchesFarmScope(ft.fromFarm, farmFilter)) {
+        futureAdjustments[mid].outward += qty;
+      }
     }
   }
 
