@@ -1,5 +1,5 @@
 import express, { Router } from 'express';
-import { protect, requireModuleAccess, attendanceEditOnly, attendanceAutoCutOnly, attendanceFaceProofOnly, attendanceReportsOnly, attendanceStaffOnly, supervisorOrAdminOnly, attendanceAdminOnly, attendanceFullMasterOnly, adminOnly } from '../middleware/auth.js';
+import { protect, requireModuleAccess, attendanceEditOnly, attendanceAutoCutOnly, attendanceFaceProofOnly, attendanceReportsOnly, attendanceStaffOnly, supervisorOrAdminOnly, attendanceAdminOnly, attendanceFullMasterOnly, adminOnly, developerOnly } from '../middleware/auth.js';
 import { firmScope, sortFirms } from './authorization.js';
 import Firm from '../models/Firm.js';
 import User from '../models/User.js';
@@ -185,6 +185,7 @@ router.get('/reports/monthly', attendanceReportsOnly, async (req, res) => res.js
 
 // Audit Logs
 router.get('/audit-logs', attendanceFullMasterOnly, async (req, res) => res.json(await auditService.listAuditLogs(req.user, req.query)));
+router.delete('/audit-logs', developerOnly, async (req, res) => res.json(await auditService.deleteAuditLogs(req.user, req.body)));
 
 // Error handling
 router.use((error, req, res, next) => {
