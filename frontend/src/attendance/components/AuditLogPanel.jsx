@@ -1,17 +1,9 @@
 import { useEffect, useState, useCallback } from 'react';
 import { api } from '../../api/client.js';
-import { useAuth } from '../../context/AuthContext.jsx';
 import { Alert, Spinner, inputClass, secondaryButton } from '../../components/Ui.jsx';
 import { attendancePath } from '../services/adminApi.js';
 
-function getTodayIst() {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
-}
-
 export default function AuditLogPanel({ firmId, firms = [] }) {
-  const { user } = useAuth();
-  const isDeveloper = user?.role === 'developer';
-
   const [activeFirmId, setActiveFirmId] = useState(firmId || (firms[0]?._id || ''));
   const [actionFilter, setActionFilter] = useState('');
   const [startDate, setStartDate] = useState('');
@@ -20,9 +12,6 @@ export default function AuditLogPanel({ firmId, firms = [] }) {
   const [page, setPage] = useState(1);
 
   const [loading, setLoading] = useState(false);
-  const [erasing, setErasing] = useState(false);
-  const [eraseDate, setEraseDate] = useState(getTodayIst);
-  const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [data, setData] = useState(null);
 
@@ -55,28 +44,6 @@ export default function AuditLogPanel({ firmId, firms = [] }) {
 
   const items = data?.items || [];
   const pagination = data?.pagination || { page: 1, limit: 25, total: 0, pages: 1 };
-
-  const handleEraseDay = async () => {
-    if (!activeFirmId || !eraseDate || erasing) return;
-    const firmName = firms.find((f) => String(f._id) === String(activeFirmId))?.name || 'selected firm';
-    if (!window.confirm(`Erase ALL audit history for ${firmName} on ${eraseDate}? This cannot be undone.`)) return;
-    setErasing(true);
-    setError('');
-    setNotice('');
-    try {
-      const res = await api(attendancePath('audit-logs'), {
-        method: 'DELETE',
-        body: JSON.stringify({ firmId: activeFirmId, date: eraseDate }),
-      });
-      setNotice(res.message || `Erased audit logs for ${eraseDate}.`);
-      setPage(1);
-      loadAuditLogs();
-    } catch (err) {
-      setError(err.message || 'Failed to erase audit history.');
-    } finally {
-      setErasing(false);
-    }
-  };
 
   return (
     <div className="space-y-4">
@@ -194,7 +161,6 @@ export default function AuditLogPanel({ firmId, firms = [] }) {
         </div>
       </div>
 
-      {notice && <Alert type="success">{notice}</Alert>}
       {error && <Alert type="error">{error}</Alert>}
 
       {/* Audit Trail Table */}
@@ -325,32 +291,6 @@ export default function AuditLogPanel({ firmId, firms = [] }) {
                 onClick={() => setPage((p) => p + 1)}
               >
                 Next
-              </button>
-            </div>
-          </div>
-        )}
-        {/* Developer-only bottom Erase bar */}
-        {isDeveloper && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-rose-100 bg-rose-50/40 px-3 py-2 text-[11px]">
-            <span className="font-semibold text-rose-800">
-              Developer Tool: Erase audit history for selected date
-            </span>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <input
-                type="date"
-                aria-label="Erase Audit Date"
-                value={eraseDate}
-                onChange={(e) => setEraseDate(e.target.value)}
-                className="rounded-lg border border-slate-300 bg-white px-2 h-7 text-[11px] font-semibold text-slate-700 outline-none focus:border-rose-400"
-              />
-              <button
-                type="button"
-                onClick={handleEraseDay}
-                disabled={erasing || !activeFirmId || !eraseDate}
-                className="inline-flex items-center justify-center gap-1 rounded-lg border border-rose-300 bg-rose-600 hover:bg-rose-700 px-2.5 h-7 text-[11px] font-bold text-white whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
-              >
-                <span>🧹</span>
-                <span>{erasing ? 'Erasing…' : 'Erase'}</span>
               </button>
             </div>
           </div>
