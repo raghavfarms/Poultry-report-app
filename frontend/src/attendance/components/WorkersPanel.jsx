@@ -432,6 +432,7 @@ function EditWorkerModal({ worker, onClose, onSaved }) {
     mobileNumber: worker.mobileNumber || '',
     address: worker.address || '',
     isSupervisor: worker.isSupervisor || /supervisor/i.test(worker.designation?.name || ''),
+    dateOfJoining: worker.dateOfJoining || '',
     active: worker.active ?? true,
     leavingDate: worker.leavingDate || '',
     inactiveReason: worker.inactiveReason || '',
@@ -518,6 +519,7 @@ function EditWorkerModal({ worker, onClose, onSaved }) {
       mobileNumber: form.mobileNumber.trim(),
       address: form.address.trim(),
       isSupervisor: Boolean(form.isSupervisor),
+      dateOfJoining: form.dateOfJoining || null,
       active: form.active,
       leavingDate: form.active ? null : form.leavingDate || null,
       inactiveReason: form.active ? '' : form.inactiveReason.trim(),
@@ -686,12 +688,21 @@ function EditWorkerModal({ worker, onClose, onSaved }) {
                 <span>Active Worker</span>
               </label>
             </div>
+
+            <Field label="Date of Joining">
+              <input
+                type="date"
+                className={compactInputClass}
+                value={form.dateOfJoining}
+                onChange={(e) => set('dateOfJoining', e.target.value)}
+              />
+            </Field>
           </div>
 
           <div className="rounded-md bg-slate-100 px-2.5 py-1 text-[11px] text-slate-600 flex flex-wrap items-center justify-between gap-1">
             <span>
               <strong className="font-semibold">Firm:</strong> {worker.firm?.name || '—'} ·{' '}
-              <strong className="font-semibold">Joined:</strong> {worker.dateOfJoining || '—'}
+              <strong className="font-semibold">Joined:</strong> {form.dateOfJoining || '—'}
             </span>
           </div>
 
@@ -701,7 +712,7 @@ function EditWorkerModal({ worker, onClose, onSaved }) {
               <Field label="Leaving Date (India)">
                 <input
                   type="date"
-                  min={worker.dateOfJoining}
+                  min={form.dateOfJoining || undefined}
                   className={compactInputClass}
                   value={form.leavingDate}
                   onChange={(e) => set('leavingDate', e.target.value)}

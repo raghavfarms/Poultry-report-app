@@ -350,10 +350,16 @@ export async function updateWorker(user, id, body) {
     await validDesignation(worker.designation, worker.firm);
   }
 
-  if (data.dateOfJoining !== undefined && data.dateOfJoining !== worker.dateOfJoining) {
-    const firstDep = await WorkerDeployment.findOne({ worker: worker._id }).sort({ effectiveFrom: 1 }).lean();
-    if (firstDep && new Date(`${data.dateOfJoining}T00:00:00+05:30`) > firstDep.effectiveFrom) {
-      throw badRequest('Date of joining cannot be after the worker’s initial deployment date.');
+  if (data.dateOfJoining !== undefined && data.dateOfJoining !== worker.dateOfJoining && data.dateOfJoining !== null) {
+    const newJoiningDate = new Date(`${data.dateOfJoining}T00:00:00+05:30`);
+    const firstDep = await WorkerDeployment.findOne({ worker: worker._id }).sort({ effectiveFrom: 1 });
+    if (firstDep && newJoiningDate > firstDep.effectiveFrom) {
+      if (firstDep.allocationType === 'INITIAL' && (!firstDep.effectiveTo || newJoiningDate <= firstDep.effectiveTo)) {
+        firstDep.effectiveFrom = newJoiningDate;
+        await firstDep.save();
+      } else {
+        throw badRequest('Date of joining cannot be after the worker’s initial deployment date.');
+      }
     }
   }
 
