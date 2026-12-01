@@ -477,6 +477,16 @@ export async function getMonthlyAttendanceSummary(user, query = {}) {
       }
     }
 
+    let lastAttendedDate = null;
+    if (worker.active === false) {
+      for (const [dateKey, daySessions] of sessionsForWorker.entries()) {
+        const attended = daySessions.some((s) => s.status === 'PRESENT' || (s.workedMinutes || 0) >= 235);
+        if (attended && (!lastAttendedDate || dateKey > lastAttendedDate)) {
+          lastAttendedDate = dateKey;
+        }
+      }
+    }
+
     const days = {};
     let presentDays = 0;
     let absentDays = 0;
@@ -518,8 +528,8 @@ export async function getMonthlyAttendanceSummary(user, query = {}) {
         days[dayStr] = '—'; // Not joined yet
       } else if (fullDateStr > todayDate) {
         days[dayStr] = '—'; // Future date
-      } else if (worker.active === false) {
-        days[dayStr] = '—'; // Inactive worker: show dash instead of Absent
+      } else if (worker.active === false && (!lastAttendedDate || fullDateStr > lastAttendedDate)) {
+        days[dayStr] = '—'; // Inactive worker: show dash only after their last attended day
       } else {
         days[dayStr] = 'A'; // Absent after joining
         absentDays += 1;
