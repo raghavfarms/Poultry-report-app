@@ -461,6 +461,11 @@ export async function getMonthlyAttendanceSummary(user, query = {}) {
       || (deployment?.effectiveFrom ? indiaDateString(deployment.effectiveFrom) : null)
       || (worker.createdAt ? indiaDateString(worker.createdAt) : null);
 
+    // If worker had not joined yet in targetMonth and has no sessions in that month, exclude them
+    if (effectiveJoining && targetMonth < effectiveJoining.slice(0, 7) && sessionsForWorker.size === 0) {
+      continue;
+    }
+
     if (query.workLocationId && workLocationId !== String(query.workLocationId)) {
       continue;
     }
