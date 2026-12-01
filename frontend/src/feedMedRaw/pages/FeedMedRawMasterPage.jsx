@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef, Fragment } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import {
@@ -12,7 +13,9 @@ import {
   fetchFormulations,
   toggleFormulationStatusApi,
 } from '../api/feedFormulationApi.js';
+import { fetchFeedSuppliers } from '../api/feedSupplierApi.js';
 import FeedFormulationModal from '../components/FeedFormulationModal.jsx';
+import FeedSuppliersTab from '../components/FeedSuppliersTab.jsx';
 
 // Default options matching client requirements
 const FEED_MED_CATEGORIES = ['Regular', 'Treatment'];
@@ -145,8 +148,16 @@ export default function FeedMedRawMasterPage() {
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
 
-  // Tab state: 'feed-medicine' | 'raw-material' | 'feed-formulation'
-  const [activeTab, setActiveTab] = useState('feed-medicine');
+  // Tab state: 'feed-medicine' | 'raw-material' | 'feed-formulation' | 'suppliers'
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeTab = searchParams.get('tab') || 'feed-medicine';
+  const setActiveTab = (tab) => {
+    setSearchParams(tab === 'feed-medicine' ? {} : { tab });
+  };
+
+  // Suppliers state (for tab badge & Suppliers Directory tab)
+  const [allSuppliers, setAllSuppliers] = useState([]);
+  const [loadingSuppliers, setLoadingSuppliers] = useState(false);
 
   // Filter states
   const [search, setSearch] = useState('');
@@ -467,9 +478,23 @@ export default function FeedMedRawMasterPage() {
     }
   };
 
+  // Load suppliers from API
+  const loadSuppliers = async () => {
+    try {
+      setLoadingSuppliers(true);
+      const res = await fetchFeedSuppliers({ includeInactive: true });
+      setAllSuppliers(res?.suppliers || []);
+    } catch (err) {
+      console.error('Failed to load feed suppliers:', err);
+    } finally {
+      setLoadingSuppliers(false);
+    }
+  };
+
   useEffect(() => {
     loadItems();
     loadFormulations();
+    loadSuppliers();
   }, []);
 
   // Filtered items & static badge counts from allItems
@@ -746,8 +771,39 @@ export default function FeedMedRawMasterPage() {
             {formulationCount}
           </span>
         </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('suppliers')}
+          className={`flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3 sm:px-5 py-2 rounded-lg text-xs sm:text-sm font-bold transition cursor-pointer shrink-0 ${
+            activeTab === 'suppliers'
+              ? 'bg-white text-emerald-800 shadow-xs border border-slate-200'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
+          }`}
+        >
+          <span>🏭</span>
+          <span>Suppliers</span>
+          <span
+            className={`text-[10px] px-2 py-0.5 rounded-full font-black ${
+              activeTab === 'suppliers'
+                ? 'bg-emerald-100 text-emerald-800'
+                : 'bg-slate-200 text-slate-600'
+            }`}
+          >
+            {allSuppliers.length}
+          </span>
+        </button>
       </div>
 
+      {activeTab === 'suppliers' ? (
+        <FeedSuppliersTab
+          canManage={canManage}
+          allSuppliers={allSuppliers}
+          loadingSuppliers={loadingSuppliers}
+          loadSuppliers={loadSuppliers}
+        />
+      ) : (
+        <>
       {/* 1. Header Section */}
       <div className="flex justify-between items-center gap-2 bg-white p-3 sm:p-5 rounded-xl border border-slate-200 shadow-xs">
         <div className="min-w-0 flex-1">
@@ -1706,6 +1762,8 @@ export default function FeedMedRawMasterPage() {
           )}
         </div>
       </div>
+        </>
+      )}
 
       {/* ======================================================== */}
       {/* 4. DEDICATED ADD / EDIT MODALS FOR EACH TAB              */}
