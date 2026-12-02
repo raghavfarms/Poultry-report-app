@@ -14,8 +14,10 @@ import {
   toggleFormulationStatusApi,
 } from '../api/feedFormulationApi.js';
 import { fetchFeedSuppliers } from '../api/feedSupplierApi.js';
+import { fetchSheds, fetchShedFirms } from '../api/shedApi.js';
 import FeedFormulationModal from '../components/FeedFormulationModal.jsx';
 import FeedSuppliersTab from '../components/FeedSuppliersTab.jsx';
+import FeedShedsTab from '../components/FeedShedsTab.jsx';
 
 // Default options matching client requirements
 const FEED_MED_CATEGORIES = ['Regular', 'Treatment'];
@@ -158,6 +160,11 @@ export default function FeedMedRawMasterPage() {
   // Suppliers state (for tab badge & Suppliers Directory tab)
   const [allSuppliers, setAllSuppliers] = useState([]);
   const [loadingSuppliers, setLoadingSuppliers] = useState(false);
+
+  // Sheds & Firms state (for tab badge & Shed Master tab)
+  const [allSheds, setAllSheds] = useState([]);
+  const [loadingSheds, setLoadingSheds] = useState(false);
+  const [firms, setFirms] = useState([]);
 
   // Filter states
   const [search, setSearch] = useState('');
@@ -491,10 +498,30 @@ export default function FeedMedRawMasterPage() {
     }
   };
 
+  // Load sheds & firms from API
+  const loadSheds = async () => {
+    try {
+      setLoadingSheds(true);
+      const [shedRes, firmList] = await Promise.all([
+        fetchSheds({ includeInactive: true }),
+        firms.length > 0 ? Promise.resolve(firms) : fetchShedFirms(),
+      ]);
+      setAllSheds(shedRes?.sheds || []);
+      if (firms.length === 0 && Array.isArray(firmList)) {
+        setFirms(firmList);
+      }
+    } catch (err) {
+      console.error('Failed to load sheds:', err);
+    } finally {
+      setLoadingSheds(false);
+    }
+  };
+
   useEffect(() => {
     loadItems();
     loadFormulations();
     loadSuppliers();
+    loadSheds();
   }, []);
 
   // Filtered items & static badge counts from allItems
@@ -793,6 +820,28 @@ export default function FeedMedRawMasterPage() {
             {allSuppliers.length}
           </span>
         </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('sheds')}
+          className={`flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3 sm:px-5 py-2 rounded-lg text-xs sm:text-sm font-bold transition cursor-pointer shrink-0 ${
+            activeTab === 'sheds'
+              ? 'bg-white text-blue-800 shadow-xs border border-slate-200'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
+          }`}
+        >
+          <span>🏠</span>
+          <span>Sheds</span>
+          <span
+            className={`text-[10px] px-2 py-0.5 rounded-full font-black ${
+              activeTab === 'sheds'
+                ? 'bg-blue-100 text-blue-800'
+                : 'bg-slate-200 text-slate-600'
+            }`}
+          >
+            {allSheds.length}
+          </span>
+        </button>
       </div>
 
       {activeTab === 'suppliers' ? (
@@ -801,6 +850,14 @@ export default function FeedMedRawMasterPage() {
           allSuppliers={allSuppliers}
           loadingSuppliers={loadingSuppliers}
           loadSuppliers={loadSuppliers}
+        />
+      ) : activeTab === 'sheds' ? (
+        <FeedShedsTab
+          canManage={canManage}
+          allSheds={allSheds}
+          loadingSheds={loadingSheds}
+          loadSheds={loadSheds}
+          firms={firms}
         />
       ) : (
         <>
