@@ -822,7 +822,7 @@ export default function MedicineStockRegister({
 
                       {/* Issued */}
                       <td className="py-1.5 px-1.5 border-r border-slate-100 text-slate-600 bg-amber-50/20 text-[10px]">
-                        <span className="truncate max-w-[100px] inline-block font-medium" title={it.issued?.shedNo}>
+                        <span className="whitespace-normal break-words inline-block min-w-[110px] leading-tight font-medium" title={it.issued?.shedNo}>
                           {it.issued?.shedNo || '-'}
                         </span>
                       </td>
