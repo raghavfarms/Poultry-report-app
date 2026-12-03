@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
+import * as XLSX from 'xlsx';
 import { getDailyEvaluationMatrix, submitDailyEvaluation, setWorkerBaselineGrade } from '../services/performanceApi.js';
 import { Spinner, Alert, primaryButton, secondaryButton } from '../../components/Ui.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
@@ -287,6 +288,34 @@ export default function DailyEvaluationTab({ firms, selectedFirmId, onFirmChange
 
   const evaluableWorkersCount = (data?.workers?.present?.length || 0) + (data?.workers?.halfDay?.length || 0 ) + (data?.workers?.absent?.length || 0);
 
+  // Export Worker Name & Last Month Grade to Excel (.xlsx)
+  const handleExportLastMonthGrades = () => {
+    const allWorkers = [
+      ...(data?.workers?.present || []),
+      ...(data?.workers?.halfDay || []),
+      ...(data?.workers?.absent || []),
+    ];
+    if (allWorkers.length === 0) return;
+
+    const firmObj = firms.find((f) => f._id === selectedFirmId);
+    const firmName = (firmObj?.name || 'Firm').replace(/\s+/g, '_');
+
+    const rows = allWorkers.map((w, idx) => {
+      const grade = String(w.lastMonthGrade || '').replace(/^Grade\s+/i, '').trim();
+      return {
+        'S.No': idx + 1,
+        'Worker Name': w.workerName || '',
+        'Last Month Grade': grade || '—',
+      };
+    });
+
+    const ws = XLSX.utils.json_to_sheet(rows);
+    ws['!cols'] = [{ wch: 6 }, { wch: 24 }, { wch: 18 }];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Last Month Grades');
+    XLSX.writeFile(wb, `Last_Month_Grades_${firmName}_${date}.xlsx`);
+  };
+
   // Submit Handler
   const handleSubmit = async () => {
     setShowConfirmModal(false);
@@ -369,8 +398,19 @@ export default function DailyEvaluationTab({ firms, selectedFirmId, onFirmChange
           </div>
         </div>
 
-        {/* Submit / Update Button */}
-        <div>
+        {/* Export & Submit / Update Actions */}
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          <button
+            type="button"
+            onClick={handleExportLastMonthGrades}
+            disabled={loading || evaluableWorkersCount === 0}
+            title="Export Worker Name & Last Month Grade to Excel (.xlsx)"
+            className="inline-flex h-7 sm:h-8 items-center gap-1 rounded-md sm:rounded-lg border border-slate-300 bg-white px-2 sm:px-3 text-[11px] sm:text-xs font-bold text-slate-700 shadow-2xs transition hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+          >
+            <span>📥</span>
+            <span>Export Excel</span>
+          </button>
+
           {!isAdmin && data?.isAlreadySubmitted ? (
             <span
               className="inline-flex h-7 sm:h-8 items-center rounded-md sm:rounded-lg bg-slate-100 border border-slate-300 px-2.5 sm:px-3 text-[11px] sm:text-xs font-bold text-slate-600 shadow-2xs"
