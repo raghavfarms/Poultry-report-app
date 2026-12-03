@@ -7,6 +7,7 @@ import {
   listUserNotifications,
   markNotificationRead,
   markAllNotificationsRead,
+  clearAllNotifications,
   notifyUsers,
 } from '../services/pushNotification.service.js';
 
@@ -77,6 +78,15 @@ router.get('/', async (req, res, next) => {
 router.patch('/read-all', async (req, res, next) => {
   try {
     await markAllNotificationsRead(req.user._id);
+    res.json({ success: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete('/clear-all', async (req, res, next) => {
+  try {
+    await clearAllNotifications(req.user._id);
     res.json({ success: true });
   } catch (err) {
     next(err);

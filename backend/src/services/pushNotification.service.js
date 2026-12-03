@@ -276,3 +276,8 @@ export async function markAllNotificationsRead(userId) {
   );
   return { success: true };
 }
+
+export async function clearAllNotifications(userId) {
+  await AppNotification.deleteMany({ user: userId });
+  return { success: true };
+}

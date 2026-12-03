@@ -56,17 +56,28 @@ export async function subscribeToPushNotifications() {
   }
 
   const registration = await registerServiceWorker();
-  const { publicKey } = await api("/notifications/vapid-public-key");
+  const { publicKey: rawKey } = await api("/notifications/vapid-public-key");
+  const publicKey = (rawKey || "").trim();
   if (!publicKey) {
     throw new Error("Push notifications are not configured on the server yet.");
   }
 
   let subscription = await registration.pushManager.getSubscription();
   if (!subscription) {
-    subscription = await registration.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: urlBase64ToUint8Array(publicKey),
-    });
+    try {
+      subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(publicKey),
+      });
+    } catch (err) {
+      const msg = String(err?.message || "").toLowerCase();
+      if (err?.name === "AbortError" || msg.includes("push service error")) {
+        throw new Error(
+          "Push service blocked by browser. If using Brave, turn ON 'Use Google services for push messaging' in brave://settings/privacy, or use Chrome/Edge (not Incognito)."
+        );
+      }
+      throw err;
+    }
   }
 
   await api("/notifications/subscribe", {

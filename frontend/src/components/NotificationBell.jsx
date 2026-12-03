@@ -144,6 +144,16 @@ export default function NotificationBell() {
     }
   };
 
+  const handleClearAll = async () => {
+    try {
+      await api("/notifications/clear-all", { method: "DELETE" });
+      setNotifications([]);
+      setUnreadCount(0);
+    } catch {
+      // Ignore
+    }
+  };
+
   const handleNotificationClick = async (item) => {
     if (!item.isRead) {
       api(`/notifications/${item._id}/read`, { method: "PATCH" }).catch(() => {});
@@ -185,15 +195,26 @@ export default function NotificationBell() {
               <h3 className="text-sm font-bold text-slate-900">Notifications</h3>
               <p className="text-[11px] text-slate-500">Approvals, requests & edit alerts</p>
             </div>
-            {unreadCount > 0 && (
-              <button
-                type="button"
-                onClick={handleMarkAllRead}
-                className="text-xs font-semibold text-emerald-700 hover:underline"
-              >
-                Mark all read
-              </button>
-            )}
+            <div className="flex items-center gap-2.5">
+              {unreadCount > 0 && (
+                <button
+                  type="button"
+                  onClick={handleMarkAllRead}
+                  className="text-xs font-semibold text-emerald-700 hover:underline"
+                >
+                  Mark all read
+                </button>
+              )}
+              {notifications.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleClearAll}
+                  className="text-xs font-semibold text-rose-600 hover:underline"
+                >
+                  Clear all
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="border-b border-slate-100 bg-emerald-50/60 px-4 py-2.5">
