@@ -1,8 +1,19 @@
 import { createRequire } from 'module';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import dotenv from 'dotenv';
 import mongoose from 'mongoose';
 
 const require = createRequire(import.meta.url);
 const webpush = require('web-push');
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ENV_PATH = path.resolve(__dirname, '../../.env');
+
+function loadVapidEnvIfMissing() {
+  if (!process.env.VAPID_PUBLIC_KEY || !process.env.VAPID_PRIVATE_KEY) {
+    dotenv.config({ path: ENV_PATH });
+  }
+}
 import PushSubscription from '../models/PushSubscription.js';
 import AppNotification from '../models/AppNotification.js';
 import User from '../models/User.js';
@@ -11,6 +22,7 @@ let vapidConfigured = false;
 
 function ensureVapidConfigured() {
   if (vapidConfigured) return true;
+  loadVapidEnvIfMissing();
   const publicKey = process.env.VAPID_PUBLIC_KEY;
   const privateKey = process.env.VAPID_PRIVATE_KEY;
   const subject = process.env.VAPID_SUBJECT || 'mailto:admin@raghavfarms.com';
@@ -23,6 +35,7 @@ function ensureVapidConfigured() {
 }
 
 export function getVapidPublicKey() {
+  loadVapidEnvIfMissing();
   return process.env.VAPID_PUBLIC_KEY || '';
 }
 
