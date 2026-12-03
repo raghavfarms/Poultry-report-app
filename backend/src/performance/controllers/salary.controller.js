@@ -9,6 +9,7 @@ import AttendanceSession from '../../attendance/models/AttendanceSession.js';
 import Firm from '../../models/Firm.js';
 import { badRequest, notFoundError } from '../../utils/http.js';
 import { standardizeCategoryName } from './master.controller.js';
+import { notifyApprovers } from '../../services/pushNotification.service.js';
 
 function isDriverOrNightGuard(designationName) {
   const d = (designationName || '').toLowerCase();
@@ -515,6 +516,21 @@ export async function updateSalaryRevision(req, res) {
   }
 
   await salaryDoc.save();
+
+  notifyApprovers({
+    module: 'performance',
+    firmId: worker.firm,
+    excludeUserId: req.user?._id,
+    title: `Salary Increment ${action === 'APPROVE' ? 'Approved' : 'Rejected'}`,
+    body: `${req.user?.name || 'Admin'} ${action === 'APPROVE' ? 'approved' : 'rejected'} salary revision for ${worker.fullName} (${month}).`,
+    type: action === 'APPROVE' ? 'APPROVED' : 'REJECTED',
+    url: '/reports/performance',
+    referenceModel: 'WorkerSalary',
+    referenceId: salaryDoc._id,
+    createdBy: req.user?._id,
+    createdByName: req.user?.name || 'Admin',
+    tag: `salary-rev-${salaryDoc._id}`,
+  }).catch(() => {});
 
   res.json({ success: true, salary: salaryDoc });
 }

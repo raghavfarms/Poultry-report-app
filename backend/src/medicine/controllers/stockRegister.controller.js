@@ -9,6 +9,7 @@ import MedicineStockAudit from '../models/MedicineStockAudit.js';
 import Firm from '../../models/Firm.js';
 import { getPermittedFirmsForModule } from '../../utils/userFirms.js';
 import { badRequest, forbiddenError } from '../../utils/http.js';
+import { notifyApprovers, notifyUsers } from '../../services/pushNotification.service.js';
 
 /**
  * Accurately calculate full packs and remaining loose quantity.
@@ -510,6 +511,22 @@ export async function saveStockAudit(req, res) {
     { upsert: true, new: true, setDefaultsOnInsert: true }
   );
 
+  const firmDoc = await Firm.findById(farmId).select('name').lean();
+  notifyApprovers({
+    module: 'medicine',
+    firmId,
+    excludeUserId: req.user?._id,
+    title: 'Physical Stock Audit Request',
+    body: `${audit.auditedByName} submitted physical stock audit (${auditItems.length} item${auditItems.length === 1 ? '' : 's'}) for ${firmDoc?.name || 'Farm'} (${targetDate}).`,
+    type: 'REQUEST',
+    url: '/reports/medicine',
+    referenceModel: 'MedicineStockAudit',
+    referenceId: audit._id,
+    createdBy: req.user?._id,
+    createdByName: audit.auditedByName,
+    tag: `stock-audit-${audit._id}`,
+  }).catch(() => {});
+
   res.json({
     success: true,
     message: 'Physical stock audit submitted to Admin for approval.',
@@ -691,6 +708,22 @@ export async function approveStockAudit(req, res) {
     throw err;
   }
 
+  if (audit.auditedBy) {
+    notifyUsers({
+      userIds: [audit.auditedBy],
+      title: 'Physical Stock Audit Approved',
+      body: `Your physical stock audit (${audit.date}) was approved by ${audit.approvedByName}. ${adjustedItems.length} item(s) updated.`,
+      module: 'medicine',
+      type: 'APPROVED',
+      url: '/reports/medicine',
+      referenceModel: 'MedicineStockAudit',
+      referenceId: audit._id,
+      createdBy: req.user?._id,
+      createdByName: audit.approvedByName,
+      tag: `stock-audit-res-${audit._id}`,
+    }).catch(() => {});
+  }
+
   res.json({
     success: true,
     message: `Audit approved. ${adjustedItems.length} medicine(s) stock updated to match physical count.`,
@@ -724,6 +757,22 @@ export async function rejectStockAudit(req, res) {
   audit.approvedByName = req.user?.name || req.user?.username || 'Admin';
   audit.approvedAt = new Date();
   await audit.save();
+
+  if (audit.auditedBy) {
+    notifyUsers({
+      userIds: [audit.auditedBy],
+      title: 'Physical Stock Audit Rejected',
+      body: `Your physical stock audit (${audit.date}) was rejected by ${audit.approvedByName}: ${audit.rejectionReason}`,
+      module: 'medicine',
+      type: 'REJECTED',
+      url: '/reports/medicine',
+      referenceModel: 'MedicineStockAudit',
+      referenceId: audit._id,
+      createdBy: req.user?._id,
+      createdByName: audit.approvedByName,
+      tag: `stock-audit-res-${audit._id}`,
+    }).catch(() => {});
+  }
 
   res.json({
     success: true,

@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
 import { useAuth } from "../context/AuthContext.jsx";
 import { canAccessModule, canAccessTemperatureMaster } from "../utils/moduleAccess.js";
+import NotificationBell from "./NotificationBell.jsx";
 
 export const modules = [
   ["diesel", "Diesel Consumption", "⛽"],
@@ -201,6 +202,7 @@ export default function Layout() {
         <span className="text-sm font-semibold text-slate-600">
           Daily Farm Reporting
         </span>
+        <NotificationBell />
       </header>
       <main className="flex-1 p-1.5 sm:p-4 lg:ml-72 lg:p-5">
         <Outlet />
