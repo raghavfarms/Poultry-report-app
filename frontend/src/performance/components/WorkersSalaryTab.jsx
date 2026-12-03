@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
+import * as XLSX from 'xlsx';
 import { getMonthlySalarySummary, updateWorkerGrade } from '../services/performanceApi.js';
 import { Spinner, Alert, primaryButton, secondaryButton } from '../../components/Ui.jsx';
 
@@ -62,6 +63,52 @@ export default function WorkersSalaryTab({ firms, selectedFirmId, onFirmChange, 
       return name.includes(term) || code.includes(term) || desig.includes(term);
     });
   }, [workers, search]);
+
+  // Export currently displayed workers to Excel (.xlsx)
+  const handleExportExcel = () => {
+    if (!displayedWorkers || displayedWorkers.length === 0) return;
+
+    const firmObj = firms.find((f) => f._id === selectedFirmId);
+    const firmName = (firmObj?.name || 'Firm').replace(/\s+/g, '_');
+
+    const rows = displayedWorkers.map((w, idx) => ({
+      'S.No': idx + 1,
+      'Worker Code': w.workerCode || '',
+      'Worker Name': w.workerName || '',
+      'Designation': w.designationName || '',
+      'P Days': w.presentDays ?? 0,
+      'HD Days': w.halfDays ?? 0,
+      'A Days': w.absentDays ?? 0,
+      'Evaluated Days': w.evaluationDays ?? 0,
+      'Earned Points': w.evaluationDays > 0 ? (w.totalEarnedPoints ?? 0) : '—',
+      'Max Points': w.evaluationDays > 0 ? (w.totalPossiblePoints ?? 0) : '—',
+      'Monthly Avg (%)': w.evaluationDays > 0 ? `${w.percentage ?? 0}%` : '—',
+      'Grade': w.finalGrade && w.finalGrade !== 'NO_DATA' ? w.finalGrade : '—',
+      'Grade Source': w.isGradeOverridden ? 'Edited' : 'Auto',
+      'Remarks': w.gradeRemarks || '',
+    }));
+
+    const ws = XLSX.utils.json_to_sheet(rows);
+    ws['!cols'] = [
+      { wch: 6 },
+      { wch: 13 },
+      { wch: 22 },
+      { wch: 18 },
+      { wch: 9 },
+      { wch: 9 },
+      { wch: 9 },
+      { wch: 14 },
+      { wch: 13 },
+      { wch: 12 },
+      { wch: 16 },
+      { wch: 8 },
+      { wch: 13 },
+      { wch: 24 },
+    ];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Monthly Performance');
+    XLSX.writeFile(wb, `Workers_Performance_${firmName}_${month}.xlsx`);
+  };
 
   // Open Edit Grade Modal
   const openEditGrade = (w) => {
@@ -211,6 +258,18 @@ export default function WorkersSalaryTab({ firms, selectedFirmId, onFirmChange, 
                 <option value="D">Grade D (BlackList)</option>
               </select>
             </div>
+
+            {/* Export Excel Button */}
+            <button
+              type="button"
+              onClick={handleExportExcel}
+              disabled={loading || displayedWorkers.length === 0}
+              title="Export Workers & Salary table to Excel (.xlsx)"
+              className="inline-flex h-8.5 items-center gap-1.5 rounded-lg border border-emerald-600 bg-emerald-600 px-3 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+            >
+              <span>📥</span>
+              <span>Export Excel</span>
+            </button>
           </div>
         </div>
       </div>
