@@ -1,5 +1,8 @@
-import webpush from 'web-push';
+import { createRequire } from 'module';
 import mongoose from 'mongoose';
+
+const require = createRequire(import.meta.url);
+const webpush = require('web-push');
 import PushSubscription from '../models/PushSubscription.js';
 import AppNotification from '../models/AppNotification.js';
 import User from '../models/User.js';
