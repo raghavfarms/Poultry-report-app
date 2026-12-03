@@ -26,14 +26,27 @@ const shedSchema=new mongoose.Schema({
 
     shedType:{
         type:String,
-        required:[true,'Shed type is Required '],
-        enum: ['Brooder', 'Grower', 'Pre-Breeder', 'Layer / Breeder', 'Other'],
-      default: 'Layer / Breeder',
+        trim:true,
+        default:'',
     },
     
+    femaleCapacity:{
+        type:Number,
+        min:0,
+        default:0,
+    },
+    maleCapacity:{
+        type:Number,
+        min:0,
+        default:0,
+    },
+    totalBirds:{
+        type:Number,
+        min:0,
+        default:0,
+    },
     capacity:{
         type:Number,
-        required:[true,'Shed capacity is Required '],
         min:0,
         default:0,
     },

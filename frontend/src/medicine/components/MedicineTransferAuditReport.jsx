@@ -359,9 +359,9 @@ export default function MedicineTransferAuditReport({
                       }`}
                     >
                       {t.status}
-                    </span>
+                    </span>        
                   </div>
-
+  
                   {/* Line 2: Route & Quantity */}
                   <div className="flex items-center justify-between gap-1.5 pt-0.5">
                     <div className="flex items-center gap-1 text-[11px] font-bold truncate">

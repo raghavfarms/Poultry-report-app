@@ -4,7 +4,7 @@ import { api } from '../../api/client.js';
  * Fetch available poultry farms (Firm documents)
  */
 export async function fetchShedFirms() {
-  const res = await api('/firms?module=medicine');
+  const res = await api('/firms');
   return res?.firms || [];
 }
 

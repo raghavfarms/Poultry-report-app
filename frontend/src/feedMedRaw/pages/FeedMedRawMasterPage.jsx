@@ -498,22 +498,27 @@ export default function FeedMedRawMasterPage() {
     }
   };
 
-  // Load sheds & firms from API
+  // Load sheds & firms from API independently so one failure doesn't block the other
   const loadSheds = async () => {
     try {
       setLoadingSheds(true);
-      const [shedRes, firmList] = await Promise.all([
-        fetchSheds({ includeInactive: true }),
-        firms.length > 0 ? Promise.resolve(firms) : fetchShedFirms(),
-      ]);
+      const shedRes = await fetchSheds({ includeInactive: true });
       setAllSheds(shedRes?.sheds || []);
-      if (firms.length === 0 && Array.isArray(firmList)) {
-        setFirms(firmList);
-      }
     } catch (err) {
       console.error('Failed to load sheds:', err);
     } finally {
       setLoadingSheds(false);
+    }
+  };
+
+  const loadFirms = async () => {
+    try {
+      const firmList = await fetchShedFirms();
+      if (Array.isArray(firmList)) {
+        setFirms(firmList);
+      }
+    } catch (err) {
+      console.error('Failed to load firms:', err);
     }
   };
 
@@ -522,6 +527,7 @@ export default function FeedMedRawMasterPage() {
     loadFormulations();
     loadSuppliers();
     loadSheds();
+    loadFirms();
   }, []);
 
   // Filtered items & static badge counts from allItems

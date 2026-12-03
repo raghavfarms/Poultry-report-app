@@ -5,13 +5,15 @@ import {
   toggleShedStatusApi,
 } from '../api/shedApi.js';
 
-const SHED_TYPES = ['Brooder', 'Grower', 'Pre-Breeder', 'Layer / Breeder', 'Other'];
+const DEFAULT_SHED_TYPES = ['Brooding', 'Growing', 'Laying'];
 
 const INITIAL_SHED_FORM = {
   code: '',
   name: '',
   farm: '',
-  shedType: 'Layer / Breeder',
+  shedType: '',
+  femaleCapacity: '',
+  maleCapacity: '',
   capacity: '',
 };
 
@@ -29,15 +31,8 @@ export default function FeedShedsTab({
   loadSheds,
   firms = [],
 }) {
-  // Active Farm Toggle (defaults to Raghav if present, else first firm)
-  const [selectedFarmId, setSelectedFarmId] = useState('');
-
-  useEffect(() => {
-    if (firms.length > 0 && !selectedFarmId) {
-      const raghav = firms.find((f) => f.name?.toLowerCase().includes('raghav'));
-      setSelectedFarmId(raghav?._id || firms[0]._id);
-    }
-  }, [firms, selectedFarmId]);
+  // Active Farm Toggle: strictly 'Raghav' | 'Sanjana' (always visible, defaults to 'Raghav')
+  const [selectedFarm, setSelectedFarm] = useState('Raghav');
 
   // Search & Filter states
   const [shedSearch, setShedSearch] = useState('');
@@ -55,6 +50,7 @@ export default function FeedShedsTab({
   const [isShedModalOpen, setIsShedModalOpen] = useState(false);
   const [editingShedId, setEditingShedId] = useState(null);
   const [shedFormData, setShedFormData] = useState(INITIAL_SHED_FORM);
+  const [isCustomShedType, setIsCustomShedType] = useState(false);
   const [submittingShed, setSubmittingShed] = useState(false);
 
   // Close 3-dot menu on outside click
@@ -65,11 +61,32 @@ export default function FeedShedsTab({
     return () => document.removeEventListener('click', handleOutsideClick);
   }, [openShedMenuId]);
 
-  // Sheds scoped to selected farm
+  // Dynamic shed types (defaults + any custom types saved in DB)
+  const shedTypeOptions = useMemo(() => {
+    const customFromDb = allSheds
+      .map((s) => (s.shedType || '').trim())
+      .filter((t) => t && !DEFAULT_SHED_TYPES.includes(t));
+    return [...DEFAULT_SHED_TYPES, ...Array.from(new Set(customFromDb))];
+  }, [allSheds]);
+
+  // Resolve Firm document matching 'Raghav' or 'Sanjana'
+  const activeFirm = useMemo(
+    () =>
+      firms.find((f) => f.name?.toLowerCase().includes(selectedFarm.toLowerCase())) || null,
+    [firms, selectedFarm]
+  );
+
+  // Sheds scoped to selected farm ('Raghav' or 'Sanjana')
   const farmSheds = useMemo(() => {
-    if (!selectedFarmId) return allSheds;
-    return allSheds.filter((s) => String(s.farm?._id || s.farm) === String(selectedFarmId));
-  }, [allSheds, selectedFarmId]);
+    const key = selectedFarm.toLowerCase();
+    return allSheds.filter((s) => {
+      if (activeFirm && String(s.farm?._id || s.farm) === String(activeFirm._id)) {
+        return true;
+      }
+      const farmName = (s.farm?.name || '').toLowerCase();
+      return farmName.includes(key);
+    });
+  }, [allSheds, selectedFarm, activeFirm]);
 
   // Filtered Sheds
   const filteredSheds = useMemo(() => {
@@ -81,7 +98,9 @@ export default function FeedShedsTab({
       list = list.filter((s) => s.active === false);
     }
 
-    if (shedTypeFilter !== 'All') {
+    if (shedTypeFilter === 'None') {
+      list = list.filter((s) => !s.shedType);
+    } else if (shedTypeFilter !== 'All') {
       list = list.filter((s) => s.shedType === shedTypeFilter);
     }
 
@@ -98,34 +117,58 @@ export default function FeedShedsTab({
     return list;
   }, [farmSheds, shedStatusFilter, shedTypeFilter, shedSearch]);
 
-  const totalCapacity = useMemo(
-    () =>
-      filteredSheds
-        .filter((s) => s.active !== false)
-        .reduce((sum, s) => sum + (Number(s.capacity) || 0), 0),
-    [filteredSheds]
-  );
+  const totals = useMemo(() => {
+    return filteredSheds
+      .filter((s) => s.active !== false)
+      .reduce(
+        (acc, s) => {
+          const female = Number(s.femaleCapacity) || 0;
+          const male = Number(s.maleCapacity) || 0;
+          const birds = Number(s.totalBirds) || female + male;
+          const cap = Number(s.capacity) || 0;
+          acc.female += female;
+          acc.male += male;
+          acc.birds += birds;
+          acc.capacity += cap;
+          return acc;
+        },
+        { female: 0, male: 0, birds: 0, capacity: 0 }
+      );
+  }, [filteredSheds]);
+
+  // Auto-calculated total birds & capacity check in modal
+  const modalTotalBirds =
+    Math.max(0, Number(shedFormData.femaleCapacity) || 0) +
+    Math.max(0, Number(shedFormData.maleCapacity) || 0);
+  const modalCapacity = Math.max(0, Number(shedFormData.capacity) || 0);
+  const exceedsCapacity = modalTotalBirds > modalCapacity;
 
   // Modal Handlers
   const handleOpenAddShedModal = () => {
     setEditingShedId(null);
     setShedFormData({
       ...INITIAL_SHED_FORM,
-      farm: selectedFarmId || firms[0]?._id || '',
+      farm: activeFirm?._id || selectedFarm,
     });
+    setIsCustomShedType(false);
     setShedError('');
     setIsShedModalOpen(true);
   };
 
   const handleOpenEditShedModal = (shed) => {
     setEditingShedId(shed._id);
+    const existingType = shed.shedType || '';
+    const isCustom = existingType && !shedTypeOptions.includes(existingType);
     setShedFormData({
       code: shed.code || '',
       name: shed.name || '',
-      farm: shed.farm?._id || shed.farm || '',
-      shedType: shed.shedType || 'Layer / Breeder',
-      capacity: shed.capacity ?? 0,
+      farm: shed.farm?._id || shed.farm || activeFirm?._id || selectedFarm,
+      shedType: existingType,
+      femaleCapacity: shed.femaleCapacity ?? '',
+      maleCapacity: shed.maleCapacity ?? '',
+      capacity: shed.capacity ?? '',
     });
+    setIsCustomShedType(Boolean(isCustom));
     setShedError('');
     setIsShedModalOpen(true);
   };
@@ -134,6 +177,7 @@ export default function FeedShedsTab({
     setIsShedModalOpen(false);
     setEditingShedId(null);
     setShedFormData(INITIAL_SHED_FORM);
+    setIsCustomShedType(false);
     setShedError('');
   };
 
@@ -144,12 +188,30 @@ export default function FeedShedsTab({
       setSubmittingShed(true);
       setShedError('');
 
+      const targetFarm = shedFormData.farm || activeFirm?._id || selectedFarm;
+      if (!targetFarm) {
+        throw new Error('Farm not loaded yet. Please refresh and try again.');
+      }
+
+      const female = Math.max(0, Number(shedFormData.femaleCapacity) || 0);
+      const male = Math.max(0, Number(shedFormData.maleCapacity) || 0);
+      const totalBirds = female + male;
+      const totalCapacity = Math.max(0, Number(shedFormData.capacity) || 0);
+
+      if (totalBirds > totalCapacity) {
+        throw new Error(
+          `Total birds (${totalBirds.toLocaleString()}) cannot exceed Total Capacity (${totalCapacity.toLocaleString()}).`
+        );
+      }
+
       const payload = {
         name: shedFormData.name,
-        farm: shedFormData.farm,
-        shedType: shedFormData.shedType,
-        capacity: Number(shedFormData.capacity) || 0,
-        ...(editingShedId ? {} : { code: shedFormData.code }),
+        farm: targetFarm,
+        shedType: (shedFormData.shedType || '').trim(),
+        femaleCapacity: female,
+        maleCapacity: male,
+        totalBirds,
+        capacity: totalCapacity,
       };
 
       if (editingShedId) {
@@ -197,39 +259,40 @@ export default function FeedShedsTab({
             </h1>
           </div>
           <p className="text-xs text-slate-500 hidden sm:block mt-0.5">
-            Manage poultry sheds, stages, and bird capacities per farm.
+            Manage poultry sheds, stages, and female/male bird capacities per farm.
           </p>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          {/* Farm Switcher Toggle on side of + Add Shed */}
-          {firms.length > 0 && (
-            <div className="inline-flex p-0.5 sm:p-1 bg-slate-100 rounded-lg border border-slate-300 text-xs font-bold shrink-0">
-              {firms.map((f) => {
-                const label = getShortFarmLabel(f.name);
-                const isSelected = String(selectedFarmId) === String(f._id);
-                const isSanjana = label.toLowerCase().includes('sanjana');
-                return (
-                  <button
-                    key={f._id}
-                    type="button"
-                    onClick={() => setSelectedFarmId(f._id)}
-                    className={`px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-md transition cursor-pointer flex items-center gap-1 sm:gap-1.5 text-xs font-bold ${
-                      isSelected
-                        ? isSanjana
-                          ? 'bg-purple-600 text-white shadow-xs'
-                          : 'bg-blue-600 text-white shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
-                    }`}
-                    title={`View ${f.name} Sheds`}
-                  >
-                    <span>🏡</span>
-                    <span>{label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
+          {/* Farm Switcher Toggle (Always visible: Raghav & Sanjana) */}
+          <div className="inline-flex p-0.5 sm:p-1 bg-slate-100 rounded-lg border border-slate-300 text-xs font-bold shrink-0">
+            <button
+              type="button"
+              onClick={() => setSelectedFarm('Raghav')}
+              className={`px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-md transition cursor-pointer flex items-center gap-1 sm:gap-1.5 text-xs font-bold ${
+                selectedFarm === 'Raghav'
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
+              }`}
+              title="View Raghav Farm Sheds"
+            >
+              <span>🏡</span>
+              <span>Raghav</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedFarm('Sanjana')}
+              className={`px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-md transition cursor-pointer flex items-center gap-1 sm:gap-1.5 text-xs font-bold ${
+                selectedFarm === 'Sanjana'
+                  ? 'bg-purple-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
+              }`}
+              title="View Sanjana Farm Sheds"
+            >
+              <span>🏡</span>
+              <span>Sanjana</span>
+            </button>
+          </div>
 
           {/* Add Shed Button */}
           {canManage && (
@@ -286,7 +349,8 @@ export default function FeedShedsTab({
             className="h-8 sm:h-9 px-2.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-700 bg-white focus:ring-1 focus:ring-emerald-500 focus:outline-none cursor-pointer"
           >
             <option value="All">All Shed Types</option>
-            {SHED_TYPES.map((t) => (
+            <option value="None">None</option>
+            {shedTypeOptions.map((t) => (
               <option key={t} value={t}>
                 {t}
               </option>
@@ -342,7 +406,10 @@ export default function FeedShedsTab({
                 <th className="py-2.5 px-3">Shed Name</th>
                 <th className="py-2.5 px-3">Farm</th>
                 <th className="py-2.5 px-3">Shed Type</th>
-                <th className="py-2.5 px-3 text-right">Capacity (Birds)</th>
+                <th className="py-2.5 px-3 text-right">Female</th>
+                <th className="py-2.5 px-3 text-right">Male</th>
+                <th className="py-2.5 px-3 text-right">Total Birds</th>
+                <th className="py-2.5 px-3 text-right">Total Capacity</th>
                 <th className="py-2.5 px-3 text-center">Status</th>
                 {canManage && <th className="py-2.5 px-3 text-center w-14">Actions</th>}
               </tr>
@@ -350,13 +417,13 @@ export default function FeedShedsTab({
             <tbody className="divide-y divide-slate-100">
               {loadingSheds ? (
                 <tr>
-                  <td colSpan={canManage ? 7 : 6} className="py-10 text-center text-slate-400">
+                  <td colSpan={canManage ? 10 : 9} className="py-10 text-center text-slate-400">
                     Loading sheds...
                   </td>
                 </tr>
               ) : filteredSheds.length === 0 ? (
                 <tr>
-                  <td colSpan={canManage ? 7 : 6} className="py-8 text-center text-slate-400">
+                  <td colSpan={canManage ? 10 : 9} className="py-8 text-center text-slate-400">
                     No sheds found. Click &quot;+ Add Shed&quot; to create one.
                   </td>
                 </tr>
@@ -364,6 +431,11 @@ export default function FeedShedsTab({
                 filteredSheds.map((s) => {
                   const farmLabel = getShortFarmLabel(s.farm?.name || '');
                   const isSanjana = farmLabel.toLowerCase().includes('sanjana');
+                  const female = Number(s.femaleCapacity) || 0;
+                  const male = Number(s.maleCapacity) || 0;
+                  const birds = Number(s.totalBirds) || female + male;
+                  const cap = Number(s.capacity) || 0;
+
                   return (
                     <tr key={s._id} className="hover:bg-slate-50/80 transition">
                       <td className="py-2.5 px-3 font-mono font-bold text-slate-700 whitespace-nowrap">
@@ -382,12 +454,25 @@ export default function FeedShedsTab({
                         </span>
                       </td>
                       <td className="py-2.5 px-3">
-                        <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
-                          {s.shedType}
-                        </span>
+                        {s.shedType ? (
+                          <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                            {s.shedType}
+                          </span>
+                        ) : (
+                          <span className="text-slate-400 italic text-[11px]">None</span>
+                        )}
                       </td>
-                      <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-800">
-                        {(Number(s.capacity) || 0).toLocaleString()}
+                      <td className="py-2.5 px-3 text-right font-mono text-pink-700 font-semibold">
+                        {female.toLocaleString()}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono text-sky-700 font-semibold">
+                        {male.toLocaleString()}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900">
+                        {birds.toLocaleString()}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-700">
+                        {cap.toLocaleString()}
                       </td>
                       <td className="py-2.5 px-3 text-center">
                         <span
@@ -462,8 +547,17 @@ export default function FeedShedsTab({
                   <td colSpan={4} className="py-2 px-3">
                     Showing {filteredSheds.length} shed(s)
                   </td>
+                  <td className="py-2 px-3 text-right font-mono text-pink-700">
+                    {totals.female.toLocaleString()}
+                  </td>
+                  <td className="py-2 px-3 text-right font-mono text-sky-700">
+                    {totals.male.toLocaleString()}
+                  </td>
+                  <td className="py-2 px-3 text-right font-mono text-slate-900">
+                    {totals.birds.toLocaleString()} birds
+                  </td>
                   <td className="py-2 px-3 text-right font-mono text-emerald-800">
-                    Total Active Capacity: {totalCapacity.toLocaleString()} birds
+                    {totals.capacity.toLocaleString()} cap
                   </td>
                   <td colSpan={canManage ? 2 : 1} />
                 </tr>
@@ -485,6 +579,10 @@ export default function FeedShedsTab({
               const isActive = s.active !== false;
               const farmLabel = getShortFarmLabel(s.farm?.name || '');
               const isSanjana = farmLabel.toLowerCase().includes('sanjana');
+              const female = Number(s.femaleCapacity) || 0;
+              const male = Number(s.maleCapacity) || 0;
+              const birds = Number(s.totalBirds) || female + male;
+              const cap = Number(s.capacity) || 0;
 
               return (
                 <div key={s._id} className="p-2.5 space-y-1.5 hover:bg-slate-50/80 transition">
@@ -561,7 +659,7 @@ export default function FeedShedsTab({
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between text-[10px] text-slate-600">
+                  <div className="flex items-center justify-between text-[10px] text-slate-600 flex-wrap gap-1">
                     <div className="flex items-center gap-1.5">
                       <span
                         className={`px-1.5 py-0.2 rounded font-bold border ${
@@ -572,12 +670,15 @@ export default function FeedShedsTab({
                       >
                         {farmLabel || '—'}
                       </span>
-                      <span className="px-1.5 py-0.2 rounded bg-amber-50 text-amber-800 border border-amber-200 font-semibold">
-                        {s.shedType}
-                      </span>
+                      {s.shedType && (
+                        <span className="px-1.5 py-0.2 rounded bg-amber-50 text-amber-800 border border-amber-200 font-semibold">
+                          {s.shedType}
+                        </span>
+                      )}
                     </div>
                     <span className="font-mono font-bold text-slate-800">
-                      Cap: {(Number(s.capacity) || 0).toLocaleString()} birds
+                      F: {female.toLocaleString()} • M: {male.toLocaleString()} • Birds:{' '}
+                      {birds.toLocaleString()} • Cap: {cap.toLocaleString()}
                     </span>
                   </div>
                 </div>
@@ -587,7 +688,7 @@ export default function FeedShedsTab({
         </div>
       </div>
 
-      {/* Add / Edit Shed Modal */}
+      {/* Add / Edit Shed Modal (No Farm Dropdown — uses Top Farm Toggle) */}
       {isShedModalOpen && (
         <div
           onClick={handleCloseShedModal}
@@ -600,9 +701,14 @@ export default function FeedShedsTab({
             <div className="px-4 py-3 bg-emerald-600 text-white flex justify-between items-center">
               <div className="flex items-center gap-2">
                 <span className="text-xl">🏠</span>
-                <h3 className="text-sm font-bold">
-                  {editingShedId ? 'Edit Shed' : 'Add New Shed'}
-                </h3>
+                <div>
+                  <h3 className="text-sm font-bold leading-tight">
+                    {editingShedId ? 'Edit Shed' : 'Add New Shed'}
+                  </h3>
+                  <p className="text-[10px] text-emerald-100 font-medium">
+                    🏡 {activeFirm?.name || `${selectedFarm} Farm`}
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
@@ -620,78 +726,20 @@ export default function FeedShedsTab({
                 </div>
               )}
 
-              <div>
-                <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
-                  Shed Name <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  autoFocus
-                  placeholder="e.g. Shed 1 / Brooder House A"
-                  value={shedFormData.name}
-                  onChange={(e) =>
-                    setShedFormData({ ...shedFormData, name: e.target.value })
-                  }
-                  className="w-full h-9 px-2.5 border border-slate-300 rounded-lg text-xs font-medium text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div>
+              {/* Row 1: Shed Name & Auto-generated Shed Code */}
+              <div className="grid grid-cols-3 gap-2">
+                <div className="col-span-2">
                   <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
-                    Farm <span className="text-rose-500">*</span>
-                  </label>
-                  <select
-                    required
-                    value={shedFormData.farm}
-                    onChange={(e) =>
-                      setShedFormData({ ...shedFormData, farm: e.target.value })
-                    }
-                    className="w-full h-9 px-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none cursor-pointer"
-                  >
-                    {firms.map((f) => (
-                      <option key={f._id} value={f._id}>
-                        {f.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
-                    Shed Type <span className="text-rose-500">*</span>
-                  </label>
-                  <select
-                    required
-                    value={shedFormData.shedType}
-                    onChange={(e) =>
-                      setShedFormData({ ...shedFormData, shedType: e.target.value })
-                    }
-                    className="w-full h-9 px-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none cursor-pointer"
-                  >
-                    {SHED_TYPES.map((t) => (
-                      <option key={t} value={t}>
-                        {t}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
-                    Bird Capacity <span className="text-rose-500">*</span>
+                    Shed Name <span className="text-rose-500">*</span>
                   </label>
                   <input
-                    type="number"
+                    type="text"
                     required
-                    min="0"
-                    placeholder="e.g. 5000"
-                    value={shedFormData.capacity}
+                    autoFocus
+                    placeholder="e.g. Shed 1 / Brooder A"
+                    value={shedFormData.name}
                     onChange={(e) =>
-                      setShedFormData({ ...shedFormData, capacity: e.target.value })
+                      setShedFormData({ ...shedFormData, name: e.target.value })
                     }
                     className="w-full h-9 px-2.5 border border-slate-300 rounded-lg text-xs font-medium text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                   />
@@ -699,23 +747,154 @@ export default function FeedShedsTab({
 
                 <div>
                   <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
-                    Shed Code <span className="text-slate-400 font-normal">(opt)</span>
+                    Shed Code
                   </label>
                   <input
                     type="text"
-                    disabled={Boolean(editingShedId)}
-                    placeholder="Auto (SHD-001)"
-                    value={shedFormData.code}
-                    onChange={(e) =>
-                      setShedFormData({
-                        ...shedFormData,
-                        code: e.target.value.toUpperCase(),
-                      })
-                    }
-                    className="w-full h-9 px-2.5 border border-slate-300 rounded-lg text-xs font-mono uppercase focus:ring-2 focus:ring-emerald-500 focus:outline-none disabled:bg-slate-100 disabled:text-slate-400"
+                    readOnly
+                    value={editingShedId ? shedFormData.code : 'Auto-generated'}
+                    className="w-full h-9 px-2 border border-slate-200 rounded-lg text-[11px] font-mono bg-slate-100 text-slate-500 focus:outline-none cursor-not-allowed"
                   />
                 </div>
               </div>
+
+              {/* Row 2: Shed Type (Default None, Brooding, Growing, Laying + Custom) */}
+              <div>
+                <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
+                  Shed Type <span className="text-slate-400 font-normal">(default: None)</span>
+                </label>
+                {!isCustomShedType ? (
+                  <select
+                    value={shedFormData.shedType}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === '__custom__') {
+                        setIsCustomShedType(true);
+                        setShedFormData({ ...shedFormData, shedType: '' });
+                      } else {
+                        setShedFormData({ ...shedFormData, shedType: val });
+                      }
+                    }}
+                    className="w-full h-9 px-2.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none cursor-pointer"
+                  >
+                    <option value="">None</option>
+                    {shedTypeOptions.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                    <option value="__custom__">+ Add Custom...</option>
+                  </select>
+                ) : (
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      autoFocus
+                      placeholder="Enter custom shed type..."
+                      value={shedFormData.shedType}
+                      onChange={(e) =>
+                        setShedFormData({ ...shedFormData, shedType: e.target.value })
+                      }
+                      className="flex-1 h-9 px-2.5 border border-emerald-400 rounded-lg text-xs font-medium text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsCustomShedType(false);
+                        setShedFormData({ ...shedFormData, shedType: '' });
+                      }}
+                      className="px-2.5 h-9 border border-slate-300 rounded-lg text-[11px] font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer shrink-0"
+                    >
+                      List
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Row 3: Total Capacity (Set by Admin) */}
+              <div>
+                <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
+                  Total Capacity <span className="text-rose-500">*</span>{' '}
+                  <span className="text-slate-400 font-normal">(Max Shed Capacity)</span>
+                </label>
+                <input
+                  type="number"
+                  required
+                  min="0"
+                  placeholder="e.g. 10000"
+                  value={shedFormData.capacity}
+                  onChange={(e) =>
+                    setShedFormData({
+                      ...shedFormData,
+                      capacity: e.target.value,
+                    })
+                  }
+                  className="w-full h-9 px-2.5 border border-slate-300 rounded-lg text-xs font-medium text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                />
+              </div>
+
+              {/* Row 4: Female Bird, Male Bird, Auto Total Birds */}
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
+                    Female Bird
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="0"
+                    value={shedFormData.femaleCapacity}
+                    onChange={(e) =>
+                      setShedFormData({
+                        ...shedFormData,
+                        femaleCapacity: e.target.value,
+                      })
+                    }
+                    className="w-full h-9 px-2.5 border border-slate-300 rounded-lg text-xs font-medium text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
+                    Male Bird
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="0"
+                    value={shedFormData.maleCapacity}
+                    onChange={(e) =>
+                      setShedFormData({
+                        ...shedFormData,
+                        maleCapacity: e.target.value,
+                      })
+                    }
+                    className="w-full h-9 px-2.5 border border-slate-300 rounded-lg text-xs font-medium text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
+                    Total Birds
+                  </label>
+                  <input
+                    type="text"
+                    readOnly
+                    value={modalTotalBirds.toLocaleString()}
+                    className={`w-full h-9 px-2.5 border rounded-lg text-xs font-mono font-bold focus:outline-none cursor-not-allowed ${
+                      exceedsCapacity
+                        ? 'border-rose-300 bg-rose-50 text-rose-700'
+                        : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                    }`}
+                  />
+                </div>
+              </div>
+
+              {exceedsCapacity && (
+                <div className="p-2 bg-rose-50 border border-rose-200 text-rose-700 rounded-lg text-[11px] font-semibold">
+                  ⚠ Total Birds ({modalTotalBirds.toLocaleString()}) must be less than or equal to Total Capacity ({modalCapacity.toLocaleString()}).
+                </div>
+              )}
 
               <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100">
                 <button
