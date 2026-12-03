@@ -16,7 +16,6 @@ import { normalizeAttendanceLocation, verifyAttendanceGeofence } from './locatio
 import { firmScope } from '../authorization.js';
 import { objectId, pagination, dateOnly, text } from '../validation.js';
 import { badRequest, notFoundError, conflictError, forbiddenError } from '../../utils/http.js';
-import { notifyApprovers } from '../../services/pushNotification.service.js';
 
 export const DUPLICATE_COOLDOWN_MS = 60 * 1000; // 60 seconds duplicate protection window
 
@@ -902,22 +901,6 @@ export async function correctAttendanceSession(user, payload = {}) {
   try {
     let result;
     await dbSession.withTransaction(async () => { result = await executeCorrection(dbSession); });
-    if (result?.session) {
-      notifyApprovers({
-        module: 'attendance',
-        firmId: result.session.firm,
-        excludeUserId: user?._id,
-        title: 'Attendance Edit Alert',
-        body: `${user?.name || 'Staff'} edited attendance for ${result.session.workerNameSnapshot || 'Worker'} (${targetDate}): ${justification}`,
-        type: 'EDIT_ALERT',
-        url: '/reports/attendance',
-        referenceModel: 'AttendanceSession',
-        referenceId: result.session._id,
-        createdBy: user?._id,
-        createdByName: user?.name || 'Staff',
-        tag: `att-edit-${result.session._id}`,
-      }).catch(() => {});
-    }
     return result;
   } finally {
     await dbSession.endSession();
