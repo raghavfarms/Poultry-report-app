@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client.js";
+import { useAuth } from "../context/AuthContext.jsx";
 import {
   getCurrentPushSubscription,
+  isIosSafariNotInstalled,
   isPushSupported,
+  sendTestPushNotification,
   subscribeToPushNotifications,
   syncExistingPushSubscription,
   unsubscribeFromPushNotifications,
@@ -27,6 +30,8 @@ function formatTimeAgo(dateStr) {
 }
 
 export default function NotificationBell() {
+  const { user } = useAuth();
+  const isDeveloper = user?.role === "developer";
   const navigate = useNavigate();
   const containerRef = useRef(null);
   const [open, setOpen] = useState(false);
@@ -34,9 +39,11 @@ export default function NotificationBell() {
   const [unreadCount, setUnreadCount] = useState(0);
   const [pushSubscribed, setPushSubscribed] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
+  const [pushMessage, setPushMessage] = useState("");
   const [pushError, setPushError] = useState("");
 
   const pushSupported = isPushSupported();
+  const iosNeedsHomeScreen = isIosSafariNotInstalled();
 
   const loadNotifications = async () => {
     try {
@@ -81,20 +88,59 @@ export default function NotificationBell() {
     return () => document.removeEventListener("mousedown", handleOutsideClick);
   }, [open]);
 
-  const handleTogglePush = async () => {
-    if (!pushSupported || pushBusy) return;
+  const handleEnablePush = async () => {
     setPushBusy(true);
     setPushError("");
+    setPushMessage("");
     try {
-      if (pushSubscribed) {
-        await unsubscribeFromPushNotifications();
-        setPushSubscribed(false);
-      } else {
-        await subscribeToPushNotifications();
-        setPushSubscribed(true);
-      }
+      await subscribeToPushNotifications();
+      setPushSubscribed(true);
+      if (isDeveloper) setPushMessage("Mobile & lock-screen alerts enabled!");
     } catch (err) {
-      setPushError(err.message || "Could not update alerts.");
+      setPushError(err.message || "Could not enable push notifications.");
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const handleDisablePush = async () => {
+    setPushBusy(true);
+    setPushError("");
+    setPushMessage("");
+    try {
+      await unsubscribeFromPushNotifications();
+      setPushSubscribed(false);
+      if (isDeveloper) setPushMessage("Device alerts turned off.");
+    } catch (err) {
+      setPushError(err.message || "Could not disable push notifications.");
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const handleTogglePush = async () => {
+    if (!pushSupported || pushBusy) return;
+    if (pushSubscribed) {
+      await handleDisablePush();
+    } else {
+      await handleEnablePush();
+    }
+  };
+
+  const handleTestPush = async () => {
+    setPushBusy(true);
+    setPushError("");
+    setPushMessage("");
+    try {
+      const res = await sendTestPushNotification();
+      setPushMessage(
+        res.pushSent > 0
+          ? "Test alert sent! Check your lock screen / notification bar."
+          : "Saved in-app alert. Enable lock-screen alerts on this device to receive pushes."
+      );
+      await loadNotifications();
+    } catch (err) {
+      setPushError(err.message || "Failed to send test notification.");
     } finally {
       setPushBusy(false);
     }
@@ -147,7 +193,12 @@ export default function NotificationBell() {
       {open && (
         <div className="fixed right-2 top-13 z-50 w-[calc(100vw-1rem)] max-w-sm overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl sm:absolute sm:right-0 sm:top-full sm:mt-2 sm:w-96">
           <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-4 py-2.5">
-            <h3 className="text-sm font-bold text-slate-900">Notifications</h3>
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">Notifications</h3>
+              {isDeveloper && (
+                <p className="text-[11px] text-slate-500">Approvals, requests & edit alerts</p>
+              )}
+            </div>
             <div className="flex items-center gap-3">
               {notifications.length > 0 && (
                 <button
@@ -158,7 +209,7 @@ export default function NotificationBell() {
                   Clear all
                 </button>
               )}
-              {pushSupported && (
+              {!isDeveloper && pushSupported && (
                 <button
                   type="button"
                   role="switch"
@@ -180,7 +231,67 @@ export default function NotificationBell() {
             </div>
           </div>
 
-          {pushError && (
+          {isDeveloper && (
+            <div className="border-b border-slate-100 bg-emerald-50/60 px-4 py-2.5">
+              {iosNeedsHomeScreen ? (
+                <p className="text-[11px] leading-relaxed text-amber-800">
+                  <strong>iPhone / iPad:</strong> Tap <strong>Share → Add to Home Screen</strong> first, then open from your Home Screen.
+                </p>
+              ) : !pushSupported ? (
+                <p className="text-[11px] text-slate-600">
+                  Browser push notifications are not supported in this browser.
+                </p>
+              ) : pushSubscribed ? (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-800">
+                    <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                    Lock-Screen Alerts Active
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={pushBusy}
+                      onClick={handleTestPush}
+                      className="rounded-md border border-emerald-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+                    >
+                      Test
+                    </button>
+                    <button
+                      type="button"
+                      disabled={pushBusy}
+                      onClick={handleDisablePush}
+                      className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-50"
+                    >
+                      Turn Off
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-slate-700">
+                    Get alerts on mobile lock screen
+                  </span>
+                  <button
+                    type="button"
+                    disabled={pushBusy}
+                    onClick={handleEnablePush}
+                    className="shrink-0 rounded-lg bg-emerald-600 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                  >
+                    {pushBusy ? "Enabling..." : "Enable Alerts"}
+                  </button>
+                </div>
+              )}
+
+              {pushMessage && (
+                <p className="mt-1.5 text-[11px] font-medium text-emerald-700">{pushMessage}</p>
+              )}
+              {pushError && (
+                <p className="mt-1.5 text-[11px] font-medium text-rose-600">{pushError}</p>
+              )}
+            </div>
+          )}
+
+          {!isDeveloper && pushError && (
             <div className="border-b border-rose-100 bg-rose-50 px-4 py-2 text-[11px] font-medium text-rose-600">
               {pushError}
             </div>
