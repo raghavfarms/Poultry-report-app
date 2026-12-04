@@ -13,6 +13,8 @@ import {
   getDailyEvaluationMatrix,
   submitDailyEvaluation,
   setWorkerBaselineGrade,
+  getPendingApprovals,
+  approvePendingEvaluations,
 } from '../controllers/evaluation.controller.js';
 import { getRatingComparison } from '../controllers/comparison.controller.js';
 import {
@@ -95,6 +97,9 @@ router.get('/evaluations/daily', dailyAccessOnly, getDailyEvaluationMatrix);
 router.post('/evaluations/daily', dailyAccessOnly, submitDailyEvaluation);
 // Admin sets worker baseline/last month grade (First-time setup or override)
 router.post('/worker-grade/baseline', adminOnly, setWorkerBaselineGrade);
+// Admin Initiate & Approve workflow for Auto-Attendance NO questions
+router.get('/evaluations/pending-approvals', adminOnly, getPendingApprovals);
+router.post('/evaluations/approve', adminOnly, approvePendingEvaluations);
 
 // ==========================================
 // 3. TAB 2: RATING COMPARISON & BIAS AUDIT (Admin / Developer or performance_comparison)

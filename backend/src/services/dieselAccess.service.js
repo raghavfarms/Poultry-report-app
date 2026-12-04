@@ -9,3 +9,19 @@ export function canEditDieselEntry({ date, isMissing = false, role, referenceDat
   return date >= minDate && date <= referenceDate;
 }
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

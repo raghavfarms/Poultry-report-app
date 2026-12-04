@@ -99,6 +99,27 @@ const schema = new mongoose.Schema({
     default: '' 
   },
 
+  // Initiate & Approve workflow for Auto-Attendance NO questions
+  approvalStatus: {
+    type: String,
+    enum: ['APPROVED', 'PENDING_APPROVAL'],
+    default: 'APPROVED',
+    index: true,
+  },
+  approvedBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    default: null,
+  },
+  approvedByNameSnapshot: {
+    type: String,
+    default: '',
+  },
+  approvedAt: {
+    type: Date,
+    default: null,
+  },
+
   submittedBy: { 
     type: mongoose.Schema.Types.ObjectId, 
     ref: 'User', 

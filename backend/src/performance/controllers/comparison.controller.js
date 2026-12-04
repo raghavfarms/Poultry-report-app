@@ -31,8 +31,8 @@ export async function getRatingComparison(req, res) {
     AttendanceSession.find({ firm: firmId, date })
       .select('worker workedMinutes status')
       .lean(),
-    DailyEvaluation.find({ firm: firmId, evaluationDate: date }).lean(),
-    DailyEvaluation.find({ firm: firmId, evaluationDate: new RegExp(`^${month}`) }).lean(),
+    DailyEvaluation.find({ firm: firmId, evaluationDate: date, approvalStatus: { $ne: 'PENDING_APPROVAL' } }).lean(),
+    DailyEvaluation.find({ firm: firmId, evaluationDate: new RegExp(`^${month}`), approvalStatus: { $ne: 'PENDING_APPROVAL' } }).lean(),
   ]);
 
   if (!firm) throw notFoundError('Firm not found.');

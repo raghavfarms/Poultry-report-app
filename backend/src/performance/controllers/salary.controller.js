@@ -199,7 +199,7 @@ export async function getComputedMonthlyGradesMap(firmId, month) {
   const monthRegex = new RegExp(`^${month}`);
   const [sessions, evaluations, monthlyGrades] = await Promise.all([
     AttendanceSession.find({ firm: firmId, date: monthRegex }).select('worker date workedMinutes status').lean(),
-    DailyEvaluation.find({ firm: firmId, evaluationDate: monthRegex }).lean(),
+    DailyEvaluation.find({ firm: firmId, evaluationDate: monthRegex, approvalStatus: { $ne: 'PENDING_APPROVAL' } }).lean(),
     MonthlyWorkerGrade.find({ firm: firmId, month }).lean(),
   ]);
 
@@ -284,7 +284,7 @@ export async function getMonthlySalarySummary(req, res) {
   const monthRegex = new RegExp(`^${month}`);
   const [sessions, evaluations, monthlyGrades, salaries, payments] = await Promise.all([
     AttendanceSession.find({ firm: firmId, date: monthRegex }).select('worker date workedMinutes status').lean(),
-    DailyEvaluation.find({ firm: firmId, evaluationDate: monthRegex }).lean(),
+    DailyEvaluation.find({ firm: firmId, evaluationDate: monthRegex, approvalStatus: { $ne: 'PENDING_APPROVAL' } }).lean(),
     MonthlyWorkerGrade.find({ firm: firmId, month }).lean(),
     WorkerSalary.find({ firm: firmId }).lean(),
     SalaryPayment.find({ firm: firmId, month }).lean(),

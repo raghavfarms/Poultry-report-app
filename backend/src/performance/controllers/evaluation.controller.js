@@ -455,6 +455,14 @@ export async function submitDailyEvaluation(req, res) {
       isDriverOrNight
     );
 
+    const hasAutoNo =
+      !isAdmin &&
+      attendanceStatus !== 'ABSENT' &&
+      answerSnapshots.some(
+        (a) => (a.displayOrderSnapshot === 1 || a.displayOrderSnapshot === 3) && a.answer === 'NO'
+      );
+    const approvalStatus = hasAutoNo ? 'PENDING_APPROVAL' : 'APPROVED';
+
     const userRoleName = req.user.role?.name || (typeof req.user.role === 'string' ? req.user.role : 'Supervisor');
 
     const doc = await DailyEvaluation.findOneAndUpdate(
@@ -472,8 +480,20 @@ export async function submitDailyEvaluation(req, res) {
         dailyGrade,
         hasCriticalViolation,
         isApprovedLeave: Boolean(isApprovedLeave),
-        submittedBy: req.user._id, 
-        submittedByNameSnapshot: req.user.name, 
+        approvalStatus,
+        ...(isAdmin
+          ? {
+              approvedBy: req.user._id,
+              approvedByNameSnapshot: req.user.name || '',
+              approvedAt: new Date(),
+            }
+          : {
+              approvedBy: null,
+              approvedByNameSnapshot: '',
+              approvedAt: null,
+            }),
+        submittedBy: req.user._id,
+        submittedByNameSnapshot: req.user.name,
         submittedByRoleSnapshot: userRoleName,
       },
       { upsert: true, new: true, runValidators: true }
@@ -482,7 +502,190 @@ export async function submitDailyEvaluation(req, res) {
     results.push(doc);
   }
 
-  res.json({ success: true, count: results.length, evaluations: results }); 
+  const pendingApprovalCount = results.filter((r) => r.approvalStatus === 'PENDING_APPROVAL').length;
+  const approvedCount = results.length - pendingApprovalCount;
+
+  res.json({
+    success: true,
+    count: results.length,
+    approvedCount,
+    pendingApprovalCount,
+    evaluations: results,
+  });
+}
+
+// ==========================================
+// GET PENDING AUTO-ATTENDANCE APPROVALS (Admin Only)
+// ==========================================
+export async function getPendingApprovals(req, res) {
+  const { firmId, date } = req.query;
+  if (!firmId) throw badRequest('Firm ID is required.');
+
+  const query = {
+    firm: firmId,
+    approvalStatus: 'PENDING_APPROVAL',
+  };
+  if (date) {
+    query.evaluationDate = date;
+  }
+
+  const pendingDocs = await DailyEvaluation.find(query)
+    .sort({ evaluationDate: -1, workerCodeSnapshot: 1 })
+    .lean();
+
+  if (pendingDocs.length === 0) {
+    return res.json({ success: true, count: 0, approvals: [] });
+  }
+
+  const workerIds = [...new Set(pendingDocs.map((d) => String(d.worker)))];
+  const dates = [...new Set(pendingDocs.map((d) => d.evaluationDate))];
+
+  const [workers, sessions] = await Promise.all([
+    Worker.find({ _id: { $in: workerIds } })
+      .select('designation')
+      .populate('designation', 'name')
+      .lean(),
+    AttendanceSession.find({
+      firm: firmId,
+      worker: { $in: workerIds },
+      date: { $in: dates },
+    })
+      .select('worker date dutyIn lunchIn lunchOut')
+      .lean(),
+  ]);
+
+  const workerMap = new Map(workers.map((w) => [String(w._id), w]));
+  const sessionMap = new Map();
+  for (const s of sessions) {
+    const key = `${String(s.worker)}_${s.date}`;
+    if (!sessionMap.has(key)) sessionMap.set(key, []);
+    sessionMap.get(key).push(s);
+  }
+
+  const approvals = pendingDocs.map((doc) => {
+    const wDoc = workerMap.get(String(doc.worker));
+    const desName = wDoc?.designation?.name || '';
+    const isNightWorker = desName.toLowerCase().includes('night') || desName.toLowerCase().includes('नाईट');
+    const wSessions = sessionMap.get(`${String(doc.worker)}_${doc.evaluationDate}`) || [];
+
+    let dutyInDate = null;
+    let lunchInDate = null;
+    let lunchOutDate = null;
+    for (const s of wSessions) {
+      if (!dutyInDate && s.dutyIn) dutyInDate = s.dutyIn;
+      if (!lunchInDate && s.lunchIn) lunchInDate = s.lunchIn;
+      if (!lunchOutDate && s.lunchOut) lunchOutDate = s.lunchOut;
+    }
+
+    const dutyInInfo = evaluateDutyInPunctuality(dutyInDate, isNightWorker);
+    const lunchInInfo = evaluateLunchInPunctuality(lunchInDate, lunchOutDate, isNightWorker);
+
+    const autoQuestions = (doc.answers || [])
+      .filter((a) => a.displayOrderSnapshot === 1 || a.displayOrderSnapshot === 3)
+      .map((a) => ({
+        questionId: String(a.questionId),
+        questionText: a.questionTextSnapshot,
+        displayOrder: a.displayOrderSnapshot,
+        answer: a.answer,
+        timeText: a.displayOrderSnapshot === 1 ? dutyInInfo.timeText : lunchInInfo.timeText,
+      }));
+
+    return {
+      evaluationId: doc._id,
+      workerId: doc.worker,
+      workerCode: doc.workerCodeSnapshot,
+      workerName: doc.workerNameSnapshot,
+      designationName: desName || '—',
+      evaluationDate: doc.evaluationDate,
+      submittedByName: doc.submittedByNameSnapshot,
+      submittedByRole: doc.submittedByRoleSnapshot,
+      dailyScore: doc.dailyScore,
+      dailyGrade: doc.dailyGrade,
+      autoQuestions,
+    };
+  });
+
+  res.json({ success: true, count: approvals.length, approvals });
+}
+
+// ==========================================
+// APPROVE PENDING AUTO-ATTENDANCE EVALUATIONS (Admin Only)
+// ==========================================
+export async function approvePendingEvaluations(req, res) {
+  const { approvals } = req.body;
+  if (!Array.isArray(approvals) || approvals.length === 0) {
+    throw badRequest('Approvals list is required.');
+  }
+
+  const evalIds = approvals.map((a) => a.evaluationId).filter(Boolean);
+  const evalDocs = await DailyEvaluation.find({ _id: { $in: evalIds } });
+  if (evalDocs.length === 0) {
+    throw notFoundError('No matching pending evaluations found.');
+  }
+
+  const evalMap = new Map(evalDocs.map((d) => [String(d._id), d]));
+  const workerIds = [...new Set(evalDocs.map((d) => String(d.worker)))];
+  const firmId = evalDocs[0].firm;
+
+  const [config, workerDocs] = await Promise.all([
+    GradeSalaryConfig.findOne({ $or: [{ firm: firmId }, { firm: null }], active: true })
+      .sort({ firm: -1 })
+      .lean() || {},
+    Worker.find({ _id: { $in: workerIds } })
+      .select('designation')
+      .populate('designation', 'name')
+      .lean(),
+  ]);
+
+  const workerMap = new Map(workerDocs.map((w) => [String(w._id), w]));
+  const updated = [];
+
+  for (const item of approvals) {
+    const doc = evalMap.get(String(item.evaluationId));
+    if (!doc) continue;
+
+    const overrideMap = new Map(
+      (item.answers || []).map((a) => [String(a.questionId), a.answer === 'NO' ? 'NO' : 'YES'])
+    );
+
+    const updatedAnswers = (doc.answers || []).map((a) => {
+      const qId = String(a.questionId);
+      const plain = a.toObject ? a.toObject() : { ...a };
+      if (overrideMap.has(qId)) {
+        plain.answer = overrideMap.get(qId);
+      }
+      return plain;
+    });
+
+    const wDoc = workerMap.get(String(doc.worker));
+    const isDriverOrNight = isDriverOrNightGuard(wDoc?.designation?.name);
+
+    const { dailyScore, dailyGrade, hasCriticalViolation, isApprovedLeave } = calculateDailyPerformance(
+      updatedAnswers,
+      config,
+      doc.attendanceStatusSnapshot,
+      isDriverOrNight
+    );
+
+    doc.answers = updatedAnswers;
+    doc.dailyScore = dailyScore;
+    doc.dailyGrade = dailyGrade;
+    doc.hasCriticalViolation = hasCriticalViolation;
+    doc.isApprovedLeave = Boolean(isApprovedLeave);
+    doc.approvalStatus = 'APPROVED';
+    doc.approvedBy = req.user._id;
+    doc.approvedByNameSnapshot = req.user.name || '';
+    doc.approvedAt = new Date();
+
+    await doc.save();
+    updated.push(doc);
+  }
+
+  res.json({
+    success: true,
+    approvedCount: updated.length,
+    message: `${updated.length} rating(s) approved and saved!`,
+  });
 }
 
 // ==========================================
