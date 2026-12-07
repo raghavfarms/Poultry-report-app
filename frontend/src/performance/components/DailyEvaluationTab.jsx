@@ -43,7 +43,14 @@ function isNonApplicableForDriverOrNight(q) {
          text.includes('अंडा');
 }
 
-export default function DailyEvaluationTab({ firms, selectedFirmId, onFirmChange, refreshKey }) {
+export default function DailyEvaluationTab({
+  firms,
+  selectedFirmId,
+  onFirmChange,
+  refreshKey,
+  autoOpenApprovals = false,
+  onApprovalsOpened,
+}) {
   const { user } = useAuth();
   const userRole = String(user?.role?.name || user?.role || '').toLowerCase();
   const isAdmin = ['admin', 'developer', 'superadmin'].includes(userRole);
@@ -263,6 +270,14 @@ export default function DailyEvaluationTab({ firms, selectedFirmId, onFirmChange
     fetchMatrix();
     fetchPendingApprovals();
   }, [selectedFirmId, date, refreshKey]);
+
+  useEffect(() => {
+    if (autoOpenApprovals && isAdmin && selectedFirmId && selectedFirmId !== 'all') {
+      fetchPendingApprovals();
+      setApprovalModal((prev) => ({ ...prev, isOpen: true }));
+      onApprovalsOpened?.();
+    }
+  }, [autoOpenApprovals, isAdmin, selectedFirmId]);
 
   const handleToggleApprovalAnswer = (evaluationId, questionId, value) => {
     setApprovalModal((prev) => ({

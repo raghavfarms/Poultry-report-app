@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import { exportReportToPdf } from '../../utils/exportPdf.js';
 import { formatStockDisplay, formatUnit, getPackagingPlural, formatPackAndLoose } from '../utils/packagingHelper.js';
@@ -235,11 +235,21 @@ export default function MedicineReportPage() {
   const canDispose = ['admin', 'developer'].includes(user?.role);
   const canEditBatch = ['admin', 'developer'].includes(user?.role);
   const canAccessTraceAndAction = ['admin', 'developer'].includes(user?.role);
+  const [searchParams, setSearchParams] = useSearchParams();
   const canTransferStock = ['admin', 'developer'].includes(user?.role) || user?.permissions?.medicine_transfer === true;
 
   // Transfer & Audit Modals & Notification State
   const [isTransferModalOpen, setIsTransferModalOpen] = useState(false);
   const [isInboxModalOpen, setIsInboxModalOpen] = useState(false);
+
+  useEffect(() => {
+    if (searchParams.get('openApprovals') === '1') {
+      loadPendingTransfers();
+      loadPendingAudits();
+      setIsInboxModalOpen(true);
+      setSearchParams({}, { replace: true });
+    }
+  }, [searchParams]);
   const [pendingTransfers, setPendingTransfers] = useState([]);
   const [pendingAudits, setPendingAudits] = useState([]);
   const [stockRegisterRefreshKey, setStockRegisterRefreshKey] = useState(0);

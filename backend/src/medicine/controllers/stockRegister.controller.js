@@ -519,7 +519,7 @@ export async function saveStockAudit(req, res) {
     title: 'Physical Stock Audit Request',
     body: `${audit.auditedByName} submitted physical stock audit (${auditItems.length} item${auditItems.length === 1 ? '' : 's'}) for ${firmDoc?.name || 'Farm'} (${targetDate}).`,
     type: 'REQUEST',
-    url: '/reports/medicine',
+    url: '/reports/medicine?openApprovals=1',
     referenceModel: 'MedicineStockAudit',
     referenceId: audit._id,
     createdBy: req.user?._id,

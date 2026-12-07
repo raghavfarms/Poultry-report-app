@@ -10,6 +10,7 @@ import Firm from '../../models/Firm.js';
 import { badRequest, notFoundError, forbiddenError } from '../../utils/http.js';
 import { evaluateDutyInPunctuality, evaluateLunchInPunctuality } from '../utils/attendancePunctuality.js';
 import { getComputedMonthlyGradesMap } from './salary.controller.js';
+import { notifyApprovers, notifyUsers } from '../../services/pushNotification.service.js';
 
 // Helper: Detect if a worker role is Driver or Night Guard
 function isDriverOrNightGuard(designationName) {
@@ -505,6 +506,23 @@ export async function submitDailyEvaluation(req, res) {
   const pendingApprovalCount = results.filter((r) => r.approvalStatus === 'PENDING_APPROVAL').length;
   const approvedCount = results.length - pendingApprovalCount;
 
+  if (pendingApprovalCount > 0) {
+    notifyApprovers({
+      module: 'performance',
+      firmId: firm._id,
+      excludeUserId: req.user?._id,
+      title: 'Performance Approval Request',
+      body: `${req.user?.name || 'Supervisor'} submitted ${pendingApprovalCount} pending auto-attendance approval(s) for ${firm.name} (${date}).`,
+      type: 'REQUEST',
+      url: `/reports/performance?openApprovals=1&firmId=${firm._id}`,
+      referenceModel: 'DailyEvaluation',
+      referenceId: results[0]?._id || '',
+      createdBy: req.user?._id,
+      createdByName: req.user?.name || 'Supervisor',
+      tag: `perf-approval-${firm._id}-${date}`,
+    }).catch(() => {});
+  }
+
   res.json({
     success: true,
     count: results.length,
@@ -679,6 +697,29 @@ export async function approvePendingEvaluations(req, res) {
 
     await doc.save();
     updated.push(doc);
+  }
+
+  const submitterIds = [
+    ...new Set(
+      updated
+        .map((d) => (d.submittedBy ? String(d.submittedBy) : ''))
+        .filter((id) => id && id !== String(req.user?._id || ''))
+    ),
+  ];
+  if (submitterIds.length > 0) {
+    notifyUsers({
+      userIds: submitterIds,
+      title: 'Performance Approvals Completed',
+      body: `${req.user?.name || 'Admin'} approved ${updated.length} pending evaluation(s).`,
+      module: 'performance',
+      type: 'APPROVED',
+      url: '/reports/performance',
+      referenceModel: 'DailyEvaluation',
+      referenceId: updated[0]?._id || '',
+      createdBy: req.user?._id,
+      createdByName: req.user?.name || 'Admin',
+      tag: `perf-approved-${Date.now()}`,
+    }).catch(() => {});
   }
 
   res.json({

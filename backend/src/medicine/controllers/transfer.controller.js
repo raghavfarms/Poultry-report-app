@@ -105,7 +105,7 @@ export async function createTransfer(req, res) {
       title: 'Medicine Transfer Request',
       body: `${req.user?.name || 'Staff'} initiated ${createdTransfers.length} medicine transfer(s) from ${sourceFirm.name} to ${destFirm.name}.`,
       type: 'REQUEST',
-      url: '/reports/medicine',
+      url: '/reports/medicine?openApprovals=1',
       referenceModel: 'MedicineTransfer',
       referenceId: createdTransfers[0]._id,
       createdBy: req.user?._id,
