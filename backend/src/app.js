@@ -25,6 +25,7 @@ import feedMedRawMasterRoutes from './FeedMedicineRaw/routes/feedMedicineRawMast
 import feedFormulationRoutes from './FeedMedicineRaw/routes/feedFormulationRoutes.js';
 import feedSupplierRoutes from './FeedMedicineRaw/routes/feedSupplierRoutes.js';
 import shedRoutes from './FeedMedicineRaw/routes/shedRoutes.js';
+import flockRoutes from './FeedMedicineRaw/routes/flockRoutes.js';
 import { errorHandler, notFound } from './middleware/error.js';
 
 
@@ -61,6 +62,7 @@ app.use('/api/feed-med-raw/master', feedMedRawMasterRoutes);
 app.use('/api/feed-med-raw/formulations', feedFormulationRoutes);
 app.use('/api/feed-med-raw/suppliers', feedSupplierRoutes);
 app.use('/api/feed-med-raw/sheds', shedRoutes);
+app.use('/api/feed-med-raw/flocks', flockRoutes);
 app.use('/api/temperature/spots', temperatureSpotRoutes);
 app.use('/api/temperature/logs', TemperatureLogRoutes);
 app.use('/api/users', userRoutes);

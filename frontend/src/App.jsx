@@ -140,6 +140,8 @@ export default function App() {
         <Route path="feed-med-raw/suppliers" element={<Navigate to="/admin/feed-med-raw/master?tab=suppliers" replace />} />
         <Route path="admin/feed-med-raw/sheds" element={<Navigate to="/admin/feed-med-raw/master?tab=sheds" replace />} />
         <Route path="feed-med-raw/sheds" element={<Navigate to="/admin/feed-med-raw/master?tab=sheds" replace />} />
+        <Route path="admin/feed-med-raw/flocks" element={<Navigate to="/admin/feed-med-raw/master?tab=flocks" replace />} />
+        <Route path="feed-med-raw/flocks" element={<Navigate to="/admin/feed-med-raw/master?tab=flocks" replace />} />
 
         {/* Worker Night Temperature Entry & QR Scanner */}
         <Route

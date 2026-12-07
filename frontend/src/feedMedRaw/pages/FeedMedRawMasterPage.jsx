@@ -15,9 +15,11 @@ import {
 } from '../api/feedFormulationApi.js';
 import { fetchFeedSuppliers } from '../api/feedSupplierApi.js';
 import { fetchSheds, fetchShedFirms } from '../api/shedApi.js';
+import { fetchFlocks } from '../api/flockApi.js';
 import FeedFormulationModal from '../components/FeedFormulationModal.jsx';
 import FeedSuppliersTab from '../components/FeedSuppliersTab.jsx';
 import FeedShedsTab from '../components/FeedShedsTab.jsx';
+import FeedFlocksTab from '../components/FeedFlocksTab.jsx';
 
 // Default options matching client requirements
 const FEED_MED_CATEGORIES = ['Regular', 'Treatment'];
@@ -165,6 +167,10 @@ export default function FeedMedRawMasterPage() {
   const [allSheds, setAllSheds] = useState([]);
   const [loadingSheds, setLoadingSheds] = useState(false);
   const [firms, setFirms] = useState([]);
+
+  // Flocks state (for tab badge & Flock & Multi-Placement tab)
+  const [allFlocks, setAllFlocks] = useState([]);
+  const [loadingFlocks, setLoadingFlocks] = useState(false);
 
   // Filter states
   const [search, setSearch] = useState('');
@@ -522,12 +528,25 @@ export default function FeedMedRawMasterPage() {
     }
   };
 
+  const loadFlocks = async () => {
+    try {
+      setLoadingFlocks(true);
+      const res = await fetchFlocks({ status: 'all' });
+      setAllFlocks(res?.flocks || []);
+    } catch (err) {
+      console.error('Failed to load flocks:', err);
+    } finally {
+      setLoadingFlocks(false);
+    }
+  };
+
   useEffect(() => {
     loadItems();
     loadFormulations();
     loadSuppliers();
     loadSheds();
     loadFirms();
+    loadFlocks();
   }, []);
 
   // Filtered items & static badge counts from allItems
@@ -848,6 +867,28 @@ export default function FeedMedRawMasterPage() {
             {allSheds.length}
           </span>
         </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('flocks')}
+          className={`flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3 sm:px-5 py-2 rounded-lg text-xs sm:text-sm font-bold transition cursor-pointer shrink-0 ${
+            activeTab === 'flocks'
+              ? 'bg-white text-emerald-800 shadow-xs border border-slate-200'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
+          }`}
+        >
+          <span>🐥</span>
+          <span>Flocks</span>
+          <span
+            className={`text-[10px] px-2 py-0.5 rounded-full font-black ${
+              activeTab === 'flocks'
+                ? 'bg-emerald-100 text-emerald-800'
+                : 'bg-slate-200 text-slate-600'
+            }`}
+          >
+            {allFlocks.length}
+          </span>
+        </button>
       </div>
 
       {activeTab === 'suppliers' ? (
@@ -863,6 +904,15 @@ export default function FeedMedRawMasterPage() {
           allSheds={allSheds}
           loadingSheds={loadingSheds}
           loadSheds={loadSheds}
+          firms={firms}
+        />
+      ) : activeTab === 'flocks' ? (
+        <FeedFlocksTab
+          canManage={canManage}
+          allFlocks={allFlocks}
+          loadingFlocks={loadingFlocks}
+          loadFlocks={loadFlocks}
+          allSheds={allSheds}
           firms={firms}
         />
       ) : (

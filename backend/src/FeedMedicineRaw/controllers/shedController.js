@@ -19,7 +19,7 @@ async function generateNextShedCode(farmId) {
     code = `SHD-${String(counter).padStart(3, '0')}`;
   }
   return code;
-}
+}  
 
 // Helper: Resolve farmId from ObjectId or farm name ("Raghav" / "Sanjana")
 async function resolveFarmId(farmInput) {
