@@ -66,7 +66,7 @@ export default function NotificationBell() {
       }
     });
 
-    const intervalId = setInterval(loadNotifications, 30000);
+    const intervalId = setInterval(loadNotifications, 15000);
     const onFocus = () => loadNotifications();
     window.addEventListener("focus", onFocus);
 
