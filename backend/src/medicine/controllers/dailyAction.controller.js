@@ -340,7 +340,7 @@ export async function fastOutward(req, res) {
     for (const b of availableBatches) {
       const issues = await MedicineIssue.find({ batch: b._id }).select('issuedQuantity').lean();
       const totalIssued = issues.reduce((sum, i) => sum + (i.issuedQuantity || 0), 0);
-      const correctAvailable = Math.max(0, (b.initialQuantity || 0) - totalIssued - (b.disposedQuantity || 0) - (b.transferredOutQuantity || 0) - (b.quantityOnHold || 0) + (b.auditAdjustmentQuantity || 0));
+      const correctAvailable = Number(Math.max(0, (b.initialQuantity || 0) - totalIssued - (b.disposedQuantity || 0) - (b.transferredOutQuantity || 0) - (b.quantityOnHold || 0) + (b.auditAdjustmentQuantity || 0)).toFixed(3));
       if (b.quantityAvailable !== correctAvailable) {
         await MedicineBatch.updateOne(
           { _id: b._id },
@@ -418,7 +418,7 @@ export async function fastOutward(req, res) {
         batchNumber: batch.batchNumber,
         farm: batchFarmId,
         quantity: take,
-        balanceAfter: batch.quantityAvailable - take,
+        balanceAfter: Number(Math.max(0, batch.quantityAvailable - take).toFixed(3)),
         unit: medicine.unit,
         referenceModel: 'MedicineIssue',
         referenceId: issue._id,
@@ -427,8 +427,8 @@ export async function fastOutward(req, res) {
       });
 
       // 3. Update and persist batch balance ONLY after issue & ledger succeed
-      batch.quantityAvailable -= take;
-      remaining -= take;
+      batch.quantityAvailable = Number(Math.max(0, batch.quantityAvailable - take).toFixed(3));
+      remaining = Number(Math.max(0, remaining - take).toFixed(3));
 
       if (batch.quantityAvailable === 0) {
         batch.status = 'DEPLETED';

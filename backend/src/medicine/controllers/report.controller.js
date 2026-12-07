@@ -147,7 +147,17 @@ export async function getDashboardStats(req, res) {
   for (const b of batches) {
     // Ultra-fast in-memory reconciliation
     const batchIssuedSum = issuesMap.get(String(b._id)) || 0;
-    const correctQty = Math.max(0, (b.initialQuantity || 0) - batchIssuedSum - (b.disposedQuantity || 0) - (b.transferredOutQuantity || 0) - (b.quantityOnHold || 0) + (b.auditAdjustmentQuantity || 0));
+    const correctQty = Number(
+      Math.max(
+        0,
+        (b.initialQuantity || 0) -
+          batchIssuedSum -
+          (b.disposedQuantity || 0) -
+          (b.transferredOutQuantity || 0) -
+          (b.quantityOnHold || 0) +
+          (b.auditAdjustmentQuantity || 0)
+      ).toFixed(3)
+    );
     if (b.quantityAvailable !== correctQty) {
       reconciliationUpdates.push(
         MedicineBatch.updateOne(
@@ -158,7 +168,7 @@ export async function getDashboardStats(req, res) {
       b.quantityAvailable = correctQty;
     }
 
-    totalAvailableUnits += b.quantityAvailable;
+    totalAvailableUnits = Number((totalAvailableUnits + b.quantityAvailable).toFixed(3));
     // Days until expiry
     const expDate = new Date(b.expiryDate);
     const diffTime = expDate - now;
@@ -199,7 +209,7 @@ export async function getDashboardStats(req, res) {
     // Accumulate total stock per medicine
     const medId = b.medicine?._id?.toString();
     if (medId) {
-      medicineStockMap[medId] = (medicineStockMap[medId] || 0) + b.quantityAvailable;
+      medicineStockMap[medId] = Number(((medicineStockMap[medId] || 0) + b.quantityAvailable).toFixed(3));
     }
   }
 
@@ -651,7 +661,7 @@ export async function getBatchTraceability(req, res) {
   const finalDisposed = batch.disposedQuantity || 0;
 
   // Self-heal: ensure batch.quantityAvailable matches initialQuantity - totalIssuedQty - disposed - transferred - onHold + auditAdjustment
-  const correctAvailable = Math.max(0, (batch.initialQuantity || 0) - totalIssuedQty - finalDisposed - finalTransferredOut - finalOnHold + (batch.auditAdjustmentQuantity || 0));
+  const correctAvailable = Number(Math.max(0, (batch.initialQuantity || 0) - totalIssuedQty - finalDisposed - finalTransferredOut - finalOnHold + (batch.auditAdjustmentQuantity || 0)).toFixed(3));
   if (batch.quantityAvailable !== correctAvailable) {
     await MedicineBatch.updateOne(
       { _id: batch._id },

@@ -383,7 +383,7 @@ export default function MedicineReportPage() {
           'Code': m.medicineCode || '—',
           'Farm': m.farm?.name || firms.find((f) => f._id === selectedFarm)?.name || 'Raghav',
           'Packaging': packagingStr,
-          'Total In Stock': m.totalStock,
+          'Total In Stock': Number(Number(m.totalStock || 0).toFixed(3)),
           'Unit': formatUnit(m.unit),
           'Batch Count': m.batches.length,
           'Batch No(s)': batchNumbers || '—',
@@ -1577,7 +1577,7 @@ export default function MedicineReportPage() {
                                       : 'text-slate-900'
                                   }`}
                                 >
-                                  {m.totalStock}
+                                  {Number(Number(m.totalStock || 0).toFixed(3))}
                                 </span>{' '}
                                 <span className="text-[10px] text-slate-500 font-semibold">{formatUnit(m.unit)}</span>
                               </div>
@@ -1779,7 +1779,7 @@ export default function MedicineReportPage() {
                                                 </span>
                                               )}
                                               <span className="font-black text-xs text-slate-900">
-                                                {b.quantityAvailable}
+                                                {Number(Number(b.quantityAvailable || 0).toFixed(3))}
                                               </span>{' '}
                                               <span className="text-[10px] text-slate-500 font-semibold">
                                                 {formatUnit(b.unit)}
