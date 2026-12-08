@@ -1022,6 +1022,16 @@ export default function MedicineReportPage() {
                     <span>💬</span>
                     <span className="hidden sm:inline">Requests</span>
                     {(() => {
+                      if (!isAdminUser) {
+                        return selectedFarm && outgoingTransferCount > 0 ? (
+                          <span
+                            className="px-1.5 py-0.5 bg-blue-600 text-white rounded-full text-[9px] font-black leading-none"
+                            title={`${outgoingTransferCount} outgoing transfer(s) pending Admin approval`}
+                          >
+                            {outgoingTransferCount}
+                          </span>
+                        ) : null;
+                      }
                       const urgentCount = (selectedFarm ? incomingTransferCount : pendingTransfers.length) + pendingAudits.length;
                       if (urgentCount > 0) {
                         return (

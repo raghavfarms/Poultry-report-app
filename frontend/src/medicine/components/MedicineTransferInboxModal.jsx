@@ -50,8 +50,19 @@ export default function MedicineTransferInboxModal({
     return { incomingList: inc, outgoingList: out };
   }, [pendingTransfers, currentFarmId]);
 
-  // If user selected farm has 0 incoming/outgoing but has pending audits, default sensibly
+  // Default tab sensibly based on role (non-admin only sees Outgoing & Audits, never Incoming)
   useEffect(() => {
+    if (!isAdmin) {
+      if (outgoingList.length > 0) {
+        setActiveTab('outgoing');
+      } else if (pendingAudits.length > 0) {
+        setActiveTab('audits');
+      } else {
+        setActiveTab('outgoing');
+      }
+      return;
+    }
+
     if (currentFarmId) {
       if (incomingList.length > 0) {
         setActiveTab('incoming');
@@ -69,19 +80,20 @@ export default function MedicineTransferInboxModal({
         setActiveTab('all');
       }
     }
-  }, [currentFarmId, incomingList.length, outgoingList.length, pendingAudits.length, pendingTransfers.length]);
+  }, [isAdmin, currentFarmId, incomingList.length, outgoingList.length, pendingAudits.length, pendingTransfers.length]);
 
   if (!isOpen) return null;
 
   const currentFarmName =
     firms.find((f) => f._id === currentFarmId)?.name || 'This Farm';
 
-  const displayedList =
-    activeTab === 'incoming'
-      ? incomingList
-      : activeTab === 'outgoing'
-      ? outgoingList
-      : pendingTransfers;
+  const displayedList = !isAdmin
+    ? outgoingList
+    : activeTab === 'incoming'
+    ? incomingList
+    : activeTab === 'outgoing'
+    ? outgoingList
+    : pendingTransfers;
 
   const handleAccept = async (id) => {
     setActionError('');
@@ -191,9 +203,30 @@ export default function MedicineTransferInboxModal({
           </button>
         </div>
 
-        {/* Tab switcher: Incoming vs Outgoing vs Physical Audits */}
+        {/* Tab switcher: Incoming (Admin only) vs Outgoing vs Physical Audits */}
         <div className="flex p-1.5 bg-slate-100 border-b border-slate-200/80 gap-1 text-[11px] font-bold">
-          {currentFarmId ? (
+          {!isAdmin ? (
+            <button
+              type="button"
+              onClick={() => setActiveTab('outgoing')}
+              className={`flex-1 py-1 rounded-lg transition flex items-center justify-center gap-1 cursor-pointer ${
+                activeTab === 'outgoing'
+                  ? 'bg-white text-blue-800 shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <span>📤 Outgoing</span>
+              <span
+                className={`text-[9px] px-1 py-0.2 rounded-full ${
+                  activeTab === 'outgoing'
+                    ? 'bg-blue-100 text-blue-800 font-black'
+                    : 'bg-slate-200 text-slate-600'
+                }`}
+              >
+                {outgoingList.length}
+              </span>
+            </button>
+          ) : currentFarmId ? (
             <>
               <button
                 type="button"
@@ -584,20 +617,22 @@ export default function MedicineTransferInboxModal({
                     {/* Action Buttons Row */}
                     {rejectingId !== t._id && (
                       <div className="pt-1 border-t border-slate-200/80 flex items-center justify-between gap-1.5">
-                        {/* CASE 1: SENDER FARM (e.g. Raghav sent to Sanjana) */}
-                        {isOutgoing ? (
+                        {/* CASE 1: SENDER FARM OR NON-ADMIN VIEW (e.g. Raghav sent to Sanjana) */}
+                        {isOutgoing || !isAdmin ? (
                           <div className="flex items-center justify-between w-full">
                             <span className="text-[10px] font-bold text-amber-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
-                              ⏳ Awaiting {t.toFarm?.name || 'Receiver'} to accept
+                              ⏳ Pending Admin approval
                             </span>
-                            <button
-                              type="button"
-                              onClick={() => handleCancel(t._id)}
-                              disabled={isBusy}
-                              className="text-[10px] text-rose-600 hover:text-rose-800 font-bold hover:underline cursor-pointer"
-                            >
-                              Cancel Request
-                            </button>
+                            {isOutgoing && (
+                              <button
+                                type="button"
+                                onClick={() => handleCancel(t._id)}
+                                disabled={isBusy}
+                                className="text-[10px] text-rose-600 hover:text-rose-800 font-bold hover:underline cursor-pointer"
+                              >
+                                Cancel Request
+                              </button>
+                            )}
                           </div>
                         ) : isIncoming ? (
                           /* CASE 2: RECEIVER FARM (e.g. Sanjana receiving from Raghav) */
