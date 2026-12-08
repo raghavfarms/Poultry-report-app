@@ -974,11 +974,11 @@ export default function MedicineReportPage() {
     <div className="space-y-1.5 sm:space-y-2.5 w-full max-w-7xl mx-auto px-1 sm:px-2 pb-2">
       {/* 1. Header & Navigation Tabs */}
       <div className="bg-white p-2 sm:p-3 rounded-xl sm:rounded-2xl border border-slate-200 shadow-2xs space-y-1.5 sm:space-y-2">
-        <div className="flex flex-row items-center justify-between gap-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <span className="text-base sm:text-lg">💊</span>
-              <h1 className="text-sm sm:text-base font-black text-slate-900 tracking-tight">
+              <span className="text-base sm:text-lg shrink-0">💊</span>
+              <h1 className="text-sm sm:text-base font-black text-slate-900 tracking-tight truncate">
                 General Med Movement
               </h1>
             </div>
@@ -1187,10 +1187,10 @@ export default function MedicineReportPage() {
           )}
 
           {/* Quick Filter Strip */}
-          <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-2xs flex flex-col sm:flex-row justify-between gap-2.5 items-stretch sm:items-center">
-            {/* Search Input (expanded width to fill blank space) + Category Selector Button */}
-            <div className="flex items-center gap-2 flex-1 min-w-0 sm:max-w-xl md:max-w-2xl">
-              <div className="relative flex-1 min-w-[200px]">
+          <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-2xs flex flex-col xl:flex-row xl:items-center justify-between gap-2.5">
+            {/* Search Input + Category Selector Button */}
+            <div className="flex items-center gap-2 w-full xl:flex-1 xl:min-w-0">
+              <div className="relative flex-1 min-w-0">
                 <input
                   type="text"
                   autoComplete="off"
@@ -1260,7 +1260,7 @@ export default function MedicineReportPage() {
             </div>
 
             {/* Shelf Status Filter Pills & Expand Toggle */}
-            <div className="flex items-center justify-between gap-1.5 overflow-x-auto no-scrollbar py-0.5 shrink-0">
+            <div className="flex items-center justify-between gap-1.5 overflow-x-auto no-scrollbar py-0.5 w-full xl:w-auto xl:shrink-0">
               <div className="flex gap-1 overflow-x-auto no-scrollbar whitespace-nowrap py-0.5 items-center">
                 <button
                   type="button"
@@ -1360,8 +1360,8 @@ export default function MedicineReportPage() {
 
           {/* Low Stock Warning Banner if any */}
           {lowStock.length > 0 && stockFilter === 'ALL' && (
-            <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-900 flex items-center justify-between">
-              <div className="flex items-center gap-2">
+            <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-900 flex flex-wrap items-center justify-between gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                 <span className="text-base">🚨</span>
                 <span className="font-semibold text-rose-800">
                   {lowStock.length} medicine(s) are at or below reorder level:
