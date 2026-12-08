@@ -3,9 +3,18 @@ import {
   createFlockApi,
   updateFlockApi,
   updateFlockStatusApi,
+  shiftBrToBpApi,
+  deleteFlockApi,
 } from '../api/flockApi.js';
 
 const DEFAULT_STAGES = ['Brooding', 'Growing', 'Laying'];
+
+function getShortFarmLabel(firmName = '') {
+  const lower = firmName.toLowerCase();
+  if (lower.includes('raghav')) return 'Raghav';
+  if (lower.includes('sanjana')) return 'Sanjana';
+  return firmName || 'Raghav';
+}
 
 function getTodayStr() {
   return new Date().toISOString().slice(0, 10);
@@ -19,14 +28,14 @@ function formatShortDate(d) {
 }
 
 // Start Date = Day 1 of Bird Age
-function calculateBirdAge(placementDate) {
+function calculateBirdAge(placementDate, endDate = null) {
   if (!placementDate) return { days: 0, label: '—' };
   const start = new Date(placementDate);
   if (Number.isNaN(start.getTime())) return { days: 0, label: '—' };
-  const now = new Date();
+  const ref = endDate ? new Date(endDate) : new Date();
   const startDay = new Date(start.getFullYear(), start.getMonth(), start.getDate());
-  const todayDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const diffDays = Math.floor((todayDay - startDay) / (1000 * 60 * 60 * 24)) + 1;
+  const refDay = new Date(ref.getFullYear(), ref.getMonth(), ref.getDate());
+  const diffDays = Math.floor((refDay - startDay) / (1000 * 60 * 60 * 24)) + 1;
   if (diffDays <= 0) return { days: 0, label: 'Upcoming' };
   if (diffDays < 7) return { days: diffDays, label: `Day ${diffDays}` };
   const weeks = Math.floor((diffDays - 1) / 7);
@@ -37,12 +46,15 @@ function calculateBirdAge(placementDate) {
   };
 }
 
-function createEmptyPlacementRow(defaultDate) {
+function createEmptyPlacementRow(defaultDate, defaultFarm = 'Raghav') {
   return {
+    farm: defaultFarm,
     shed: '',
     placementDate: defaultDate || getTodayStr(),
     femaleBirds: '',
     maleBirds: '',
+    mortalityFemale: '',
+    mortalityMale: '',
     notes: '',
   };
 }
@@ -70,22 +82,38 @@ export default function FeedFlocksTab({
   const [successMsg, setSuccessMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
-  // 3-dot Action Menu
+  // 3-dot Action Menu (fixed coordinates so table overflow never clips it)
   const [openMenuId, setOpenMenuId] = useState(null);
+  const [menuPos, setMenuPos] = useState({ top: 0, right: 0 });
 
   // Add / Edit Modal states
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingFlockId, setEditingFlockId] = useState(null);
-  const [flockName, setFlockName] = useState('');
   const [flockCode, setFlockCode] = useState('');
+  const [flockName, setFlockName] = useState('');
   const [breed, setBreed] = useState('');
   const [placementDate, setPlacementDate] = useState(getTodayStr());
+  const [endDate, setEndDate] = useState('');
   const [stage, setStage] = useState('');
   const [isCustomStage, setIsCustomStage] = useState(false);
   const [flockStatus, setFlockStatus] = useState('Active');
+  const [isActive, setIsActive] = useState(true);
+  const [isMultiShedFlock, setIsMultiShedFlock] = useState(false);
   const [notes, setNotes] = useState('');
   const [placements, setPlacements] = useState([createEmptyPlacementRow(getTodayStr())]);
   const [submitting, setSubmitting] = useState(false);
+
+  // Shift BR -> BP Modal states
+  const [isShiftModalOpen, setIsShiftModalOpen] = useState(false);
+  const [shiftSourceFlock, setShiftSourceFlock] = useState(null);
+  const [shiftBpCode, setShiftBpCode] = useState('');
+  const [shiftBpName, setShiftBpName] = useState('');
+  const [shiftDate, setShiftDate] = useState(getTodayStr());
+  const [shiftStage, setShiftStage] = useState('Laying');
+  const [shiftCloseSource, setShiftCloseSource] = useState(true);
+  const [shiftPlacements, setShiftPlacements] = useState([createEmptyPlacementRow(getTodayStr())]);
+  const [shiftError, setShiftError] = useState('');
+  const [shifting, setShifting] = useState(false);
 
   useEffect(() => {
     if (!openMenuId) return;
@@ -109,6 +137,24 @@ export default function FeedFlocksTab({
     return [...DEFAULT_STAGES, ...Array.from(new Set(fromDb))];
   }, [allFlocks]);
 
+  // Helper: active sheds for any farm ('Raghav' | 'Sanjana')
+  const getActiveShedsForFarm = (farmLabel) => {
+    const key = (farmLabel || 'Raghav').toLowerCase();
+    return allSheds.filter((s) => {
+      if (s.active === false) return false;
+      return (s.farm?.name || '').toLowerCase().includes(key);
+    });
+  };
+
+  // All active sheds lookup map
+  const allActiveShedMap = useMemo(() => {
+    const map = new Map();
+    for (const s of allSheds) {
+      if (s.active !== false) map.set(String(s._id), s);
+    }
+    return map;
+  }, [allSheds]);
+
   // Active sheds for the selected farm
   const farmActiveSheds = useMemo(() => {
     const key = selectedFarm.toLowerCase();
@@ -119,28 +165,36 @@ export default function FeedFlocksTab({
     });
   }, [allSheds, selectedFarm, activeFirm]);
 
-  // Flocks scoped to selected farm
+  // Flocks scoped to selected farm (includes primary farm OR inter-farm placements in this farm)
   const farmFlocks = useMemo(() => {
     const key = selectedFarm.toLowerCase();
     return allFlocks.filter((f) => {
       if (activeFirm && String(f.farm?._id || f.farm) === String(activeFirm._id)) return true;
-      return (f.farm?.name || '').toLowerCase().includes(key);
+      if ((f.farm?.name || '').toLowerCase().includes(key)) return true;
+      return (f.placements || []).some((p) => {
+        const pFarmName = (p.farm?.name || p.shed?.farm?.name || '').toLowerCase();
+        return pFarmName.includes(key);
+      });
     });
   }, [allFlocks, selectedFarm, activeFirm]);
 
-  // Calculate birds already occupying each shed in OTHER Active flocks
+  // Birds already occupying each shed across ALL Active flocks (supports inter-farm)
   const occupiedByShed = useMemo(() => {
     const map = new Map();
-    for (const fl of farmFlocks) {
+    for (const fl of allFlocks) {
       if (fl.status !== 'Active') continue;
       if (editingFlockId && String(fl._id) === String(editingFlockId)) continue;
+      if (isShiftModalOpen && shiftCloseSource && shiftSourceFlock && String(fl._id) === String(shiftSourceFlock._id)) {
+        continue;
+      }
       for (const p of fl.placements || []) {
         const sid = String(p.shed?._id || p.shed);
-        map.set(sid, (map.get(sid) || 0) + (Number(p.totalBirds) || 0));
+        const count = p.liveTotal !== undefined ? Number(p.liveTotal) : Number(p.totalBirds) || 0;
+        map.set(sid, (map.get(sid) || 0) + count);
       }
     }
     return map;
-  }, [farmFlocks, editingFlockId]);
+  }, [allFlocks, editingFlockId, isShiftModalOpen, shiftCloseSource, shiftSourceFlock]);
 
   // Filtered Flocks
   const filteredFlocks = useMemo(() => {
@@ -166,51 +220,89 @@ export default function FeedFlocksTab({
     return list;
   }, [farmFlocks, statusFilter, stageFilter, flockSearch]);
 
-  // Modal Totals & Per-Row Capacity Validation
+  // Modal Totals & Per-Row Validation (Capacity + Mortality <= Initial)
   const modalTotals = useMemo(() => {
-    let female = 0;
-    let male = 0;
-    let hasCapacityError = false;
+    let initialFemale = 0;
+    let initialMale = 0;
+    let mortFemale = 0;
+    let mortMale = 0;
+    let hasError = false;
 
     const rowChecks = placements.map((row) => {
       const f = Math.max(0, Number(row.femaleBirds) || 0);
       const m = Math.max(0, Number(row.maleBirds) || 0);
-      const rowTotal = f + m;
-      female += f;
-      male += m;
+      const rowInitialTotal = f + m;
 
-      const shedObj = farmActiveSheds.find((s) => String(s._id) === String(row.shed));
+      const mf = Math.max(0, Number(row.mortalityFemale) || 0);
+      const mm = Math.max(0, Number(row.mortalityMale) || 0);
+      const rowMortTotal = mf + mm;
+
+      const liveF = Math.max(0, f - mf);
+      const liveM = Math.max(0, m - mm);
+      const rowLiveTotal = liveF + liveM;
+
+      initialFemale += f;
+      initialMale += m;
+      mortFemale += mf;
+      mortMale += mm;
+
+      const shedObj = allActiveShedMap.get(String(row.shed));
       const shedCap = Number(shedObj?.capacity) || 0;
       const occupied = row.shed ? occupiedByShed.get(String(row.shed)) || 0 : 0;
       const remaining = Math.max(0, shedCap - occupied);
-      const overCapacity = Boolean(shedObj && flockStatus === 'Active' && rowTotal > remaining);
-      if (overCapacity) hasCapacityError = true;
+      const overCapacity = Boolean(shedObj && flockStatus === 'Active' && rowInitialTotal > remaining);
+      const mortExceedsFemale = mf > f;
+      const mortExceedsMale = mm > m;
 
-      return { rowTotal, shedObj, shedCap, occupied, remaining, overCapacity };
+      if (overCapacity || mortExceedsFemale || mortExceedsMale) hasError = true;
+
+      return {
+        rowInitialTotal,
+        rowMortTotal,
+        rowLiveTotal,
+        shedObj,
+        shedCap,
+        occupied,
+        remaining,
+        overCapacity,
+        mortExceedsFemale,
+        mortExceedsMale,
+      };
     });
 
+    const initialTotal = initialFemale + initialMale;
+    const mortTotal = mortFemale + mortMale;
+    const liveTotal = Math.max(0, initialTotal - mortTotal);
+
     return {
-      female,
-      male,
-      total: female + male,
-      hasCapacityError,
+      initialFemale,
+      initialMale,
+      initialTotal,
+      mortFemale,
+      mortMale,
+      mortTotal,
+      liveTotal,
+      hasError,
       rowChecks,
     };
-  }, [placements, farmActiveSheds, occupiedByShed, flockStatus]);
+  }, [placements, allActiveShedMap, occupiedByShed, flockStatus]);
 
   // Open Add Modal
   const handleOpenAddModal = () => {
     const today = getTodayStr();
     setEditingFlockId(null);
-    setFlockName('');
     setFlockCode('');
+    setFlockName('');
     setBreed('');
     setPlacementDate(today);
+    setEndDate('');
     setStage('');
     setIsCustomStage(false);
     setFlockStatus('Active');
+    setIsActive(true);
+    setIsMultiShedFlock(false);
     setNotes('');
-    setPlacements([createEmptyPlacementRow(today)]);
+    setPlacements([createEmptyPlacementRow(today, selectedFarm)]);
     setErrorMsg('');
     setIsModalOpen(true);
   };
@@ -218,28 +310,48 @@ export default function FeedFlocksTab({
   // Open Edit Modal
   const handleOpenEditModal = (flock) => {
     const pDate = flock.placementDate ? flock.placementDate.slice(0, 10) : getTodayStr();
+    const eDate = flock.endDate ? flock.endDate.slice(0, 10) : '';
     const existingStage = flock.stage || '';
     const isCustom = existingStage && !stageOptions.includes(existingStage);
 
     setEditingFlockId(flock._id);
-    setFlockName(flock.flockName || '');
     setFlockCode(flock.code || '');
+    setFlockName(flock.flockName || '');
     setBreed(flock.breed || '');
     setPlacementDate(pDate);
+    setEndDate(eDate);
     setStage(existingStage);
     setIsCustomStage(Boolean(isCustom));
     setFlockStatus(flock.status || 'Active');
+    setIsActive(flock.isActive !== undefined ? flock.isActive : flock.status === 'Active');
+    setIsMultiShedFlock(Boolean(flock.parentFlock || (flock.placements && flock.placements.length > 1)));
     setNotes(flock.notes || '');
     setPlacements(
       flock.placements && flock.placements.length > 0
-        ? flock.placements.map((p) => ({
-            shed: p.shed?._id || p.shed || '',
-            placementDate: p.placementDate ? p.placementDate.slice(0, 10) : pDate,
-            femaleBirds: p.femaleBirds ?? 0,
-            maleBirds: p.maleBirds ?? 0,
-            notes: p.notes || '',
-          }))
-        : [createEmptyPlacementRow(pDate)]
+        ? flock.placements.map((p) => {
+            const shedId = p.shed?._id || p.shed || '';
+            const shedObj = allActiveShedMap.get(String(shedId));
+            const pFarmName = p.farm?.name || shedObj?.farm?.name || flock.farm?.name || selectedFarm;
+            return {
+              farm: getShortFarmLabel(pFarmName),
+              shed: shedId,
+              placementDate: p.placementDate ? p.placementDate.slice(0, 10) : pDate,
+              femaleBirds: p.femaleBirds ?? 0,
+              maleBirds: p.maleBirds ?? 0,
+              mortalityFemale: p.mortalityFemale ?? 0,
+              mortalityMale: p.mortalityMale ?? 0,
+              notes: p.notes || '',
+            };
+          })
+        : [
+            {
+              ...createEmptyPlacementRow(pDate, selectedFarm),
+              femaleBirds: flock.totalFemaleBirds ?? 0,
+              maleBirds: flock.totalMaleBirds ?? 0,
+              mortalityFemale: flock.cumulativeMortalityFemale ?? 0,
+              mortalityMale: flock.cumulativeMortalityMale ?? 0,
+            },
+          ]
     );
     setErrorMsg('');
     setIsModalOpen(true);
@@ -251,9 +363,8 @@ export default function FeedFlocksTab({
     setErrorMsg('');
   };
 
-  // Placement Row Helpers
   const handleAddPlacementRow = () => {
-    setPlacements((prev) => [...prev, createEmptyPlacementRow(placementDate)]);
+    setPlacements((prev) => [...prev, createEmptyPlacementRow(placementDate, selectedFarm)]);
   };
 
   const handleRemovePlacementRow = (index) => {
@@ -263,8 +374,27 @@ export default function FeedFlocksTab({
 
   const handleUpdatePlacementRow = (index, field, value) => {
     setPlacements((prev) =>
-      prev.map((row, idx) => (idx === index ? { ...row, [field]: value } : row))
+      prev.map((row, idx) => {
+        if (idx !== index) return row;
+        if (field === 'farm') return { ...row, farm: value, shed: '' };
+        return { ...row, [field]: value };
+      })
     );
+  };
+
+  // Sync status & isActive cleanly
+  const handleStatusSelect = (val) => {
+    setFlockStatus(val);
+    setIsActive(val === 'Active');
+  };
+
+  const handleIsActiveToggle = (checked) => {
+    setIsActive(checked);
+    if (checked) {
+      setFlockStatus('Active');
+    } else if (flockStatus === 'Active') {
+      setFlockStatus('Inactive');
+    }
   };
 
   // Submit Flock & Multi-Placement
@@ -277,36 +407,57 @@ export default function FeedFlocksTab({
       if (!flockName.trim()) {
         throw new Error('Flock Name is required.');
       }
-
-      const selectedSheds = placements.map((p) => p.shed).filter(Boolean);
-      if (selectedSheds.length !== placements.length) {
-        throw new Error('Please select a Shed for every placement row.');
-      }
-      if (new Set(selectedSheds).size !== selectedSheds.length) {
-        throw new Error('Duplicate Shed selected. Combine birds into one row per shed.');
-      }
-      if (modalTotals.total <= 0) {
-        throw new Error('Total birds across placements must be greater than 0.');
-      }
-      if (modalTotals.hasCapacityError) {
-        throw new Error('One or more sheds exceed their available bird capacity.');
+      if (endDate && placementDate && endDate < placementDate) {
+        throw new Error('End Date cannot be earlier than Start Date.');
       }
 
+      if (isMultiShedFlock) {
+        const selectedSheds = placements.map((p) => p.shed).filter(Boolean);
+        if (selectedSheds.length !== placements.length) {
+          throw new Error('Please select a Shed for every placement row.');
+        }
+        if (new Set(selectedSheds).size !== selectedSheds.length) {
+          throw new Error('Duplicate Shed selected. Combine birds into one row per shed.');
+        }
+      }
+      if (modalTotals.initialTotal <= 0) {
+        throw new Error('Initial birds must be greater than 0.');
+      }
+      if (modalTotals.hasError) {
+        throw new Error('Please fix capacity or mortality errors before saving.');
+      }
+
+      const firstRow = placements[0] || {};
       const payload = {
+        ...(flockCode.trim() ? { code: flockCode.trim().toUpperCase() } : {}),
         flockName: flockName.trim(),
         farm: activeFirm?._id || selectedFarm,
         breed: breed.trim(),
         placementDate,
+        endDate: endDate || null,
         stage: stage.trim(),
         status: flockStatus,
+        isActive,
         notes: notes.trim(),
-        placements: placements.map((p) => ({
-          shed: p.shed,
-          placementDate: p.placementDate || placementDate,
-          femaleBirds: Math.max(0, Number(p.femaleBirds) || 0),
-          maleBirds: Math.max(0, Number(p.maleBirds) || 0),
-          notes: p.notes?.trim() || '',
-        })),
+        ...(isMultiShedFlock
+          ? {
+              placements: placements.map((p) => ({
+                shed: p.shed,
+                placementDate: p.placementDate || placementDate,
+                femaleBirds: Math.max(0, Number(p.femaleBirds) || 0),
+                maleBirds: Math.max(0, Number(p.maleBirds) || 0),
+                mortalityFemale: Math.max(0, Number(p.mortalityFemale) || 0),
+                mortalityMale: Math.max(0, Number(p.mortalityMale) || 0),
+                notes: p.notes?.trim() || '',
+              })),
+            }
+          : {
+              placements: [],
+              femaleBirds: Math.max(0, Number(firstRow.femaleBirds) || 0),
+              maleBirds: Math.max(0, Number(firstRow.maleBirds) || 0),
+              mortalityFemale: Math.max(0, Number(firstRow.mortalityFemale) || 0),
+              mortalityMale: Math.max(0, Number(firstRow.mortalityMale) || 0),
+            }),
       };
 
       if (editingFlockId) {
@@ -340,6 +491,157 @@ export default function FeedFlocksTab({
     }
   };
 
+  // Delete Flock
+  const handleDeleteFlock = async (flock) => {
+    if (!window.confirm(`Delete flock "${flock.flockName}" (${flock.code})? This cannot be undone.`)) {
+      return;
+    }
+    try {
+      setErrorMsg('');
+      await deleteFlockApi(flock._id);
+      await loadFlocks();
+      setSuccessMsg(`Flock "${flock.flockName}" deleted successfully.`);
+      setTimeout(() => setSuccessMsg(''), 3500);
+    } catch (err) {
+      setErrorMsg(err?.message || 'Failed to delete flock');
+    }
+  };
+
+  // Shift BR -> BP Modal Handlers & Totals
+  const handleOpenShiftModal = (flock) => {
+    const today = getTodayStr();
+    const suggestedCode = flock.code?.includes('BR') ? flock.code.replace(/BR/gi, 'BP') : '';
+    const suggestedName = /br/i.test(flock.flockName || '')
+      ? flock.flockName.replace(/br/gi, 'BP')
+      : `${flock.flockName} (BP)`;
+    const availF =
+      flock.liveFemaleBirds !== undefined
+        ? Number(flock.liveFemaleBirds)
+        : Math.max(0, (Number(flock.totalFemaleBirds) || 0) - (Number(flock.cumulativeMortalityFemale) || 0));
+    const availM =
+      flock.liveMaleBirds !== undefined
+        ? Number(flock.liveMaleBirds)
+        : Math.max(0, (Number(flock.totalMaleBirds) || 0) - (Number(flock.cumulativeMortalityMale) || 0));
+
+    setShiftSourceFlock({ ...flock, availF, availM, availTotal: availF + availM });
+    setShiftBpCode(suggestedCode);
+    setShiftBpName(suggestedName);
+    setShiftDate(today);
+    setShiftStage('Laying');
+    setShiftCloseSource(true);
+    setShiftPlacements([createEmptyPlacementRow(today, selectedFarm)]);
+    setShiftError('');
+    setIsShiftModalOpen(true);
+  };
+
+  const shiftTotals = useMemo(() => {
+    let female = 0;
+    let male = 0;
+    let mortFemale = 0;
+    let mortMale = 0;
+    let hasCapacityError = false;
+    let hasMortError = false;
+
+    const rowChecks = shiftPlacements.map((row) => {
+      const f = Math.max(0, Number(row.femaleBirds) || 0);
+      const m = Math.max(0, Number(row.maleBirds) || 0);
+      const mf = Math.max(0, Number(row.mortalityFemale) || 0);
+      const mm = Math.max(0, Number(row.mortalityMale) || 0);
+      const rowTotal = f + m;
+      const rowLiveTotal = Math.max(0, rowTotal - (mf + mm));
+
+      female += f;
+      male += m;
+      mortFemale += mf;
+      mortMale += mm;
+
+      const shedObj = allActiveShedMap.get(String(row.shed));
+      const shedCap = Number(shedObj?.capacity) || 0;
+      const occupied = row.shed ? occupiedByShed.get(String(row.shed)) || 0 : 0;
+      const remaining = Math.max(0, shedCap - occupied);
+      const overCapacity = Boolean(shedObj && rowTotal > remaining);
+      const mortExceeds = mf > f || mm > m;
+      if (overCapacity) hasCapacityError = true;
+      if (mortExceeds) hasMortError = true;
+
+      return { rowTotal, rowLiveTotal, shedObj, shedCap, remaining, overCapacity, mortExceeds };
+    });
+
+    const exceedsFemale = shiftSourceFlock ? female > shiftSourceFlock.availF : false;
+    const exceedsMale = shiftSourceFlock ? male > shiftSourceFlock.availM : false;
+    const mortTotal = mortFemale + mortMale;
+
+    return {
+      female,
+      male,
+      total: female + male,
+      mortFemale,
+      mortMale,
+      mortTotal,
+      liveTotal: Math.max(0, female + male - mortTotal),
+      hasCapacityError,
+      hasMortError,
+      exceedsFemale,
+      exceedsMale,
+      hasError: hasCapacityError || hasMortError || exceedsFemale || exceedsMale,
+      rowChecks,
+    };
+  }, [shiftPlacements, allActiveShedMap, occupiedByShed, shiftSourceFlock]);
+
+  const shiftSelectedShedSet = useMemo(
+    () => new Set(shiftPlacements.map((p) => String(p.shed)).filter(Boolean)),
+    [shiftPlacements]
+  );
+
+  const handleSubmitShift = async (e) => {
+    e.preventDefault();
+    try {
+      setShifting(true);
+      setShiftError('');
+
+      if (!shiftBpName.trim()) throw new Error('BP Flock Name is required.');
+      const selectedSheds = shiftPlacements.map((p) => p.shed).filter(Boolean);
+      if (selectedSheds.length !== shiftPlacements.length) {
+        throw new Error('Please select a Shed for every row.');
+      }
+      if (new Set(selectedSheds).size !== selectedSheds.length) {
+        throw new Error('Duplicate Shed selected.');
+      }
+      if (shiftTotals.total <= 0) {
+        throw new Error('Total shifted birds must be greater than 0.');
+      }
+      if (shiftTotals.hasError) {
+        throw new Error('Please fix capacity or live bird limit errors.');
+      }
+
+      const res = await shiftBrToBpApi(shiftSourceFlock._id, {
+        ...(shiftBpCode.trim() ? { bpCode: shiftBpCode.trim().toUpperCase() } : {}),
+        bpFlockName: shiftBpName.trim(),
+        shiftDate,
+        stage: shiftStage,
+        closeSourceFlock: shiftCloseSource,
+        placements: shiftPlacements.map((p) => ({
+          shed: p.shed,
+          placementDate: shiftDate,
+          femaleBirds: Math.max(0, Number(p.femaleBirds) || 0),
+          maleBirds: Math.max(0, Number(p.maleBirds) || 0),
+          mortalityFemale: Math.max(0, Number(p.mortalityFemale) || 0),
+          mortalityMale: Math.max(0, Number(p.mortalityMale) || 0),
+        })),
+      });
+
+      setIsShiftModalOpen(false);
+      setShiftSourceFlock(null);
+      setSuccessMsg(res.message || 'Shifted BR -> BP successfully!');
+      await loadFlocks();
+      setTimeout(() => setSuccessMsg(''), 4000);
+    } catch (err) {
+      setShiftError(err?.message || 'Failed to shift BR -> BP');
+    } finally {
+      setShifting(false);
+    }
+  };
+
   const selectedShedSet = useMemo(
     () => new Set(placements.map((p) => String(p.shed)).filter(Boolean)),
     [placements]
@@ -357,7 +659,7 @@ export default function FeedFlocksTab({
             </h1>
           </div>
           <p className="text-xs text-slate-500 hidden sm:block mt-0.5">
-            Manage bird batches, start dates (Day 1 = Age), and multi-shed placements per farm.
+            Track Flock No, Start &amp; End Dates, Initial Birds (Female/Male), Cumulative Mortality, and Live Birds per shed.
           </p>
         </div>
 
@@ -420,7 +722,7 @@ export default function FeedFlocksTab({
         <div className="relative flex-1">
           <input
             type="text"
-            placeholder="Search flock name, code, breed, or stage..."
+            placeholder="Search flock no, flock name, or stage..."
             value={flockSearch}
             onChange={(e) => setFlockSearch(e.target.value)}
             className="w-full h-8 sm:h-9 pl-7 pr-7 border border-slate-300 rounded-lg text-xs font-medium focus:ring-1 focus:ring-emerald-500 focus:outline-none bg-slate-50/50"
@@ -508,36 +810,45 @@ export default function FeedFlocksTab({
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase text-[10px] tracking-wider">
-                <th className="py-2.5 px-3">Code</th>
-                <th className="py-2.5 px-3">Flock / Batch</th>
-                <th className="py-2.5 px-3">Start Date &amp; Age</th>
-                <th className="py-2.5 px-3">Stage</th>
-                <th className="py-2.5 px-3 text-center">Placed Sheds</th>
-                <th className="py-2.5 px-3 text-right">Female</th>
-                <th className="py-2.5 px-3 text-right">Male</th>
-                <th className="py-2.5 px-3 text-right">Total Birds</th>
-                <th className="py-2.5 px-3 text-center">Status</th>
+                <th className="py-2.5 px-3">Flock No</th>
+                <th className="py-2.5 px-3">Flock Name</th>
+                <th className="py-2.5 px-3">Start / End Date</th>
+                <th className="py-2.5 px-3 text-center">Sheds</th>
+                <th className="py-2.5 px-3 text-right">Initial (F / M)</th>
+                <th className="py-2.5 px-3 text-right">Cum. Mortality (F / M)</th>
+                <th className="py-2.5 px-3 text-right">Live Birds</th>
+                <th className="py-2.5 px-3 text-center">Is Active</th>
                 {canManage && <th className="py-2.5 px-3 text-center w-14">Actions</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loadingFlocks ? (
                 <tr>
-                  <td colSpan={canManage ? 10 : 9} className="py-10 text-center text-slate-400">
+                  <td colSpan={canManage ? 9 : 8} className="py-10 text-center text-slate-400">
                     Loading flocks...
                   </td>
                 </tr>
               ) : filteredFlocks.length === 0 ? (
                 <tr>
-                  <td colSpan={canManage ? 10 : 9} className="py-8 text-center text-slate-400">
+                  <td colSpan={canManage ? 9 : 8} className="py-8 text-center text-slate-400">
                     No flocks found. Click &quot;+ Add Flock&quot; to place a batch.
                   </td>
                 </tr>
               ) : (
                 filteredFlocks.map((fl) => {
                   const isExpanded = expandedFlockId === fl._id;
-                  const age = calculateBirdAge(fl.placementDate);
+                  const age = calculateBirdAge(fl.placementDate, fl.endDate);
                   const isSanjana = (fl.farm?.name || '').toLowerCase().includes('sanjana');
+                  const initF = Number(fl.totalFemaleBirds) || 0;
+                  const initM = Number(fl.totalMaleBirds) || 0;
+                  const initTot = Number(fl.totalBirds) || initF + initM;
+                  const mortF = Number(fl.cumulativeMortalityFemale) || 0;
+                  const mortM = Number(fl.cumulativeMortalityMale) || 0;
+                  const mortTot = Number(fl.cumulativeMortalityTotal) || mortF + mortM;
+                  const liveTot =
+                    fl.liveTotalBirds !== undefined ? Number(fl.liveTotalBirds) : initTot - mortTot;
+                  const activeFlag =
+                    fl.isActive !== undefined ? fl.isActive : fl.status === 'Active';
 
                   return (
                     <Fragment key={fl._id}>
@@ -563,53 +874,64 @@ export default function FeedFlocksTab({
                               {isSanjana ? 'Sanjana' : 'Raghav'}
                             </span>
                           </div>
-                          {fl.breed && (
-                            <div className="text-[10px] text-slate-500 font-medium">{fl.breed}</div>
+                          {(fl.breed || fl.stage) && (
+                            <div className="text-[10px] text-slate-500 font-medium">
+                              {[fl.breed, fl.stage].filter(Boolean).join(' • ')}
+                            </div>
                           )}
                         </td>
                         <td className="py-2.5 px-3 whitespace-nowrap">
                           <div className="font-semibold text-slate-800">
                             {formatShortDate(fl.placementDate)}
+                            {fl.endDate ? ` → ${formatShortDate(fl.endDate)}` : ''}
                           </div>
                           <div className="text-[10px] text-emerald-700 font-bold">{age.label}</div>
                         </td>
-                        <td className="py-2.5 px-3">
-                          {fl.stage ? (
-                            <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
-                              {fl.stage}
-                            </span>
+                        <td className="py-2.5 px-3 text-center whitespace-nowrap">
+                          {fl.placements?.length > 0 ? (
+                            <>
+                              <span className="font-bold text-slate-800">
+                                {fl.placements.length} Shed(s)
+                              </span>
+                              <div className="text-[10px] text-teal-700 font-semibold">
+                                {isExpanded ? '▲ Hide' : '▼ View'}
+                              </div>
+                            </>
                           ) : (
-                            <span className="text-slate-400 italic text-[11px]">None</span>
+                            <span className="text-[11px] text-slate-400 italic">Flock Only</span>
                           )}
                         </td>
-                        <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                          <span className="font-bold text-slate-800">
-                            {fl.placements?.length || 0} Shed(s)
-                          </span>
-                          <div className="text-[10px] text-teal-700 font-semibold">
-                            {isExpanded ? '▲ Hide' : '▼ View'}
+                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                          <div className="font-mono font-bold text-slate-900">
+                            {initTot.toLocaleString()}
+                          </div>
+                          <div className="text-[10px] font-mono text-slate-500">
+                            <span className="text-pink-700">{initF.toLocaleString()}</span> /{' '}
+                            <span className="text-sky-700">{initM.toLocaleString()}</span>
                           </div>
                         </td>
-                        <td className="py-2.5 px-3 text-right font-mono font-semibold text-pink-700">
-                          {(Number(fl.totalFemaleBirds) || 0).toLocaleString()}
+                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                          <div className="font-mono font-bold text-rose-700">
+                            {mortTot.toLocaleString()}
+                          </div>
+                          <div className="text-[10px] font-mono text-slate-500">
+                            {mortF.toLocaleString()} / {mortM.toLocaleString()}
+                          </div>
                         </td>
-                        <td className="py-2.5 px-3 text-right font-mono font-semibold text-sky-700">
-                          {(Number(fl.totalMaleBirds) || 0).toLocaleString()}
+                        <td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-800 whitespace-nowrap">
+                          {liveTot.toLocaleString()}
                         </td>
-                        <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900">
-                          {(Number(fl.totalBirds) || 0).toLocaleString()}
-                        </td>
-                        <td className="py-2.5 px-3 text-center">
+                        <td className="py-2.5 px-3 text-center whitespace-nowrap">
                           <span
                             className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                              fl.status === 'Active'
+                              activeFlag
                                 ? 'bg-emerald-100 text-emerald-800'
                                 : fl.status === 'Completed'
                                   ? 'bg-blue-100 text-blue-800'
                                   : 'bg-slate-100 text-slate-600'
                             }`}
                           >
-                            {fl.status}
+                            {activeFlag ? 'Active' : fl.status}
                           </span>
                         </td>
                         {canManage && (
@@ -620,9 +942,21 @@ export default function FeedFlocksTab({
                             <div className="relative inline-block text-left">
                               <button
                                 type="button"
-                                onClick={() =>
-                                  setOpenMenuId(openMenuId === fl._id ? null : fl._id)
-                                }
+                                onClick={(e) => {
+                                  if (openMenuId === fl._id) {
+                                    setOpenMenuId(null);
+                                    return;
+                                  }
+                                  const rect = e.currentTarget.getBoundingClientRect();
+                                  const spaceBelow = window.innerHeight - rect.bottom;
+                                  const openUpward = spaceBelow < 220;
+                                  setMenuPos({
+                                    top: openUpward ? undefined : rect.bottom + 4,
+                                    bottom: openUpward ? window.innerHeight - rect.top + 4 : undefined,
+                                    right: Math.max(8, window.innerWidth - rect.right),
+                                  });
+                                  setOpenMenuId(fl._id);
+                                }}
                                 className="w-7 h-7 inline-flex items-center justify-center rounded-lg hover:bg-slate-200/70 text-slate-500 hover:text-slate-900 transition cursor-pointer text-base font-bold leading-none"
                                 title="Actions"
                               >
@@ -630,7 +964,14 @@ export default function FeedFlocksTab({
                               </button>
 
                               {openMenuId === fl._id && (
-                                <div className="absolute right-0 top-full mt-1 w-44 bg-white rounded-xl shadow-xl border border-slate-200 py-1.5 z-50 animate-in fade-in zoom-in-95 duration-100 text-left">
+                                <div
+                                  style={{
+                                    top: menuPos.top,
+                                    bottom: menuPos.bottom,
+                                    right: menuPos.right,
+                                  }}
+                                  className="fixed w-44 bg-white rounded-xl shadow-2xl border border-slate-200 py-1.5 z-50 animate-in fade-in zoom-in-95 duration-100 text-left"
+                                >
                                   <button
                                     type="button"
                                     onClick={() => {
@@ -653,6 +994,19 @@ export default function FeedFlocksTab({
                                     <span>👁️</span>
                                     <span>{isExpanded ? 'Hide Sheds' : 'View Sheds'}</span>
                                   </button>
+                                  {fl.status === 'Active' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setOpenMenuId(null);
+                                        handleOpenShiftModal(fl);
+                                      }}
+                                      className="w-full text-left px-3 py-1.5 text-xs font-semibold text-teal-700 hover:bg-teal-50 flex items-center gap-2 cursor-pointer"
+                                    >
+                                      <span>🔄</span>
+                                      <span>Shift BR → BP</span>
+                                    </button>
+                                  )}
                                   {fl.status !== 'Completed' && (
                                     <button
                                       type="button"
@@ -677,7 +1031,7 @@ export default function FeedFlocksTab({
                                     }}
                                     className={`w-full text-left px-3 py-1.5 text-xs font-semibold flex items-center gap-2 cursor-pointer ${
                                       fl.status === 'Active'
-                                        ? 'text-rose-600 hover:bg-rose-50'
+                                        ? 'text-amber-700 hover:bg-amber-50'
                                         : 'text-emerald-600 hover:bg-emerald-50'
                                     }`}
                                   >
@@ -685,6 +1039,17 @@ export default function FeedFlocksTab({
                                     <span>
                                       {fl.status === 'Active' ? 'Deactivate' : 'Activate'}
                                     </span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenMenuId(null);
+                                      handleDeleteFlock(fl);
+                                    }}
+                                    className="w-full text-left px-3 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 flex items-center gap-2 cursor-pointer border-t border-slate-100 mt-1 pt-1.5"
+                                  >
+                                    <span>🗑️</span>
+                                    <span>Delete Flock</span>
                                   </button>
                                 </div>
                               )}
@@ -696,10 +1061,12 @@ export default function FeedFlocksTab({
                       {/* Expanded Shed-Wise Placement Breakdown */}
                       {isExpanded && (
                         <tr className="bg-slate-50/90">
-                          <td colSpan={canManage ? 10 : 9} className="p-3 border-t border-slate-200">
+                          <td colSpan={canManage ? 9 : 8} className="p-3 border-t border-slate-200">
                             <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
                               <div className="px-3 py-1.5 bg-slate-100 border-b border-slate-200 flex justify-between items-center text-[11px] font-bold text-slate-700">
-                                <span>🏠 Shed-Wise Placement Breakdown — {fl.flockName}</span>
+                                <span>
+                                  🏠 Shed-Wise Placement &amp; Mortality — {fl.flockName} ({fl.code})
+                                </span>
                                 <span className="text-slate-500 font-normal">
                                   {fl.notes ? `Notes: ${fl.notes}` : ''}
                                 </span>
@@ -707,47 +1074,76 @@ export default function FeedFlocksTab({
                               <table className="w-full text-left text-[11px]">
                                 <thead>
                                   <tr className="bg-slate-50 text-slate-500 border-b border-slate-200">
-                                    <th className="py-1.5 px-3">Shed Code</th>
-                                    <th className="py-1.5 px-3">Shed Name</th>
-                                    <th className="py-1.5 px-3">Placement Date</th>
-                                    <th className="py-1.5 px-3 text-right">Female</th>
-                                    <th className="py-1.5 px-3 text-right">Male</th>
-                                    <th className="py-1.5 px-3 text-right">Placed Birds</th>
+                                    <th className="py-1.5 px-3">Shed</th>
+                                    <th className="py-1.5 px-3">Start Date</th>
+                                    <th className="py-1.5 px-3 text-right">Init F</th>
+                                    <th className="py-1.5 px-3 text-right">Init M</th>
+                                    <th className="py-1.5 px-3 text-right">Init Total</th>
+                                    <th className="py-1.5 px-3 text-right">Mort F</th>
+                                    <th className="py-1.5 px-3 text-right">Mort M</th>
+                                    <th className="py-1.5 px-3 text-right">Live Birds</th>
                                     <th className="py-1.5 px-3 text-right">Shed Cap</th>
-                                    <th className="py-1.5 px-3">Notes</th>
                                   </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-100">
-                                  {(fl.placements || []).map((p, idx) => (
-                                    <tr key={p._id || idx}>
-                                      <td className="py-1.5 px-3 font-mono font-bold text-slate-600">
-                                        {p.shed?.code || '—'}
-                                      </td>
-                                      <td className="py-1.5 px-3 font-bold text-slate-800">
-                                        {p.shed?.name || 'Unknown Shed'}
-                                      </td>
-                                      <td className="py-1.5 px-3 text-slate-600">
-                                        {formatShortDate(p.placementDate)}
-                                      </td>
-                                      <td className="py-1.5 px-3 text-right font-mono text-pink-700 font-semibold">
-                                        {(Number(p.femaleBirds) || 0).toLocaleString()}
-                                      </td>
-                                      <td className="py-1.5 px-3 text-right font-mono text-sky-700 font-semibold">
-                                        {(Number(p.maleBirds) || 0).toLocaleString()}
-                                      </td>
-                                      <td className="py-1.5 px-3 text-right font-mono font-bold text-slate-900">
-                                        {(Number(p.totalBirds) || 0).toLocaleString()}
-                                      </td>
-                                      <td className="py-1.5 px-3 text-right font-mono text-slate-500">
-                                        {p.shed?.capacity
-                                          ? Number(p.shed.capacity).toLocaleString()
-                                          : '—'}
-                                      </td>
-                                      <td className="py-1.5 px-3 text-slate-500 italic">
-                                        {p.notes || '—'}
-                                      </td>
-                                    </tr>
-                                  ))}
+                                  {(fl.placements || []).map((p, idx) => {
+                                    const pInitF = Number(p.femaleBirds) || 0;
+                                    const pInitM = Number(p.maleBirds) || 0;
+                                    const pInitT = Number(p.totalBirds) || pInitF + pInitM;
+                                    const pMortF = Number(p.mortalityFemale) || 0;
+                                    const pMortM = Number(p.mortalityMale) || 0;
+                                    const pLiveT =
+                                      p.liveTotal !== undefined
+                                        ? Number(p.liveTotal)
+                                        : pInitT - (pMortF + pMortM);
+                                    return (
+                                      <tr key={p._id || idx}>
+                                        <td className="py-1.5 px-3 font-bold text-slate-800">
+                                          {p.shed?.name || 'Shed'}{' '}
+                                          <span className="font-mono text-[10px] text-slate-500">
+                                            ({p.shed?.code || '—'})
+                                          </span>{' '}
+                                          {(p.farm?.name || p.shed?.farm) && (
+                                            <span
+                                              className={`ml-1 px-1.5 py-0.2 rounded text-[9px] font-bold ${
+                                                getShortFarmLabel(p.farm?.name || '') === 'Sanjana'
+                                                  ? 'bg-purple-100 text-purple-800'
+                                                  : 'bg-blue-100 text-blue-800'
+                                              }`}
+                                            >
+                                              {getShortFarmLabel(p.farm?.name || fl.farm?.name || '')}
+                                            </span>
+                                          )}
+                                        </td>
+                                        <td className="py-1.5 px-3 text-slate-600">
+                                          {formatShortDate(p.placementDate)}
+                                        </td>
+                                        <td className="py-1.5 px-3 text-right font-mono text-pink-700 font-semibold">
+                                          {pInitF.toLocaleString()}
+                                        </td>
+                                        <td className="py-1.5 px-3 text-right font-mono text-sky-700 font-semibold">
+                                          {pInitM.toLocaleString()}
+                                        </td>
+                                        <td className="py-1.5 px-3 text-right font-mono font-bold text-slate-900">
+                                          {pInitT.toLocaleString()}
+                                        </td>
+                                        <td className="py-1.5 px-3 text-right font-mono text-rose-600">
+                                          {pMortF.toLocaleString()}
+                                        </td>
+                                        <td className="py-1.5 px-3 text-right font-mono text-rose-600">
+                                          {pMortM.toLocaleString()}
+                                        </td>
+                                        <td className="py-1.5 px-3 text-right font-mono font-bold text-emerald-700">
+                                          {pLiveT.toLocaleString()}
+                                        </td>
+                                        <td className="py-1.5 px-3 text-right font-mono text-slate-500">
+                                          {p.shed?.capacity
+                                            ? Number(p.shed.capacity).toLocaleString()
+                                            : '—'}
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
                                 </tbody>
                               </table>
                             </div>
@@ -773,7 +1169,11 @@ export default function FeedFlocksTab({
           ) : (
             filteredFlocks.map((fl) => {
               const isExpanded = expandedFlockId === fl._id;
-              const age = calculateBirdAge(fl.placementDate);
+              const age = calculateBirdAge(fl.placementDate, fl.endDate);
+              const initTot = Number(fl.totalBirds) || 0;
+              const mortTot = Number(fl.cumulativeMortalityTotal) || 0;
+              const liveTot =
+                fl.liveTotalBirds !== undefined ? Number(fl.liveTotalBirds) : initTot - mortTot;
 
               return (
                 <div key={fl._id} className="p-2.5 space-y-1.5 hover:bg-slate-50/80 transition">
@@ -801,13 +1201,23 @@ export default function FeedFlocksTab({
                         {fl.status}
                       </span>
                       {canManage && (
-                        <button
-                          type="button"
-                          onClick={() => handleOpenEditModal(fl)}
-                          className="px-2 py-0.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-[10px] font-bold border border-slate-200 cursor-pointer"
-                        >
-                          Edit
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditModal(fl)}
+                            className="px-2 py-0.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-[10px] font-bold border border-slate-200 cursor-pointer"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteFlock(fl)}
+                            className="px-2 py-0.5 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded text-[10px] font-bold border border-rose-200 cursor-pointer"
+                            title="Delete Flock"
+                          >
+                            🗑️
+                          </button>
+                        </>
                       )}
                     </div>
                   </div>
@@ -821,9 +1231,8 @@ export default function FeedFlocksTab({
                       <strong className="text-emerald-700">{age.label}</strong>
                     </span>
                     <span className="font-mono font-bold text-slate-800">
-                      {fl.placements?.length || 0} Sheds •{' '}
-                      {(Number(fl.totalBirds) || 0).toLocaleString()} birds{' '}
-                      {isExpanded ? '▲' : '▼'}
+                      Init: {initTot.toLocaleString()} • Mort: {mortTot.toLocaleString()} • Live:{' '}
+                      {liveTot.toLocaleString()} {isExpanded ? '▲' : '▼'}
                     </span>
                   </div>
 
@@ -838,8 +1247,12 @@ export default function FeedFlocksTab({
                             {p.shed?.name || 'Shed'} ({formatShortDate(p.placementDate)})
                           </span>
                           <span className="font-mono text-slate-700">
-                            F: {p.femaleBirds || 0} • M: {p.maleBirds || 0} •{' '}
-                            <strong>{p.totalBirds || 0}</strong>
+                            Init: {p.totalBirds || 0} • Mort: {p.mortalityTotal || 0} • Live:{' '}
+                            <strong>
+                              {p.liveTotal !== undefined
+                                ? p.liveTotal
+                                : (p.totalBirds || 0) - (p.mortalityTotal || 0)}
+                            </strong>
                           </span>
                         </div>
                       ))}
@@ -860,7 +1273,7 @@ export default function FeedFlocksTab({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white w-full max-w-3xl rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto max-h-[92vh] flex flex-col animate-in fade-in zoom-in-95 duration-100 cursor-default"
+            className="bg-white w-full max-w-lg sm:max-w-[540px] rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto max-h-[92vh] flex flex-col animate-in fade-in zoom-in-95 duration-100 cursor-default"
           >
             {/* Modal Header */}
             <div className="px-4 py-3 bg-emerald-600 text-white flex justify-between items-center shrink-0">
@@ -870,7 +1283,7 @@ export default function FeedFlocksTab({
                   <h3 className="text-sm font-bold leading-tight">
                     {editingFlockId
                       ? `Edit Flock (${flockCode})`
-                      : 'Add New Flock & Multi-Placement'}
+                      : 'Add New Flock'}
                   </h3>
                   <p className="text-[10px] text-emerald-100 font-medium">
                     🏡 {activeFirm?.name || `${selectedFarm} Farm`}
@@ -897,149 +1310,168 @@ export default function FeedFlocksTab({
                   </div>
                 )}
 
-                {/* Section 1: Flock Details */}
-                <div className="grid grid-cols-1 sm:grid-cols-6 gap-2.5 bg-slate-50/80 p-3 rounded-xl border border-slate-200/80">
-                  <div className="sm:col-span-3">
-                    <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
-                      Flock / Batch Name <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      autoFocus
-                      placeholder="e.g. Batch 14 - Cobb 400"
-                      value={flockName}
-                      onChange={(e) => setFlockName(e.target.value)}
-                      className="w-full h-8 px-2.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-900 bg-white focus:ring-1 focus:ring-emerald-500 focus:outline-none"
-                    />
+                {/* Section 1: Flock Details (Compact Widths) */}
+                <div className="bg-slate-50/80 p-3 rounded-xl border border-slate-200/80 space-y-2.5">
+                  <div className="flex flex-wrap items-end gap-2.5">
+                    <div className="w-28">
+                      <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
+                        Flock No
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Auto (FLK-001)"
+                        value={flockCode}
+                        onChange={(e) => setFlockCode(e.target.value.toUpperCase())}
+                        className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-mono uppercase text-slate-900 bg-white focus:ring-1 focus:ring-emerald-500 focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="w-52 sm:w-56">
+                      <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
+                        Flock Name <span className="text-rose-500">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        autoFocus
+                        placeholder="e.g. Batch 14"
+                        value={flockName}
+                        onChange={(e) => setFlockName(e.target.value)}
+                        className="w-full h-8 px-2.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-900 bg-white focus:ring-1 focus:ring-emerald-500 focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="flex items-center h-8 pl-1">
+                      <label className="flex items-center gap-1.5 text-xs font-bold text-slate-700 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={isActive}
+                          onChange={(e) => handleIsActiveToggle(e.target.checked)}
+                          className="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                        />
+                        <span>Is Active</span>
+                      </label>
+                    </div>
                   </div>
 
-                  <div className="sm:col-span-1">
-                    <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
-                      Code
-                    </label>
-                    <input
-                      type="text"
-                      readOnly
-                      value={editingFlockId ? flockCode : 'Auto'}
-                      className="w-full h-8 px-2 border border-slate-200 rounded-lg text-[11px] font-mono bg-slate-100 text-slate-500 cursor-not-allowed"
-                    />
-                  </div>
+                  <div className="flex flex-wrap items-end gap-2.5">
+                    <div className="w-36">
+                      <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
+                        Start Date <span className="text-rose-500">*</span>
+                      </label>
+                      <input
+                        type="date"
+                        required
+                        value={placementDate}
+                        onClick={(e) => e.currentTarget.showPicker?.()}
+                        onChange={(e) => setPlacementDate(e.target.value)}
+                        className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 bg-white focus:ring-1 focus:ring-emerald-500 focus:outline-none cursor-pointer"
+                      />
+                    </div>
 
-                  <div className="sm:col-span-2">
-                    <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
-                      Start Date (Day 1) <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      type="date"
-                      required
-                      value={placementDate}
-                      onChange={(e) => setPlacementDate(e.target.value)}
-                      className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 bg-white focus:ring-1 focus:ring-emerald-500 focus:outline-none"
-                    />
-                  </div>
+                    <div className="w-36">
+                      <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
+                        End Date <span className="text-slate-400 font-normal">(opt)</span>
+                      </label>
+                      <input
+                        type="date"
+                        value={endDate}
+                        onClick={(e) => e.currentTarget.showPicker?.()}
+                        onChange={(e) => setEndDate(e.target.value)}
+                        className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 bg-white focus:ring-1 focus:ring-emerald-500 focus:outline-none cursor-pointer"
+                      />
+                    </div>
 
-                  <div className="sm:col-span-2">
-                    <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
-                      Breed / Strain <span className="text-slate-400 font-normal">(opt)</span>
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="e.g. Cobb 400 / Ross 308"
-                      value={breed}
-                      onChange={(e) => setBreed(e.target.value)}
-                      className="w-full h-8 px-2.5 border border-slate-300 rounded-lg text-xs text-slate-800 bg-white focus:ring-1 focus:ring-emerald-500 focus:outline-none"
-                    />
-                  </div>
+                    <div className="w-28">
+                      <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
+                        Stage
+                      </label>
+                      {!isCustomStage ? (
+                        <select
+                          value={stage}
+                          onChange={(e) => {
+                            if (e.target.value === '__custom__') {
+                              setIsCustomStage(true);
+                              setStage('');
+                            } else {
+                              setStage(e.target.value);
+                            }
+                          }}
+                          className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 bg-white focus:ring-1 focus:ring-emerald-500 focus:outline-none cursor-pointer"
+                        >
+                          <option value="">None</option>
+                          {stageOptions.map((s) => (
+                            <option key={s} value={s}>
+                              {s}
+                            </option>
+                          ))}
+                          <option value="__custom__">+ Custom</option>
+                        </select>
+                      ) : (
+                        <div className="flex gap-1">
+                          <input
+                            type="text"
+                            autoFocus
+                            placeholder="Stage..."
+                            value={stage}
+                            onChange={(e) => setStage(e.target.value)}
+                            className="w-20 h-8 px-1.5 border border-emerald-400 rounded-lg text-xs bg-white focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsCustomStage(false);
+                              setStage('');
+                            }}
+                            className="px-1.5 h-8 border border-slate-300 rounded-lg text-[10px] font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      )}
+                    </div>
 
-                  <div className="sm:col-span-2">
-                    <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
-                      Stage <span className="text-slate-400 font-normal">(default: None)</span>
-                    </label>
-                    {!isCustomStage ? (
+                    <div className="w-24">
+                      <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
+                        Status
+                      </label>
                       <select
-                        value={stage}
-                        onChange={(e) => {
-                          if (e.target.value === '__custom__') {
-                            setIsCustomStage(true);
-                            setStage('');
-                          } else {
-                            setStage(e.target.value);
-                          }
-                        }}
+                        value={flockStatus}
+                        onChange={(e) => handleStatusSelect(e.target.value)}
                         className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 bg-white focus:ring-1 focus:ring-emerald-500 focus:outline-none cursor-pointer"
                       >
-                        <option value="">None</option>
-                        {stageOptions.map((s) => (
-                          <option key={s} value={s}>
-                            {s}
-                          </option>
-                        ))}
-                        <option value="__custom__">+ Add Custom...</option>
+                        <option value="Active">Active</option>
+                        <option value="Completed">Completed</option>
+                        <option value="Inactive">Inactive</option>
                       </select>
-                    ) : (
-                      <div className="flex gap-1">
-                        <input
-                          type="text"
-                          autoFocus
-                          placeholder="Custom stage..."
-                          value={stage}
-                          onChange={(e) => setStage(e.target.value)}
-                          className="flex-1 h-8 px-2 border border-emerald-400 rounded-lg text-xs bg-white focus:outline-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsCustomStage(false);
-                            setStage('');
-                          }}
-                          className="px-2 h-8 border border-slate-300 rounded-lg text-[10px] font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
-                        >
-                          List
-                        </button>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="sm:col-span-2">
-                    <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
-                      Status
-                    </label>
-                    <select
-                      value={flockStatus}
-                      onChange={(e) => setFlockStatus(e.target.value)}
-                      className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 bg-white focus:ring-1 focus:ring-emerald-500 focus:outline-none cursor-pointer"
-                    >
-                      <option value="Active">Active</option>
-                      <option value="Completed">Completed</option>
-                      <option value="Inactive">Inactive</option>
-                    </select>
+                    </div>
                   </div>
                 </div>
 
-                {/* Section 2: Multi-Shed Placements */}
+                {/* Section 2: Flock Capacity (Initial) OR Multi-Shed (Editing BP) */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
-                    <div>
-                      <h4 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                        <span>🏠</span>
-                        <span>Multi-Shed Placements</span>
-                        <span className="text-[10px] font-normal text-slate-500">
-                          ({placements.length} shed{placements.length > 1 ? 's' : ''})
-                        </span>
-                      </h4>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleAddPlacementRow}
-                      className="px-2.5 py-1 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-[11px] font-bold transition cursor-pointer flex items-center gap-1"
-                    >
-                      <span>+</span>
-                      <span>Add Shed</span>
-                    </button>
+                    <h4 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                      <span>{isMultiShedFlock ? '🏠' : '🐥'}</span>
+                      <span>
+                        {isMultiShedFlock
+                          ? 'Multi-Shed Placements (BP)'
+                          : 'Flock Capacity (Initial Birds & Mortality)'}
+                      </span>
+                    </h4>
+                    {isMultiShedFlock && (
+                      <button
+                        type="button"
+                        onClick={handleAddPlacementRow}
+                        className="px-2.5 py-1 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-[11px] font-bold transition cursor-pointer flex items-center gap-1"
+                      >
+                        <span>+</span>
+                        <span>Add Shed</span>
+                      </button>
+                    )}
                   </div>
 
-                  {farmActiveSheds.length === 0 && (
+                  {isMultiShedFlock && farmActiveSheds.length === 0 && (
                     <div className="p-2.5 bg-amber-50 border border-amber-200 text-amber-800 rounded-lg text-xs font-medium">
                       ⚠ No active sheds found for {selectedFarm} Farm. Please add sheds in the{' '}
                       <strong>🏠 Sheds</strong> tab first.
@@ -1049,62 +1481,98 @@ export default function FeedFlocksTab({
                   <div className="space-y-2">
                     {placements.map((row, idx) => {
                       const check = modalTotals.rowChecks[idx] || {};
+                      const hasRowError =
+                        check.overCapacity || check.mortExceedsFemale || check.mortExceedsMale;
                       return (
                         <div
                           key={idx}
                           className={`p-2.5 rounded-xl border ${
-                            check.overCapacity
+                            hasRowError
                               ? 'border-rose-300 bg-rose-50/40'
                               : 'border-slate-200 bg-white'
                           } space-y-2`}
                         >
-                          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
-                            <div className="sm:col-span-4">
-                              <label className="block text-[10px] font-bold text-slate-600 uppercase mb-0.5">
-                                Shed <span className="text-rose-500">*</span>
-                              </label>
-                              <select
-                                required
-                                value={row.shed}
-                                onChange={(e) =>
-                                  handleUpdatePlacementRow(idx, 'shed', e.target.value)
-                                }
-                                className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 bg-white focus:ring-1 focus:ring-emerald-500 focus:outline-none cursor-pointer"
-                              >
-                                <option value="">-- Select Shed --</option>
-                                {farmActiveSheds.map((s) => {
-                                  const sid = String(s._id);
-                                  const usedElsewhere =
-                                    selectedShedSet.has(sid) && String(row.shed) !== sid;
-                                  const occ = occupiedByShed.get(sid) || 0;
-                                  const free = Math.max(0, (Number(s.capacity) || 0) - occ);
-                                  return (
-                                    <option key={sid} value={sid} disabled={usedElsewhere}>
-                                      {s.name} ({s.code}) — Free: {free.toLocaleString()} /{' '}
-                                      {(Number(s.capacity) || 0).toLocaleString()}
-                                    </option>
-                                  );
-                                })}
-                              </select>
-                            </div>
+                          {/* Sub-row A: Farm + Shed + Date (shown ONLY for BP Multi-Shed) */}
+                          {isMultiShedFlock && (
+                            <div className="flex flex-wrap items-end gap-2">
+                              <div className="w-24">
+                                <label className="block text-[10px] font-bold text-slate-600 uppercase mb-0.5">
+                                  Farm
+                                </label>
+                                <select
+                                  value={row.farm || selectedFarm}
+                                  onChange={(e) =>
+                                    handleUpdatePlacementRow(idx, 'farm', e.target.value)
+                                  }
+                                  className="w-full h-8 px-1.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 bg-white focus:ring-1 focus:ring-emerald-500 focus:outline-none cursor-pointer"
+                                >
+                                  <option value="Raghav">Raghav</option>
+                                  <option value="Sanjana">Sanjana</option>
+                                </select>
+                              </div>
 
-                            <div className="sm:col-span-2">
-                              <label className="block text-[10px] font-bold text-slate-600 uppercase mb-0.5">
-                                Date
-                              </label>
-                              <input
-                                type="date"
-                                value={row.placementDate}
-                                onChange={(e) =>
-                                  handleUpdatePlacementRow(idx, 'placementDate', e.target.value)
-                                }
-                                className="w-full h-8 px-1.5 border border-slate-300 rounded-lg text-[11px] font-medium text-slate-800 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
-                              />
-                            </div>
+                              <div className="w-44 sm:w-48">
+                                <label className="block text-[10px] font-bold text-slate-600 uppercase mb-0.5">
+                                  Shed <span className="text-rose-500">*</span>
+                                </label>
+                                <select
+                                  required
+                                  value={row.shed}
+                                  onChange={(e) =>
+                                    handleUpdatePlacementRow(idx, 'shed', e.target.value)
+                                  }
+                                  className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 bg-white focus:ring-1 focus:ring-emerald-500 focus:outline-none cursor-pointer"
+                                >
+                                  <option value="">-- Select Shed --</option>
+                                  {getActiveShedsForFarm(row.farm || selectedFarm).map((s) => {
+                                    const sid = String(s._id);
+                                    const usedElsewhere =
+                                      selectedShedSet.has(sid) && String(row.shed) !== sid;
+                                    const occ = occupiedByShed.get(sid) || 0;
+                                    const free = Math.max(0, (Number(s.capacity) || 0) - occ);
+                                    return (
+                                      <option key={sid} value={sid} disabled={usedElsewhere}>
+                                        {s.name} ({s.code}) — Free: {free.toLocaleString()} /{' '}
+                                        {(Number(s.capacity) || 0).toLocaleString()}
+                                      </option>
+                                    );
+                                  })}
+                                </select>
+                              </div>
 
-                            <div className="sm:col-span-2">
-                              <label className="block text-[10px] font-bold text-slate-600 uppercase mb-0.5">
-                                Female
+                              <div className="w-32">
+                                <label className="block text-[10px] font-bold text-slate-600 uppercase mb-0.5">
+                                  Start Date
+                                </label>
+                                <input
+                                  type="date"
+                                  value={row.placementDate}
+                                  onClick={(e) => e.currentTarget.showPicker?.()}
+                                  onChange={(e) =>
+                                    handleUpdatePlacementRow(idx, 'placementDate', e.target.value)
+                                  }
+                                  className="w-full h-8 px-1.5 border border-slate-300 rounded-lg text-[11px] font-medium text-slate-800 focus:ring-1 focus:ring-emerald-500 focus:outline-none cursor-pointer"
+                                />
+                              </div>
+
+                              {placements.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemovePlacementRow(idx)}
+                                  className="h-8 px-2 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-bold cursor-pointer ml-auto"
+                                  title="Remove shed row"
+                                >
+                                  ✕
+                                </button>
+                              )}
+                            </div>
+                          )}
+
+                          {/* Sub-row B: Init Female, Init Male, Mort F, Mort M, Live */}
+                          <div className="grid grid-cols-5 gap-2 items-end">
+                            <div>
+                              <label className="block text-[10px] font-bold text-pink-700 uppercase mb-0.5">
+                                Init Female
                               </label>
                               <input
                                 type="number"
@@ -1118,9 +1586,9 @@ export default function FeedFlocksTab({
                               />
                             </div>
 
-                            <div className="sm:col-span-2">
-                              <label className="block text-[10px] font-bold text-slate-600 uppercase mb-0.5">
-                                Male
+                            <div>
+                              <label className="block text-[10px] font-bold text-sky-700 uppercase mb-0.5">
+                                Init Male
                               </label>
                               <input
                                 type="number"
@@ -1134,32 +1602,52 @@ export default function FeedFlocksTab({
                               />
                             </div>
 
-                            <div className="sm:col-span-2 flex items-end gap-1.5">
-                              <div className="flex-1">
-                                <label className="block text-[10px] font-bold text-slate-600 uppercase mb-0.5">
-                                  Row Total
-                                </label>
-                                <input
-                                  type="text"
-                                  readOnly
-                                  value={(check.rowTotal || 0).toLocaleString()}
-                                  className={`w-full h-8 px-2 border rounded-lg text-xs font-mono font-bold cursor-not-allowed ${
-                                    check.overCapacity
-                                      ? 'border-rose-300 bg-rose-100 text-rose-800'
-                                      : 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                                  }`}
-                                />
-                              </div>
-                              {placements.length > 1 && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleRemovePlacementRow(idx)}
-                                  className="h-8 px-2 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-bold cursor-pointer"
-                                  title="Remove shed row"
-                                >
-                                  ✕
-                                </button>
-                              )}
+                            <div>
+                              <label className="block text-[10px] font-bold text-rose-700 uppercase mb-0.5">
+                                Mort F
+                              </label>
+                              <input
+                                type="number"
+                                min="0"
+                                placeholder="0"
+                                value={row.mortalityFemale}
+                                onChange={(e) =>
+                                  handleUpdatePlacementRow(idx, 'mortalityFemale', e.target.value)
+                                }
+                                className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-medium text-slate-900 focus:ring-1 focus:ring-rose-500 focus:outline-none"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="block text-[10px] font-bold text-rose-700 uppercase mb-0.5">
+                                Mort M
+                              </label>
+                              <input
+                                type="number"
+                                min="0"
+                                placeholder="0"
+                                value={row.mortalityMale}
+                                onChange={(e) =>
+                                  handleUpdatePlacementRow(idx, 'mortalityMale', e.target.value)
+                                }
+                                className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-medium text-slate-900 focus:ring-1 focus:ring-rose-500 focus:outline-none"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="block text-[10px] font-bold text-emerald-700 uppercase mb-0.5">
+                                Live
+                              </label>
+                              <input
+                                type="text"
+                                readOnly
+                                value={(check.rowLiveTotal || 0).toLocaleString()}
+                                className={`w-full h-8 px-2 border rounded-lg text-xs font-mono font-bold cursor-not-allowed ${
+                                  hasRowError
+                                    ? 'border-rose-300 bg-rose-100 text-rose-800'
+                                    : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                                }`}
+                              />
                             </div>
                           </div>
 
@@ -1170,38 +1658,33 @@ export default function FeedFlocksTab({
                               {check.shedCap.toLocaleString()}).
                             </p>
                           )}
+                          {(check.mortExceedsFemale || check.mortExceedsMale) && (
+                            <p className="text-[11px] font-semibold text-rose-700">
+                              ⚠ Cumulative mortality cannot exceed initial birds.
+                            </p>
+                          )}
                         </div>
                       );
                     })}
                   </div>
-                </div>
-
-                {/* Notes */}
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
-                    Notes <span className="text-slate-400 font-normal">(opt)</span>
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Hatchery source, remarks..."
-                    value={notes}
-                    onChange={(e) => setNotes(e.target.value)}
-                    className="w-full h-8 px-2.5 border border-slate-300 rounded-lg text-xs text-slate-800 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
-                  />
                 </div>
               </div>
 
               {/* Modal Footer with Live Grand Totals */}
               <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shrink-0">
                 <div className="flex items-center gap-3 text-xs font-bold flex-wrap">
-                  <span className="text-pink-700 font-mono">
-                    Female: {modalTotals.female.toLocaleString()}
+                  <span className="text-slate-700 font-mono">
+                    Init: {modalTotals.initialTotal.toLocaleString()} (F:{' '}
+                    {modalTotals.initialFemale.toLocaleString()} / M:{' '}
+                    {modalTotals.initialMale.toLocaleString()})
                   </span>
-                  <span className="text-sky-700 font-mono">
-                    Male: {modalTotals.male.toLocaleString()}
+                  <span className="text-rose-700 font-mono">
+                    Mort: {modalTotals.mortTotal.toLocaleString()} (F:{' '}
+                    {modalTotals.mortFemale.toLocaleString()} / M:{' '}
+                    {modalTotals.mortMale.toLocaleString()})
                   </span>
                   <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 font-mono">
-                    Grand Total: {modalTotals.total.toLocaleString()} birds
+                    Live: {modalTotals.liveTotal.toLocaleString()} birds
                   </span>
                 </div>
 
@@ -1215,7 +1698,7 @@ export default function FeedFlocksTab({
                   </button>
                   <button
                     type="submit"
-                    disabled={submitting || modalTotals.hasCapacityError}
+                    disabled={submitting || modalTotals.hasError}
                     className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition disabled:opacity-50 cursor-pointer shadow-xs"
                   >
                     {submitting
@@ -1223,6 +1706,372 @@ export default function FeedFlocksTab({
                       : editingFlockId
                         ? 'Update Flock'
                         : 'Save Flock'}
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Shift BR -> BP Modal (Multi-Shed & Inter-Farm Split) */}
+      {isShiftModalOpen && shiftSourceFlock && (
+        <div
+          onClick={() => setIsShiftModalOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/60 backdrop-blur-xs overflow-y-auto cursor-pointer"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white w-full max-w-lg sm:max-w-[540px] rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto max-h-[92vh] flex flex-col animate-in fade-in zoom-in-95 duration-100 cursor-default"
+          >
+            <div className="px-4 py-3 bg-teal-700 text-white flex justify-between items-center shrink-0">
+              <div className="flex items-center gap-2">
+                <span className="text-xl">🔄</span>
+                <div>
+                  <h3 className="text-sm font-bold leading-tight">
+                    Shift BR → BP ({shiftSourceFlock.flockName})
+                  </h3>
+                  <p className="text-[10px] text-teal-100 font-medium">
+                    Available Live: {shiftSourceFlock.availF.toLocaleString()} F •{' '}
+                    {shiftSourceFlock.availM.toLocaleString()} M (Total:{' '}
+                    {shiftSourceFlock.availTotal.toLocaleString()})
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsShiftModalOpen(false)}
+                className="text-white/80 hover:text-white text-lg font-bold p-1 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleSubmitShift}
+              className="flex flex-col flex-1 min-h-0 overflow-hidden"
+            >
+              <div className="p-3 sm:p-4 overflow-y-auto space-y-3 flex-1">
+                {shiftError && (
+                  <div className="p-2.5 bg-rose-50 border border-rose-200 text-rose-700 rounded-lg text-xs font-semibold">
+                    ⚠ {shiftError}
+                  </div>
+                )}
+
+                <div className="bg-slate-50/80 p-3 rounded-xl border border-slate-200/80 space-y-2.5">
+                  <div className="flex flex-wrap items-end gap-2.5">
+                    <div className="w-28">
+                      <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
+                        BP Flock No
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Auto"
+                        value={shiftBpCode}
+                        onChange={(e) => setShiftBpCode(e.target.value.toUpperCase())}
+                        className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-mono uppercase text-slate-900 bg-white focus:ring-1 focus:ring-teal-500 focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="w-52 sm:w-56">
+                      <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
+                        BP Flock Name <span className="text-rose-500">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        autoFocus
+                        value={shiftBpName}
+                        onChange={(e) => setShiftBpName(e.target.value)}
+                        className="w-full h-8 px-2.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-900 bg-white focus:ring-1 focus:ring-teal-500 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-end gap-2.5">
+                    <div className="w-36">
+                      <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
+                        Shift Date <span className="text-rose-500">*</span>
+                      </label>
+                      <input
+                        type="date"
+                        required
+                        value={shiftDate}
+                        onClick={(e) => e.currentTarget.showPicker?.()}
+                        onChange={(e) => setShiftDate(e.target.value)}
+                        className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 bg-white focus:ring-1 focus:ring-teal-500 focus:outline-none cursor-pointer"
+                      />
+                    </div>
+
+                    <div className="w-28">
+                      <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
+                        Stage
+                      </label>
+                      <select
+                        value={shiftStage}
+                        onChange={(e) => setShiftStage(e.target.value)}
+                        className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 bg-white focus:ring-1 focus:ring-teal-500 focus:outline-none cursor-pointer"
+                      >
+                        <option value="Laying">Laying</option>
+                        <option value="Growing">Growing</option>
+                        <option value="Brooding">Brooding</option>
+                      </select>
+                    </div>
+
+                    <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 cursor-pointer h-8">
+                      <input
+                        type="checkbox"
+                        checked={shiftCloseSource}
+                        onChange={(e) => setShiftCloseSource(e.target.checked)}
+                        className="w-4 h-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500 cursor-pointer"
+                      />
+                      <span>Close BR on Shift</span>
+                    </label>
+                  </div>
+                </div>
+
+                {/* Inter-Farm & Multi-Shed Split Rows */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                      <span>🏠</span>
+                      <span>Divide Birds Across Sheds &amp; Farms</span>
+                    </h4>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setShiftPlacements((prev) => [
+                          ...prev,
+                          createEmptyPlacementRow(shiftDate, selectedFarm),
+                        ])
+                      }
+                      className="px-2.5 py-1 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-[11px] font-bold transition cursor-pointer"
+                    >
+                      + Add Shed
+                    </button>
+                  </div>
+
+                  {shiftPlacements.map((row, idx) => {
+                    const check = shiftTotals.rowChecks[idx] || {};
+                    return (
+                      <div
+                        key={idx}
+                        className={`p-2.5 rounded-xl border ${
+                          check.overCapacity
+                            ? 'border-rose-300 bg-rose-50/40'
+                            : 'border-slate-200 bg-white'
+                        } space-y-2`}
+                      >
+                        <div className="flex flex-wrap items-end gap-2">
+                          <div className="w-24">
+                            <label className="block text-[10px] font-bold text-slate-600 uppercase mb-0.5">
+                              Farm
+                            </label>
+                            <select
+                              value={row.farm || selectedFarm}
+                              onChange={(e) =>
+                                setShiftPlacements((prev) =>
+                                  prev.map((r, i) =>
+                                    i === idx ? { ...r, farm: e.target.value, shed: '' } : r
+                                  )
+                                )
+                              }
+                              className="w-full h-8 px-1.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 bg-white cursor-pointer"
+                            >
+                              <option value="Raghav">Raghav</option>
+                              <option value="Sanjana">Sanjana</option>
+                            </select>
+                          </div>
+
+                          <div className="w-52 sm:w-56">
+                            <label className="block text-[10px] font-bold text-slate-600 uppercase mb-0.5">
+                              Shed <span className="text-rose-500">*</span>
+                            </label>
+                            <select
+                              required
+                              value={row.shed}
+                              onChange={(e) =>
+                                setShiftPlacements((prev) =>
+                                  prev.map((r, i) =>
+                                    i === idx ? { ...r, shed: e.target.value } : r
+                                  )
+                                )
+                              }
+                              className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 bg-white cursor-pointer"
+                            >
+                              <option value="">-- Select Shed --</option>
+                              {getActiveShedsForFarm(row.farm || selectedFarm).map((s) => {
+                                const sid = String(s._id);
+                                const usedElsewhere =
+                                  shiftSelectedShedSet.has(sid) && String(row.shed) !== sid;
+                                const occ = occupiedByShed.get(sid) || 0;
+                                const free = Math.max(0, (Number(s.capacity) || 0) - occ);
+                                return (
+                                  <option key={sid} value={sid} disabled={usedElsewhere}>
+                                    {s.name} ({s.code}) — Free: {free.toLocaleString()} /{' '}
+                                    {(Number(s.capacity) || 0).toLocaleString()}
+                                  </option>
+                                );
+                              })}
+                            </select>
+                          </div>
+
+                          {shiftPlacements.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setShiftPlacements((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              className="h-8 px-2 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-bold cursor-pointer ml-auto"
+                            >
+                              ✕
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-5 gap-2 items-end">
+                          <div>
+                            <label className="block text-[10px] font-bold text-pink-700 uppercase mb-0.5">
+                              Init Female
+                            </label>
+                            <input
+                              type="number"
+                              min="0"
+                              placeholder="0"
+                              value={row.femaleBirds}
+                              onChange={(e) =>
+                                setShiftPlacements((prev) =>
+                                  prev.map((r, i) =>
+                                    i === idx ? { ...r, femaleBirds: e.target.value } : r
+                                  )
+                                )
+                              }
+                              className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-medium text-slate-900"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold text-sky-700 uppercase mb-0.5">
+                              Init Male
+                            </label>
+                            <input
+                              type="number"
+                              min="0"
+                              placeholder="0"
+                              value={row.maleBirds}
+                              onChange={(e) =>
+                                setShiftPlacements((prev) =>
+                                  prev.map((r, i) =>
+                                    i === idx ? { ...r, maleBirds: e.target.value } : r
+                                  )
+                                )
+                              }
+                              className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-medium text-slate-900"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold text-rose-700 uppercase mb-0.5">
+                              Mort F
+                            </label>
+                            <input
+                              type="number"
+                              min="0"
+                              placeholder="0"
+                              value={row.mortalityFemale}
+                              onChange={(e) =>
+                                setShiftPlacements((prev) =>
+                                  prev.map((r, i) =>
+                                    i === idx ? { ...r, mortalityFemale: e.target.value } : r
+                                  )
+                                )
+                              }
+                              className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-medium text-slate-900"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold text-rose-700 uppercase mb-0.5">
+                              Mort M
+                            </label>
+                            <input
+                              type="number"
+                              min="0"
+                              placeholder="0"
+                              value={row.mortalityMale}
+                              onChange={(e) =>
+                                setShiftPlacements((prev) =>
+                                  prev.map((r, i) =>
+                                    i === idx ? { ...r, mortalityMale: e.target.value } : r
+                                  )
+                                )
+                              }
+                              className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-medium text-slate-900"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold text-emerald-700 uppercase mb-0.5">
+                              Live
+                            </label>
+                            <input
+                              type="text"
+                              readOnly
+                              value={(check.rowLiveTotal || 0).toLocaleString()}
+                              className={`w-full h-8 px-2 border rounded-lg text-xs font-mono font-bold cursor-not-allowed ${
+                                check.overCapacity || check.mortExceeds
+                                  ? 'border-rose-300 bg-rose-100 text-rose-800'
+                                  : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                              }`}
+                            />
+                          </div>
+                        </div>
+
+                        {check.overCapacity && (
+                          <p className="text-[11px] font-semibold text-rose-700">
+                            ⚠ Exceeds {check.shedObj?.name} free capacity ({check.remaining.toLocaleString()}).
+                          </p>
+                        )}
+                        {check.mortExceeds && (
+                          <p className="text-[11px] font-semibold text-rose-700">
+                            ⚠ Cumulative mortality cannot exceed shifted birds.
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
+
+                  {(shiftTotals.exceedsFemale || shiftTotals.exceedsMale) && (
+                    <div className="p-2 bg-rose-50 border border-rose-200 text-rose-700 rounded-lg text-[11px] font-semibold">
+                      ⚠ Shifted birds exceed available BR live birds ({shiftSourceFlock.availF.toLocaleString()} F / {shiftSourceFlock.availM.toLocaleString()} M).
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shrink-0">
+                <div className="text-xs font-bold font-mono text-slate-700 flex flex-wrap gap-2">
+                  <span>
+                    Init: {shiftTotals.total.toLocaleString()} /{' '}
+                    {shiftSourceFlock.availTotal.toLocaleString()}
+                  </span>
+                  <span className="text-rose-700">
+                    Mort: {shiftTotals.mortTotal.toLocaleString()}
+                  </span>
+                  <span className="text-emerald-800">
+                    Live: {shiftTotals.liveTotal.toLocaleString()}
+                  </span>
+                </div>
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsShiftModalOpen(false)}
+                    className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={shifting || shiftTotals.hasError}
+                    className="px-4 py-1.5 bg-teal-700 hover:bg-teal-800 text-white rounded-lg text-xs font-bold disabled:opacity-50 cursor-pointer shadow-xs"
+                  >
+                    {shifting ? 'Shifting...' : 'Confirm Shift → BP'}
                   </button>
                 </div>
               </div>

@@ -8,11 +8,17 @@ const placementSchema = new mongoose.Schema(
       ref: 'Shed',
       required: [true, 'Shed is required'],
     },
+    farm: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Firm',
+      default: null,
+    },
     placementDate: {
       type: Date,
-      required: [true, 'Placement date is required'],
+      required: [true, 'Start date is required'],
       default: Date.now,
     },
+    // Initial Birds placed in this shed
     femaleBirds: {
       type: Number,
       min: 0,
@@ -28,6 +34,38 @@ const placementSchema = new mongoose.Schema(
       min: 0,
       default: 0,
     },
+    // Cumulative Mortality in this shed
+    mortalityFemale: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    mortalityMale: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    mortalityTotal: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    // Live / Current Birds (Initial - Cumulative Mortality)
+    liveFemale: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    liveMale: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    liveTotal: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
     notes: {
       type: String,
       trim: true,
@@ -39,15 +77,15 @@ const placementSchema = new mongoose.Schema(
 
 const flockSchema = new mongoose.Schema(
   {
-    // 1. Auto-generated Flock Code per farm (e.g. FLK-001)
+    // 1. Flock No (manual or auto-generated per farm, e.g. FLK-001)
     code: {
       type: String,
-      required: [true, 'Flock code is required'],
+      required: [true, 'Flock No is required'],
       trim: true,
       uppercase: true,
       maxlength: 30,
     },
-    // 2. Flock / Batch Name (e.g. "Batch 14 - Cobb 400")
+    // 2. Flock / Batch Name
     flockName: {
       type: String,
       required: [true, 'Flock name is required'],
@@ -67,32 +105,34 @@ const flockSchema = new mongoose.Schema(
       trim: true,
       default: '',
     },
-    // 5. Overall Flock Start / Placement Date (Day 1 of Bird Age)
+    // 5. Start Date (Day 1 of Bird Age)
     placementDate: {
       type: Date,
-      required: [true, 'Placement date is required'],
+      required: [true, 'Start date is required'],
       default: Date.now,
     },
-    // 7. Current Stage (flexible: Brooding, Growing, Laying, Pre-Breeder, or custom)
+    // 6. End Date (optional, set when flock closes/completes)
+    endDate: {
+      type: Date,
+      default: null,
+    },
+    // 7. Current Stage (optional: Brooding, Growing, Laying, or custom)
     stage: {
       type: String,
       trim: true,
       default: '',
     },
-    // 8. Multi-Shed Placements
+    // 8. Multi-Shed Placements (optional on initial Flock creation; populated on BR -> BP shift)
     placements: {
       type: [placementSchema],
-      validate: {
-        validator: (arr) => Array.isArray(arr) && arr.length > 0,
-        message: 'At least one shed placement is required.',
-      },
-    },  
-    // 9. Auto-calculated Grand Totals across all placed sheds
+      default: [],
+    },
+    // 9. Initial Birds Totals across all sheds
     totalFemaleBirds: {
       type: Number,
       min: 0,
       default: 0,
-    },   
+    },
     totalMaleBirds: {
       type: Number,
       min: 0,
@@ -103,28 +143,75 @@ const flockSchema = new mongoose.Schema(
       min: 0,
       default: 0,
     },
-    // 10. Flock Lifecycle Status
+    // 10. Cumulative Mortality Totals across all sheds
+    cumulativeMortalityFemale: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    cumulativeMortalityMale: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    cumulativeMortalityTotal: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    // 11. Live / Current Birds (Initial - Cumulative Mortality)
+    liveFemaleBirds: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    liveMaleBirds: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    liveTotalBirds: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    // 12. Active flag & Lifecycle Status
+    isActive: {
+      type: Boolean,
+      default: true,
+      index: true,
+    },
     status: {
       type: String,
       enum: ['Active', 'Completed', 'Inactive'],
       default: 'Active',
       index: true,
     },
-    
-    // 12. Audit Trail
+    // 13. Link to source BR flock when shifted BR -> BP
+    parentFlock: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Flock',
+      default: null,
+    },
+    // 14. Optional Notes
+    notes: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    // 14. Audit Trail
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
       required: true,
-    },    
+    },
   },
   {
     timestamps: true,
   }
 );
 
-// Unique flock code per farm 
+// Unique Flock No per farm
 flockSchema.index({ farm: 1, code: 1 }, { unique: true });
 
-export default mongoose.model('Flock', flockSchema);   
-
+export default mongoose.model('Flock', flockSchema);

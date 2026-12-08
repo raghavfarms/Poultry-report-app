@@ -5,6 +5,8 @@ import {
   getFlockById,
   updateFlock,
   updateFlockStatus,
+  shiftBrToBp,
+  deleteFlock,
 } from '../controllers/flockController.js';
 import { protect } from '../../middleware/auth.js';
 
@@ -18,12 +20,16 @@ router.route('/')
   .get(getFlocks)
   .post(createFlock);
 
-// 2. GET /api/feed-med-raw/flocks/:id & PUT /api/feed-med-raw/flocks/:id
+// 2. GET /api/feed-med-raw/flocks/:id, PUT, DELETE
 router.route('/:id')
   .get(getFlockById)
-  .put(updateFlock);
+  .put(updateFlock)
+  .delete(deleteFlock);
 
 // 3. PATCH /api/feed-med-raw/flocks/:id/status
 router.patch('/:id/status', updateFlockStatus);
+
+// 4. POST /api/feed-med-raw/flocks/:id/shift-bp
+router.post('/:id/shift-bp', shiftBrToBp);
 
 export default router;

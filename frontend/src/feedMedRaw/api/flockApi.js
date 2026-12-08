@@ -51,3 +51,22 @@ export async function updateFlockStatusApi(id, status) {
     body: status ? { status } : {},
   });
 }
+
+/**
+ * 6. Shift BR Flock -> BP Flock (Multi-Shed & Inter-Farm Split)
+ */
+export async function shiftBrToBpApi(id, payload) {
+  return await api(`/feed-med-raw/flocks/${id}/shift-bp`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+/**
+ * 7. Delete a flock
+ */
+export async function deleteFlockApi(id) {
+  return await api(`/feed-med-raw/flocks/${id}`, {
+    method: 'DELETE',
+  });
+}
