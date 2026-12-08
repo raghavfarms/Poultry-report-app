@@ -87,10 +87,10 @@ const medicineBatchSchema = new mongoose.Schema(
 
     // Batch Status:
     // AVAILABLE: Ready to be issued
-    // HOLD: Temporarily blocked by management for quality checks
+    // HOLD: Temporarily blocked by management for quality checks  
     // DEPLETED: Quantity reached 0
     // EXPIRED: Passed expiry date
-    status: {
+    status: { 
       type: String,
       enum: {
         values: ['AVAILABLE', 'HOLD', 'DEPLETED', 'EXPIRED'],
