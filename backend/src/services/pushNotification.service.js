@@ -281,3 +281,32 @@ export async function clearAllNotifications(userId) {
   await AppNotification.deleteMany({ user: userId });
   return { success: true };
 }
+
+export async function deleteNotification(userId, notificationId) {
+  if (!mongoose.Types.ObjectId.isValid(notificationId)) {
+    const err = new Error('Invalid notification ID.');
+    err.status = 400;
+    throw err;
+  }
+  await AppNotification.deleteOne({ _id: notificationId, user: userId });
+  return { success: true };
+}
+
+/**
+ * Remove pending REQUEST notifications from ALL users' (Admins'/Approvers') inboxes
+ * once the underlying request is approved, rejected, or cancelled.
+ */
+export async function clearRequestNotifications({ referenceModel, referenceId = null, referenceIds = [] } = {}) {
+  if (!referenceModel) return { deletedCount: 0 };
+  const ids = [
+    ...(referenceId ? [String(referenceId)] : []),
+    ...(Array.isArray(referenceIds) ? referenceIds.map((id) => String(id)).filter(Boolean) : []),
+  ];
+  const query = {
+    referenceModel,
+    type: 'REQUEST',
+    ...(ids.length > 0 ? { referenceId: { $in: [...new Set(ids)] } } : {}),
+  };
+  const result = await AppNotification.deleteMany(query);
+  return { deletedCount: result.deletedCount || 0 };
+}

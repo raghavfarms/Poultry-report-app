@@ -308,6 +308,7 @@ export default function DailyEvaluationTab({
       setSuccess(res.message || `Approved rating for ${item.workerName}!`);
       await fetchPendingApprovals();
       await fetchMatrix();
+      window.dispatchEvent(new Event('notifications-refresh'));
     } catch (err) {
       setError(err.message || 'Failed to approve rating.');
     } finally {
@@ -346,6 +347,7 @@ export default function DailyEvaluationTab({
       setSuccess(res.message || 'Ratings approved and saved!');
       await fetchPendingApprovals();
       await fetchMatrix();
+      window.dispatchEvent(new Event('notifications-refresh'));
     } catch (err) {
       setError(err.message || 'Failed to approve ratings.');
     } finally {
@@ -389,6 +391,7 @@ export default function DailyEvaluationTab({
       setApprovalModal((prev) => ({ ...prev, isOpen: false, saving: false }));
       await fetchPendingApprovals();
       await fetchMatrix();
+      window.dispatchEvent(new Event('notifications-refresh'));
     } catch (err) {
       setError(err.message || 'Failed to approve all ratings.');
       setApprovalModal((prev) => ({ ...prev, saving: false }));

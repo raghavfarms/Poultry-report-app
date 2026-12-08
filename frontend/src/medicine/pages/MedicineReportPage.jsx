@@ -2212,11 +2212,13 @@ export default function MedicineReportPage() {
           onActionComplete={() => {
             loadStats();
             loadPendingTransfers();
+            window.dispatchEvent(new Event('notifications-refresh'));
           }}
           onAuditActionComplete={() => {
             loadStats();
             loadPendingAudits();
             setStockRegisterRefreshKey((k) => k + 1);
+            window.dispatchEvent(new Event('notifications-refresh'));
           }}
         />
       )}

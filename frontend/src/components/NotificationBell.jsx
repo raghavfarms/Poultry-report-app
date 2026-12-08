@@ -67,12 +67,14 @@ export default function NotificationBell() {
     });
 
     const intervalId = setInterval(loadNotifications, 15000);
-    const onFocus = () => loadNotifications();
-    window.addEventListener("focus", onFocus);
+    const onRefresh = () => loadNotifications();
+    window.addEventListener("focus", onRefresh);
+    window.addEventListener("notifications-refresh", onRefresh);
 
     return () => {
       clearInterval(intervalId);
-      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("focus", onRefresh);
+      window.removeEventListener("notifications-refresh", onRefresh);
     };
   }, [pushSupported]);
 
@@ -157,7 +159,15 @@ export default function NotificationBell() {
   };
 
   const handleNotificationClick = async (item) => {
-    if (!item.isRead) {
+    if (item.type !== "REQUEST") {
+      // Non-request notifications (Approved / Rejected / Info) disappear immediately once clicked
+      api(`/notifications/${item._id}`, { method: "DELETE" }).catch(() => {});
+      setNotifications((prev) => prev.filter((n) => n._id !== item._id));
+      if (!item.isRead) {
+        setUnreadCount((prev) => Math.max(0, prev - 1));
+      }
+    } else if (!item.isRead) {
+      // Option A: Keep REQUEST notifications until approved/rejected by any Admin
       api(`/notifications/${item._id}/read`, { method: "PATCH" }).catch(() => {});
       setNotifications((prev) =>
         prev.map((n) => (n._id === item._id ? { ...n, isRead: true } : n))

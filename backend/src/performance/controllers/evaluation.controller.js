@@ -10,7 +10,7 @@ import Firm from '../../models/Firm.js';
 import { badRequest, notFoundError, forbiddenError } from '../../utils/http.js';
 import { evaluateDutyInPunctuality, evaluateLunchInPunctuality } from '../utils/attendancePunctuality.js';
 import { getComputedMonthlyGradesMap } from './salary.controller.js';
-import { notifyApprovers, notifyUsers } from '../../services/pushNotification.service.js';
+import { notifyApprovers, notifyUsers, clearRequestNotifications } from '../../services/pushNotification.service.js';
 
 // Helper: Detect if a worker role is Driver or Night Guard
 function isDriverOrNightGuard(designationName) {
@@ -516,7 +516,7 @@ export async function submitDailyEvaluation(req, res) {
       type: 'REQUEST',
       url: `/reports/performance?openApprovals=1&firmId=${firm._id}`,
       referenceModel: 'DailyEvaluation',
-      referenceId: results[0]?._id || '',
+      referenceId: `${firm._id}:${date}`,
       createdBy: req.user?._id,
       createdByName: req.user?.name || 'Supervisor',
       tag: `perf-approval-${firm._id}-${date}`,
@@ -698,6 +698,26 @@ export async function approvePendingEvaluations(req, res) {
     await doc.save();
     updated.push(doc);
   }
+
+  // Clear pending REQUEST notifications from all Admins once a firm+date has no remaining pending approvals
+  const firmDateKeys = [...new Set(updated.map((d) => `${d.firm}:${d.evaluationDate}`))];
+  const updatedDocIds = updated.map((d) => String(d._id));
+  Promise.all(
+    firmDateKeys.map(async (key) => {
+      const [fId, evalDate] = key.split(':');
+      const remaining = await DailyEvaluation.countDocuments({
+        firm: fId,
+        evaluationDate: evalDate,
+        approvalStatus: 'PENDING_APPROVAL',
+      });
+      if (remaining === 0) {
+        await clearRequestNotifications({
+          referenceModel: 'DailyEvaluation',
+          referenceIds: [key, ...updatedDocIds],
+        });
+      }
+    })
+  ).catch(() => {});
 
   const submitterIds = [
     ...new Set(

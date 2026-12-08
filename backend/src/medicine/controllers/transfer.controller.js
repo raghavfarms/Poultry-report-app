@@ -4,7 +4,7 @@ import MedicineBatch from '../models/MedicineBatch.js';
 import MedicineTransaction from '../models/MedicineTransaction.js';
 import Firm from '../../models/Firm.js';
 import { badRequest, notFoundError as notFound, forbiddenError as forbidden } from '../../utils/http.js';
-import { notifyApprovers, notifyUsers } from '../../services/pushNotification.service.js';
+import { notifyApprovers, notifyUsers, clearRequestNotifications } from '../../services/pushNotification.service.js';
 
 // Helper to generate unique human-readable transfer number (e.g. TRF-20261009-001)
 async function generateTransferNumber() {
@@ -308,6 +308,14 @@ export async function acceptTransfer(req, res) {
   transfer.actionedAt = new Date();
   await transfer.save();
 
+  clearRequestNotifications({
+    referenceModel: 'MedicineTransfer',
+    referenceId: transfer._id,
+  }).catch(() => {});
+  MedicineTransfer.countDocuments({ status: 'PENDING' })
+    .then((cnt) => (cnt === 0 ? clearRequestNotifications({ referenceModel: 'MedicineTransfer' }) : null))
+    .catch(() => {});
+
   if (transfer.requestedBy) {
     notifyUsers({
       userIds: [transfer.requestedBy],
@@ -366,6 +374,14 @@ export async function rejectTransfer(req, res) {
   transfer.actionedAt = new Date();
   await transfer.save();
 
+  clearRequestNotifications({
+    referenceModel: 'MedicineTransfer',
+    referenceId: transfer._id,
+  }).catch(() => {});
+  MedicineTransfer.countDocuments({ status: 'PENDING' })
+    .then((cnt) => (cnt === 0 ? clearRequestNotifications({ referenceModel: 'MedicineTransfer' }) : null))
+    .catch(() => {});
+
   if (transfer.requestedBy) {
     notifyUsers({
       userIds: [transfer.requestedBy],
@@ -420,6 +436,14 @@ export async function cancelTransfer(req, res) {
   transfer.actionedByName = req.user.name || 'Admin';
   transfer.actionedAt = new Date();
   await transfer.save();
+
+  clearRequestNotifications({
+    referenceModel: 'MedicineTransfer',
+    referenceId: transfer._id,
+  }).catch(() => {});
+  MedicineTransfer.countDocuments({ status: 'PENDING' })
+    .then((cnt) => (cnt === 0 ? clearRequestNotifications({ referenceModel: 'MedicineTransfer' }) : null))
+    .catch(() => {});
 
   res.json({
     success: true,

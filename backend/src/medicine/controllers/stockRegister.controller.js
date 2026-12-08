@@ -9,7 +9,7 @@ import MedicineStockAudit from '../models/MedicineStockAudit.js';
 import Firm from '../../models/Firm.js';
 import { getPermittedFirmsForModule } from '../../utils/userFirms.js';
 import { badRequest, forbiddenError } from '../../utils/http.js';
-import { notifyApprovers, notifyUsers } from '../../services/pushNotification.service.js';
+import { notifyApprovers, notifyUsers, clearRequestNotifications } from '../../services/pushNotification.service.js';
 
 /**
  * Accurately calculate full packs and remaining loose quantity.
@@ -708,6 +708,11 @@ export async function approveStockAudit(req, res) {
     throw err;
   }
 
+  clearRequestNotifications({
+    referenceModel: 'MedicineStockAudit',
+    referenceId: audit._id,
+  }).catch(() => {});
+
   if (audit.auditedBy) {
     notifyUsers({
       userIds: [audit.auditedBy],
@@ -757,6 +762,11 @@ export async function rejectStockAudit(req, res) {
   audit.approvedByName = req.user?.name || req.user?.username || 'Admin';
   audit.approvedAt = new Date();
   await audit.save();
+
+  clearRequestNotifications({
+    referenceModel: 'MedicineStockAudit',
+    referenceId: audit._id,
+  }).catch(() => {});
 
   if (audit.auditedBy) {
     notifyUsers({
