@@ -431,11 +431,11 @@ export default function MedicineStockRegister({
   };
 
   return (
-    <div className="space-y-2.5">
-      {/* Clean Compact Top Filter & Toolbar (Mobile Optimized Layout) */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-2xs p-2.5 space-y-2 sm:space-y-0 sm:flex sm:items-center sm:justify-between sm:gap-2 text-xs">
+    <div className="space-y-2.5 w-full min-w-0">
+      {/* Clean Compact Top Filter & Toolbar (Mobile & Tablet Optimized Layout) */}
+      <div className="bg-white rounded-xl border border-slate-200 shadow-2xs p-2.5 space-y-2 sm:space-y-0 sm:flex sm:flex-wrap lg:flex-nowrap sm:items-center sm:justify-between sm:gap-2 text-xs">
         {/* Left Section (On Desktop: Date + Search | On Mobile: Row 1 = Date & Save Audit, Row 3 = Search) */}
-        <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto min-w-0">
           {/* Row 1 on Mobile: Date (50%) + Save Audit (50%) */}
           <div className="grid grid-cols-2 gap-1.5 w-full sm:w-auto sm:flex sm:items-center">
             {/* Date Picker with Quick Nav */}
@@ -528,7 +528,7 @@ export default function MedicineStockRegister({
         </div>
 
         {/* Right Action Buttons (Desktop only: Export Excel, Export PDF, Save Audit) */}
-        <div className="hidden sm:flex sm:items-center gap-1.5">
+        <div className="hidden sm:flex sm:items-center gap-1.5 shrink-0 whitespace-nowrap">
           <button
             type="button"
             onClick={handleExportExcel}

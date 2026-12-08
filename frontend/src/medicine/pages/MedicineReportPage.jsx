@@ -971,7 +971,7 @@ export default function MedicineReportPage() {
   const isAdmin = ['admin', 'developer', 'office', 'supervisor', 'farm_incharge'].includes(user?.role);
 
   return (
-    <div className="space-y-1.5 sm:space-y-2.5 w-full max-w-7xl mx-auto px-1 sm:px-2 pb-2">
+    <div className="space-y-1.5 sm:space-y-2.5 w-full max-w-7xl mx-auto px-1 sm:px-2 pb-2 min-w-0 overflow-x-hidden">
       {/* 1. Header & Navigation Tabs */}
       <div className="bg-white p-2 sm:p-3 rounded-xl sm:rounded-2xl border border-slate-200 shadow-2xs space-y-1.5 sm:space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-1.5">
