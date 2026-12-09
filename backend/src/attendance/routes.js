@@ -187,6 +187,7 @@ router.get('/reports/monthly', attendanceReportsOnly, async (req, res) => res.js
 // Morning Attendance Approval Queue
 router.get('/exceptions/pending', attendanceApprovalOnly, async (req, res) => res.json(await approvalService.getYesterdayExceptions(req.user, req.query)));
 router.post('/exceptions/resolve', attendanceApprovalOnly, async (req, res) => res.json(await approvalService.resolveAttendanceException(req.user, req.body)));
+router.post('/exceptions/resolve-batch', attendanceApprovalOnly, async (req, res) => res.json(await approvalService.resolveAttendanceExceptionsBatch(req.user, req.body)));
 
 // Audit Logs
 router.get('/audit-logs', attendanceFullMasterOnly, async (req, res) => res.json(await auditService.listAuditLogs(req.user, req.query)));

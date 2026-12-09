@@ -79,6 +79,7 @@ export function isDriverDesignation(designationName) {
 export function classifyAttendanceException({
   workedMinutes = 0,
   crossFirm = null,
+  isDriver = false,
 }) {
   const mins = Number(workedMinutes || 0);
 
@@ -93,6 +94,15 @@ export function classifyAttendanceException({
       reasonCode: 'CROSS_FIRM_BOTH_PUNCHED',
       reasonLabel: 'Punched in Both Farms',
       suggestedDecision: 'HD',
+      priority: 0,
+    };
+  }
+
+  if (isDriver && mins < FULL_DAY_MIN) {
+    return {
+      reasonCode: 'DRIVER_REVIEW',
+      reasonLabel: 'Driver Verification',
+      suggestedDecision: null,
       priority: 0,
     };
   }
@@ -112,24 +122,6 @@ export function classifyAttendanceException({
       reasonLabel: 'Short-Hour Absent (2h 30m–3h 54m)',
       suggestedDecision: null,
       priority: 2,
-    };
-  }
-
-  // Only Drivers get flagged on the un-punched firm when they punched in the other firm;
-  // Rajesh Mishra / Shishir Batham are only cross-firm flagged when punched in BOTH farms.
-  if (
-    crossFirm &&
-    crossFirm.isDriverRole &&
-    Array.isArray(crossFirm.firms) &&
-    crossFirm.firms.length > 1 &&
-    crossFirm.combinedMinutes > 0 &&
-    mins < FULL_DAY_MIN
-  ) {
-    return {
-      reasonCode: 'CROSS_FIRM',
-      reasonLabel: 'Cross-Firm / Traveling Worker',
-      suggestedDecision: null,
-      priority: 0,
     };
   }
 
@@ -159,7 +151,9 @@ export async function getYesterdayExceptions(user, query = {}) {
   const dates = explicitDate ? [explicitDate] : enumerateDatesInclusive(fromDate, toDate);
   const includeReviewed = query.includeReviewed === 'true' || query.includeReviewed === true;
 
-  await autoCutExpiredSessions(null, new Date());
+  if (!query.skipAutoCut) {
+    await autoCutExpiredSessions(null, new Date());
+  }
 
   if (!dates.length) {
     return {
@@ -298,6 +292,7 @@ export async function getYesterdayExceptions(user, query = {}) {
       const classification = classifyAttendanceException({
         workedMinutes,
         crossFirm,
+        isDriver: isDriverDesignation(w.designation?.name),
       });
       if (!classification) continue;
 
@@ -533,7 +528,47 @@ export async function resolveAttendanceException(user, payload = {}) {
   ).lean();
 
   // Auto-clear pending morning approval notification once all exceptions in the queue are resolved
-  const remaining = await getYesterdayExceptions({ role: 'admin', firms: [] }).catch(() => null);
+  if (!payload.skipClearCheck) {
+    const remaining = await getYesterdayExceptions(
+      { role: 'admin', firms: [] },
+      { skipAutoCut: true }
+    ).catch(() => null);
+    if (remaining && remaining.pendingCount === 0) {
+      await clearRequestNotifications({
+        referenceModel: 'AttendanceExceptionQueue',
+      }).catch(() => {});
+    }
+  }
+
+  return {
+    ok: true,
+    review,
+    workedMinutesAfter,
+  };
+}
+
+export async function resolveAttendanceExceptionsBatch(user, payload = {}) {
+  const entries = Array.isArray(payload.items) ? payload.items : [];
+  if (!entries.length) {
+    throw badRequest('No approval items provided.');
+  }
+  if (entries.length > 200) {
+    throw badRequest('Too many items in one batch (max 200).');
+  }
+
+  const results = await Promise.all(
+    entries.map((entry) =>
+      resolveAttendanceException(user, {
+        ...entry,
+        skipClearCheck: true,
+      })
+    )
+  );
+
+  const remaining = await getYesterdayExceptions(
+    { role: 'admin', firms: [] },
+    { skipAutoCut: true }
+  ).catch(() => null);
   if (remaining && remaining.pendingCount === 0) {
     await clearRequestNotifications({
       referenceModel: 'AttendanceExceptionQueue',
@@ -542,8 +577,7 @@ export async function resolveAttendanceException(user, payload = {}) {
 
   return {
     ok: true,
-    review,
-    workedMinutesAfter,
+    count: results.length,
   };
 }
 

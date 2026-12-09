@@ -448,6 +448,7 @@ export default function AttendanceReportPage() {
                   </h2>
                 </div>
                 <DailyRegisterView
+                  key={`daily-${f._id}-${approvalRefreshKey}`}
                   firmId={f._id}
                   firms={firms}
                   date={date}
@@ -510,6 +511,7 @@ export default function AttendanceReportPage() {
                   </h2>
                 </div>
                 <MonthlySummaryView
+                  key={`monthly-${f._id}-${approvalRefreshKey}`}
                   firmId={f._id}
                   firms={firms}
                   month={month}

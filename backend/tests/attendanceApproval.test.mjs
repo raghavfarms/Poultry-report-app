@@ -28,29 +28,25 @@ test('classifyAttendanceException flags 2h30m-3h54m (150-234 mins) as SHORT_ABSE
   assert.equal(classifyAttendanceException({ workedMinutes: 235 }), null);
 });
 
-test('classifyAttendanceException flags multi-firm workers only as needed', () => {
-  // Driver punched in one firm and absent in another -> flagged as CROSS_FIRM
-  const driverOneFirm = {
+test('classifyAttendanceException flags multi-firm workers and Drivers properly', () => {
+  // Driver who is absent (0m) even without punching in any firm -> flagged as DRIVER_REVIEW (defaults to A in UI)
+  assert.equal(
+    classifyAttendanceException({ workedMinutes: 0, isDriver: true })?.reasonCode,
+    'DRIVER_REVIEW'
+  );
+  assert.equal(
+    classifyAttendanceException({ workedMinutes: 495, isDriver: true }),
+    null
+  );
+
+  // Non-driver (e.g. Rajesh Mishra / Shishir Batham) punched in only ONE firm -> treated like normal worker (0m not flagged)
+  const nonDriverOneFirm = {
     firms: [
       { firmName: 'Raghav', workedMinutes: 495 },
       { firmName: 'Sanjana', workedMinutes: 0 },
     ],
     combinedMinutes: 495,
     punchedFirmsCount: 1,
-    isDriverRole: true,
-  };
-  assert.equal(
-    classifyAttendanceException({ workedMinutes: 0, crossFirm: driverOneFirm })?.reasonCode,
-    'CROSS_FIRM'
-  );
-  assert.equal(
-    classifyAttendanceException({ workedMinutes: 495, crossFirm: driverOneFirm }),
-    null
-  );
-
-  // Non-driver (e.g. Rajesh Mishra / Shishir Batham) punched in only ONE firm -> treated like normal worker (0m not flagged)
-  const nonDriverOneFirm = {
-    ...driverOneFirm,
     isDriverRole: false,
   };
   assert.equal(

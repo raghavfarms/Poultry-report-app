@@ -100,38 +100,37 @@ export default function AttendanceApprovalModal({
     setSelections((prev) => ({ ...prev, [key]: code }));
   };
 
-  const resolveOne = async (item) => {
-    const key = `${item.date}:${item.firmId}:${item.workerId}`;
-    const actual = actualStatusCode(item);
-    const chosen = selections[key] || defaultDecisionForItem(item);
-    const decision = chosen === actual && !item.review ? 'KEEP' : chosen;
-
-    await api(attendancePath('exceptions/resolve'), {
-      method: 'POST',
-      body: {
-        firmId: item.firmId,
-        workerId: item.workerId,
-        date: item.date,
-        decision,
-      },
-    });
-    return key;
-  };
-
   const handleApproveBatch = async (batchItems, lockKey) => {
     if (!batchItems.length) return;
     setBusyKey(lockKey);
     setError('');
     try {
       const doneKeys = new Set();
-      for (const item of batchItems) {
-        const k = await resolveOne(item);
-        doneKeys.add(k);
-      }
-      setItems((prev) =>
-        prev.filter((x) => !doneKeys.has(`${x.date}:${x.firmId}:${x.workerId}`))
+      const payloadItems = batchItems.map((item) => {
+        const key = `${item.date}:${item.firmId}:${item.workerId}`;
+        doneKeys.add(key);
+        const actual = actualStatusCode(item);
+        const chosen = selections[key] || defaultDecisionForItem(item);
+        const decision = chosen === actual && !item.review ? 'KEEP' : chosen;
+        return {
+          firmId: item.firmId,
+          workerId: item.workerId,
+          date: item.date,
+          decision,
+        };
+      });
+
+      await api(attendancePath('exceptions/resolve-batch'), {
+        method: 'POST',
+        body: { items: payloadItems },
+      });
+
+      const remaining = items.filter(
+        (x) => !doneKeys.has(`${x.date}:${x.firmId}:${x.workerId}`)
       );
+      setItems(remaining);
       if (onResolved) onResolved();
+      if (remaining.length === 0) onClose();
     } catch (err) {
       setError(err?.response?.data?.message || err?.message || 'Failed to approve batch.');
     } finally {
