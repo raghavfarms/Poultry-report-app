@@ -1,19 +1,7 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { api } from '../../api/client.js';
 import { attendancePath } from '../services/adminApi.js';
 import { Spinner } from '../../components/Ui.jsx';
-
-const REASON_STYLES = {
-  CROSS_FIRM: 'bg-indigo-50 text-indigo-800 border-indigo-200',
-  NEAR_FULL_DAY: 'bg-amber-50 text-amber-800 border-amber-200',
-  SHORT_ABSENT: 'bg-rose-50 text-rose-800 border-rose-200',
-};
-
-const STATUS_BADGE = {
-  PRESENT: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  HALF_DAY: 'bg-amber-50 text-amber-700 border-amber-200',
-  ABSENT: 'bg-rose-50 text-rose-700 border-rose-200',
-};
 
 function formatTimeIST(iso) {
   if (!iso) return '—';
@@ -29,6 +17,15 @@ function formatTimeIST(iso) {
   }
 }
 
+function defaultDecisionForItem(item) {
+  if (item.review?.decision && ['P', 'HD', 'A'].includes(item.review.decision)) {
+    return item.review.decision;
+  }
+  if (item.currentStatus === 'PRESENT') return 'P';
+  if (item.currentStatus === 'HALF_DAY') return 'HD';
+  return 'A';
+}
+
 export default function AttendanceApprovalModal({
   open,
   onClose,
@@ -37,12 +34,11 @@ export default function AttendanceApprovalModal({
 }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [fromDate, setFromDate] = useState('');
-  const [toDate, setToDate] = useState('');
   const [items, setItems] = useState([]);
+  const [selections, setSelections] = useState({});
   const [includeReviewed, setIncludeReviewed] = useState(false);
   const [onlySelectedFirm, setOnlySelectedFirm] = useState(false);
-  const [resolvingKey, setResolvingKey] = useState('');
+  const [busyKey, setBusyKey] = useState('');
 
   const loadQueue = useCallback(async () => {
     if (!open) return;
@@ -53,9 +49,14 @@ export default function AttendanceApprovalModal({
       if (onlySelectedFirm && firmId && firmId !== 'all') filters.firmId = firmId;
       if (includeReviewed) filters.includeReviewed = 'true';
       const res = await api(attendancePath('exceptions/pending', filters));
-      setFromDate(res.fromDate || res.date || '');
-      setToDate(res.toDate || res.date || '');
-      setItems(Array.isArray(res.items) ? res.items : []);
+      const list = Array.isArray(res.items) ? res.items : [];
+      setItems(list);
+      const initSel = {};
+      for (const item of list) {
+        const key = `${item.date}:${item.firmId}:${item.workerId}`;
+        initSel[key] = defaultDecisionForItem(item);
+      }
+      setSelections(initSel);
     } catch (err) {
       setError(err?.response?.data?.message || err?.message || 'Failed to load approval queue.');
     } finally {
@@ -67,22 +68,45 @@ export default function AttendanceApprovalModal({
     loadQueue();
   }, [loadQueue]);
 
+  const groupedByDate = useMemo(() => {
+    const map = new Map();
+    for (const item of items) {
+      if (!map.has(item.date)) map.set(item.date, []);
+      map.get(item.date).push(item);
+    }
+    return [...map.entries()].sort((a, b) => b[0].localeCompare(a[0]));
+  }, [items]);
+
   if (!open) return null;
 
-  const handleDecision = async (item, decision) => {
+  const setRowDecision = (key, code) => {
+    setSelections((prev) => ({ ...prev, [key]: code }));
+  };
+
+  const resolveOne = async (item) => {
     const key = `${item.date}:${item.firmId}:${item.workerId}`;
-    setResolvingKey(key);
+    const original = defaultDecisionForItem(item);
+    const chosen = selections[key] || original;
+    const decision = chosen === original && !item.review ? 'KEEP' : chosen;
+
+    await api(attendancePath('exceptions/resolve'), {
+      method: 'POST',
+      body: {
+        firmId: item.firmId,
+        workerId: item.workerId,
+        date: item.date,
+        decision,
+      },
+    });
+    return key;
+  };
+
+  const handleApproveSingle = async (item) => {
+    const key = `${item.date}:${item.firmId}:${item.workerId}`;
+    setBusyKey(key);
     setError('');
     try {
-      await api(attendancePath('exceptions/resolve'), {
-        method: 'POST',
-        body: {
-          firmId: item.firmId,
-          workerId: item.workerId,
-          date: item.date,
-          decision,
-        },
-      });
+      await resolveOne(item);
       if (!includeReviewed) {
         setItems((prev) => prev.filter((x) => `${x.date}:${x.firmId}:${x.workerId}` !== key));
       } else {
@@ -90,72 +114,98 @@ export default function AttendanceApprovalModal({
       }
       if (onResolved) onResolved();
     } catch (err) {
-      setError(err?.response?.data?.message || err?.message || 'Failed to save approval.');
+      setError(err?.response?.data?.message || err?.message || 'Failed to approve.');
     } finally {
-      setResolvingKey('');
+      setBusyKey('');
     }
   };
 
+  const handleApproveBatch = async (batchItems, lockKey) => {
+    if (!batchItems.length) return;
+    setBusyKey(lockKey);
+    setError('');
+    try {
+      const doneKeys = new Set();
+      for (const item of batchItems) {
+        const k = await resolveOne(item);
+        doneKeys.add(k);
+      }
+      if (!includeReviewed) {
+        setItems((prev) =>
+          prev.filter((x) => !doneKeys.has(`${x.date}:${x.firmId}:${x.workerId}`))
+        );
+      } else {
+        await loadQueue();
+      }
+      if (onResolved) onResolved();
+    } catch (err) {
+      setError(err?.response?.data?.message || err?.message || 'Failed to approve batch.');
+    } finally {
+      setBusyKey('');
+    }
+  };
+
+  const pendingItems = items.filter((i) => !i.review);
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[1px] p-2 sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-[1px] p-2 sm:p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-2xl max-h-[88vh] flex flex-col rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden"
+        className="w-full max-w-3xl max-h-[90vh] flex flex-col rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/80 px-4 py-3">
+        {/* Dark Navy Header */}
+        <div className="flex items-center justify-between gap-2 bg-slate-900 px-4 py-3 text-white">
           <div>
-            <h2 className="text-sm sm:text-base font-black text-slate-900 flex flex-wrap items-center gap-1.5">
-              <span>✅</span>
-              <span>Attendance Approval Queue</span>
-              {fromDate && (
-                <span className="ml-1 rounded-md bg-cyan-50 border border-cyan-200 px-1.5 py-0.5 text-[11px] font-bold text-cyan-800">
-                  {fromDate === toDate ? toDate : `${fromDate} → ${toDate}`}
-                </span>
-              )}
+            <h2 className="text-sm sm:text-base font-black tracking-tight">
+              Attendance Approvals ({items.length})
             </h2>
-            <p className="text-[11px] text-slate-500 mt-0.5">
-              Pending borderline hours (6h–7h 54m, 2h 30m–3h 54m) & multi-firm workers across both farms.
+            <p className="text-[11px] text-slate-300">
+              Toggle P / HD / A if needed and approve.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-1 text-slate-300 hover:bg-slate-800 hover:text-white cursor-pointer text-base leading-none"
+            aria-label="Close"
+          >
+            ✕
+          </button>
+        </div>
+
+        {/* Sub-bar filters */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2">
+          <div className="flex items-center gap-2">
             {firmId && firmId !== 'all' && (
               <button
                 type="button"
                 onClick={() => setOnlySelectedFirm((v) => !v)}
-                className={`rounded-lg border px-2 py-1 text-[11px] font-bold cursor-pointer transition ${
+                className={`rounded-md border px-2 py-0.5 text-[11px] font-bold cursor-pointer transition ${
                   onlySelectedFirm
                     ? 'border-cyan-300 bg-cyan-50 text-cyan-800'
                     : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
                 }`}
               >
-                {onlySelectedFirm ? 'Current Farm Only' : 'All Farms'}
+                {onlySelectedFirm ? 'Current Farm' : 'All Farms'}
               </button>
             )}
-            <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={includeReviewed}
-                onChange={(e) => setIncludeReviewed(e.target.checked)}
-                className="h-3.5 w-3.5 rounded text-emerald-700"
-              />
-              <span>Show Reviewed</span>
-            </label>
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
-            >
-              Close
-            </button>
           </div>
+          <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={includeReviewed}
+              onChange={(e) => setIncludeReviewed(e.target.checked)}
+              className="h-3.5 w-3.5 rounded text-emerald-700"
+            />
+            <span>Show Reviewed</span>
+          </label>
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-2.5 bg-slate-50/40">
+        <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-3 bg-slate-50/50">
           {error && (
             <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
               {error}
@@ -163,135 +213,162 @@ export default function AttendanceApprovalModal({
           )}
 
           {loading ? (
-            <div className="py-10 flex justify-center">
-              <Spinner label="Checking yesterday's attendance exceptions…" />
+            <div className="py-12 flex justify-center">
+              <Spinner label="Loading approvals…" />
             </div>
-          ) : items.length === 0 ? (
+          ) : groupedByDate.length === 0 ? (
             <div className="rounded-xl border border-dashed border-emerald-300 bg-emerald-50/40 p-8 text-center">
               <p className="text-sm font-bold text-emerald-800">All caught up!</p>
               <p className="text-xs text-emerald-700/80 mt-1">
-                No pending attendance exceptions found for {fromDate && toDate && fromDate !== toDate ? `${fromDate} to ${toDate}` : (toDate || 'this period')}.
+                No pending attendance approvals.
               </p>
             </div>
           ) : (
-            items.map((item) => {
-              const key = `${item.date}:${item.firmId}:${item.workerId}`;
-              const isBusy = resolvingKey === key;
+            groupedByDate.map(([groupDate, groupItems]) => {
+              const isBatchBusy = busyKey === `date:${groupDate}`;
               return (
                 <div
-                  key={key}
-                  className="rounded-xl border border-slate-200 bg-white p-3 shadow-2xs space-y-2"
+                  key={groupDate}
+                  className="rounded-xl border border-amber-200/80 bg-white shadow-2xs overflow-hidden"
                 >
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                          {item.date}
-                        </span>
-                        <span className="text-sm font-black text-slate-900">
-                          {item.workerName}
-                        </span>
-                        <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
-                          {item.workerCode}
-                        </span>
-                        <span className="rounded bg-cyan-50 border border-cyan-200 px-1.5 py-0.5 text-[10px] font-bold text-cyan-800">
-                          {item.firmName}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
-                        {item.designation || 'Worker'}
-                        {item.workLocation ? ` · ${item.workLocation}` : ''}
-                        {item.dutyIn ? ` · IN ${formatTimeIST(item.dutyIn)}` : ''}
-                        {item.dutyOut ? ` · OUT ${formatTimeIST(item.dutyOut)}` : ''}
-                      </p>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span
-                        className={`rounded-md border px-2 py-0.5 text-[10px] font-bold ${
-                          REASON_STYLES[item.reasonCode] || 'bg-slate-100 text-slate-700 border-slate-200'
-                        }`}
-                      >
-                        {item.reasonLabel}
+                  {/* Date Card Header */}
+                  <div className="flex items-center justify-between gap-2 bg-amber-50/50 border-b border-amber-100 px-3 py-2">
+                    <div className="flex items-center gap-2">
+                      <span className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-xs font-black text-slate-800">
+                        <span>📅</span>
+                        <span>{groupDate}</span>
                       </span>
-                      <span
-                        className={`rounded-md border px-2 py-0.5 text-[10px] font-bold ${
-                          STATUS_BADGE[item.currentStatus] || 'bg-slate-100 text-slate-700 border-slate-200'
-                        }`}
-                      >
-                        {item.workedHoursText} ({item.currentStatus})
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                        ⏳ {groupItems.length} Pending
                       </span>
                     </div>
                   </div>
 
-                  {item.crossFirm && (
-                    <div className="rounded-lg border border-indigo-200/80 bg-indigo-50/50 px-2.5 py-1.5 text-[11px] text-indigo-900 flex flex-wrap items-center justify-between gap-1.5">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-bold">Cross-Firm Hours:</span>
-                        {item.crossFirm.firms.map((f) => (
-                          <span
-                            key={f.workerId}
-                            className="rounded bg-white/90 border border-indigo-200 px-1.5 py-0.5 font-semibold"
-                          >
-                            {f.firmName}: {f.workedHoursText} ({f.status})
-                          </span>
-                        ))}
-                      </div>
-                      <span className="font-black text-indigo-950">
-                        Total: {item.crossFirm.combinedHoursText}
-                      </span>
-                    </div>
-                  )}
+                  {/* Clean Table */}
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="border-b border-slate-100 text-[11px] font-bold text-slate-500 bg-slate-50/50">
+                          <th className="py-2 px-3">Worker</th>
+                          <th className="py-2 px-2 text-center">Status</th>
+                          <th className="py-2 px-2 text-center">Login Hr</th>
+                          <th className="py-2 px-2 text-center">Duty In</th>
+                          <th className="py-2 px-2 text-center">Duty Out</th>
+                          <th className="py-2 px-3 text-right">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 text-xs">
+                        {groupItems.map((item) => {
+                          const key = `${item.date}:${item.firmId}:${item.workerId}`;
+                          const selected = selections[key] || defaultDecisionForItem(item);
+                          const isRowBusy = busyKey === key || isBatchBusy || busyKey === 'ALL';
 
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
-                    <div className="text-[11px] text-slate-500">
-                      {item.review ? (
-                        <span className="font-semibold text-emerald-700">
-                          Reviewed as <strong>{item.review.decision}</strong> by {item.review.reviewedByName}
-                        </span>
-                      ) : (
-                        <span>Quick approve action:</span>
-                      )}
-                    </div>
+                          return (
+                            <tr key={key} className="hover:bg-slate-50/70">
+                              <td className="py-2 px-3">
+                                <div className="font-bold text-slate-900 leading-tight">
+                                  {item.workerName}
+                                </div>
+                                <div className="text-[10px] text-slate-500">
+                                  {item.workerCode} · {item.firmName}
+                                </div>
+                              </td>
 
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => handleDecision(item, 'P')}
-                        className="rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white px-2.5 py-1 text-xs font-bold cursor-pointer transition"
-                      >
-                        P (Present)
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => handleDecision(item, 'HD')}
-                        className="rounded-lg bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white px-2.5 py-1 text-xs font-bold cursor-pointer transition"
-                      >
-                        HD (Half Day)
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => handleDecision(item, 'A')}
-                        className="rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white px-2.5 py-1 text-xs font-bold cursor-pointer transition"
-                      >
-                        A (Absent)
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => handleDecision(item, 'KEEP')}
-                        className="rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-50 text-slate-700 px-2.5 py-1 text-xs font-bold cursor-pointer transition"
-                      >
-                        ✓ Keep
-                      </button>
-                    </div>
+                              <td className="py-2 px-2 text-center">
+                                <div className="inline-flex rounded-md border border-slate-200 bg-slate-50 p-0.5 gap-0.5">
+                                  {[
+                                    { code: 'P', activeClass: 'bg-emerald-600 text-white' },
+                                    { code: 'HD', activeClass: 'bg-amber-500 text-white' },
+                                    { code: 'A', activeClass: 'bg-rose-600 text-white' },
+                                  ].map((opt) => (
+                                    <button
+                                      key={opt.code}
+                                      type="button"
+                                      disabled={isRowBusy}
+                                      onClick={() => setRowDecision(key, opt.code)}
+                                      className={`px-2 py-0.5 rounded text-[11px] font-bold cursor-pointer transition ${
+                                        selected === opt.code
+                                          ? opt.activeClass
+                                          : 'text-slate-500 hover:bg-white'
+                                      }`}
+                                    >
+                                      {opt.code}
+                                    </button>
+                                  ))}
+                                </div>
+                              </td>
+
+                              <td className="py-2 px-2 text-center whitespace-nowrap">
+                                <span className="font-bold text-slate-800">
+                                  {item.workedHoursText}
+                                </span>
+                                {item.crossFirm && (
+                                  <div className="text-[10px] font-semibold text-indigo-700">
+                                    All: {item.crossFirm.combinedHoursText}
+                                  </div>
+                                )}
+                              </td>
+
+                              <td className="py-2 px-2 text-center whitespace-nowrap text-slate-600 font-medium">
+                                {formatTimeIST(item.dutyIn)}
+                              </td>
+
+                              <td className="py-2 px-2 text-center whitespace-nowrap text-slate-600 font-medium">
+                                {formatTimeIST(item.dutyOut)}
+                              </td>
+
+                              <td className="py-2 px-3 text-right whitespace-nowrap">
+                                <button
+                                  type="button"
+                                  disabled={isRowBusy}
+                                  onClick={() => handleApproveSingle(item)}
+                                  className="inline-flex items-center gap-1 rounded-md bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white px-2.5 py-1 text-[11px] font-bold cursor-pointer transition"
+                                >
+                                  ✓ Approve
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Date Card Footer */}
+                  <div className="flex justify-end border-t border-slate-100 bg-slate-50/40 px-3 py-2">
+                    <button
+                      type="button"
+                      disabled={isBatchBusy || busyKey === 'ALL'}
+                      onClick={() => handleApproveBatch(groupItems, `date:${groupDate}`)}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white px-3 py-1.5 text-xs font-bold cursor-pointer transition"
+                    >
+                      {isBatchBusy ? 'Saving…' : `✓ Approve & Save (${groupItems.length})`}
+                    </button>
                   </div>
                 </div>
               );
             })
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="flex items-center justify-between gap-2 border-t border-slate-200 bg-white px-4 py-2.5">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg border border-slate-300 bg-white hover:bg-slate-50 px-3.5 py-1.5 text-xs font-bold text-slate-700 cursor-pointer"
+          >
+            Close
+          </button>
+          {pendingItems.length > 0 && (
+            <button
+              type="button"
+              disabled={Boolean(busyKey)}
+              onClick={() => handleApproveBatch(pendingItems, 'ALL')}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white px-4 py-1.5 text-xs font-bold cursor-pointer transition"
+            >
+              {busyKey === 'ALL' ? 'Approving…' : `✓ Approve All (${pendingItems.length})`}
+            </button>
           )}
         </div>
       </div>
