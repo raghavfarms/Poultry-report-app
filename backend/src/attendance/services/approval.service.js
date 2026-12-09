@@ -2,7 +2,6 @@ import mongoose from 'mongoose';
 import Worker from '../models/Worker.js';
 import AttendanceSession from '../models/AttendanceSession.js';
 import AttendanceEvent from '../models/AttendanceEvent.js';
-import AttendanceAuditLog from '../models/AttendanceAuditLog.js';
 import AttendanceExceptionReview from '../models/AttendanceExceptionReview.js';
 import Firm from '../../models/Firm.js';
 import User from '../../models/User.js';
@@ -415,16 +414,6 @@ export async function resolveAttendanceException(user, payload = {}) {
     const metrics = decisionTargetMetrics(normalizedDecision, session, targetDate);
     workedMinutesAfter = metrics.workedMinutes;
 
-    const previousValue = session
-      ? {
-          date: targetDate,
-          dutyIn: session.dutyIn,
-          dutyOut: session.dutyOut,
-          workedMinutes: session.workedMinutes,
-          status: session.status,
-        }
-      : null;
-
     if (session) {
       session.dutyIn = metrics.dutyIn;
       session.dutyOut = metrics.dutyOut;
@@ -486,30 +475,6 @@ export async function resolveAttendanceException(user, payload = {}) {
         remarks: reason || `Morning approval: ${normalizedDecision}`,
       });
     }
-
-    await AttendanceAuditLog.create({
-      firm: worker.firm,
-      firmNameSnapshot: firmName,
-      worker: worker._id,
-      workerCodeSnapshot: worker.workerCode,
-      workerNameSnapshot: worker.fullName,
-      entityType: 'ATTENDANCE_SESSION',
-      entityId: session._id,
-      action: 'CORRECTION',
-      previousValue,
-      newValue: {
-        date: targetDate,
-        dutyIn: session.dutyIn,
-        dutyOut: session.dutyOut,
-        workedMinutes: session.workedMinutes,
-        status: session.status,
-        approvalDecision: normalizedDecision,
-      },
-      reason: reason || `Morning attendance approval: marked ${normalizedDecision}`,
-      performedBy: user._id,
-      performedByName: user.name || user.email || 'Admin',
-      performedByRole: user.role || 'admin',
-    });
   }
 
   const review = await AttendanceExceptionReview.findOneAndUpdate(

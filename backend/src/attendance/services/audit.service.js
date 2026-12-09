@@ -7,7 +7,10 @@ import { objectId, pagination, dateOnly } from '../validation.js';
  */
 export async function listAuditLogs(user, query = {}) {
   const { page, limit, skip } = pagination(query);
-  const filter = { ...firmScope(user, query.firmId) };
+  const filter = {
+    ...firmScope(user, query.firmId),
+    reason: { $not: /^Morning attendance approval:/i },
+  };
 
   if (query.workerId) filter.worker = objectId(query.workerId, 'Worker');
   if (query.entityType) filter.entityType = query.entityType;
