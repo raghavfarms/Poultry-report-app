@@ -325,7 +325,19 @@ async function start() {
     console.error('Apex supplier cleanup note:', err.message);
   }
 
-  app.listen(port, () => console.log(`API listening on http://localhost:${port}`));
+  app.listen(port, () => {
+    console.log(`API listening on http://localhost:${port}`);
+    // Check morning attendance approval alerts (10:30 AM - 12:30 PM IST) every 5 minutes
+    import('./attendance/services/approval.service.js')
+      .then(({ dispatchMorningAttendanceAlertsIfDue }) => {
+        dispatchMorningAttendanceAlertsIfDue().catch(() => {});
+        const timer = setInterval(() => {
+          dispatchMorningAttendanceAlertsIfDue().catch(() => {});
+        }, 5 * 60 * 1000);
+        if (typeof timer.unref === 'function') timer.unref();
+      })
+      .catch(() => {});
+  });
 }
 
 

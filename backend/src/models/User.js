@@ -40,6 +40,8 @@ const userSchema = new mongoose.Schema(
       performance_salary_view: { type: Boolean, default: false },
     },
     active: { type: Boolean, default: true },
+    attendanceMorningAlert: { type: Boolean, default: false },
+    lastAttendanceMorningAlertDate: { type: String, default: '' },
   },
   { timestamps: true },
 );

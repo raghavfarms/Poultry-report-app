@@ -19,6 +19,7 @@ const publicUser = (user) => {
     firms: (user.firms || []).map((firm) => String(firm._id || firm)),
     moduleFirms: user.moduleFirms || {},
     allowedModules: userModules,
+    attendanceMorningAlert: Boolean(user.attendanceMorningAlert),
     permissions: {
       attendance_scan: user.permissions?.attendance_scan ?? true,
       attendance_report: user.permissions?.attendance_report ?? (isAdminOrDev ? true : false),

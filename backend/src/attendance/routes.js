@@ -1,5 +1,5 @@
 import express, { Router } from 'express';
-import { protect, requireModuleAccess, attendanceEditOnly, attendanceAutoCutOnly, attendanceFaceProofOnly, attendanceReportsOnly, attendanceStaffOnly, supervisorOrAdminOnly, attendanceAdminOnly, attendanceFullMasterOnly, adminOnly, developerOnly } from '../middleware/auth.js';
+import { protect, requireModuleAccess, attendanceEditOnly, attendanceAutoCutOnly, attendanceFaceProofOnly, attendanceApprovalOnly, attendanceReportsOnly, attendanceStaffOnly, supervisorOrAdminOnly, attendanceAdminOnly, attendanceFullMasterOnly, adminOnly, developerOnly } from '../middleware/auth.js';
 import { firmScope, sortFirms } from './authorization.js';
 import Firm from '../models/Firm.js';
 import User from '../models/User.js';
@@ -15,6 +15,7 @@ import * as reportService from './services/report.service.js';
 import * as auditService from './services/audit.service.js';
 import * as supervisorService from './services/supervisor.service.js';
 import * as workerAuthService from './services/workerAuth.service.js';
+import * as approvalService from './services/approval.service.js';
 
 const router = Router();
 
@@ -182,6 +183,10 @@ router.get('/dashboard/live', requireModuleAccess('attendance'), async (req, res
 // Reports
 router.get('/reports/daily', requireModuleAccess('attendance'), async (req, res) => res.json(await reportService.getDailyAttendanceReport(req.user, req.query)));
 router.get('/reports/monthly', attendanceReportsOnly, async (req, res) => res.json(await reportService.getMonthlyAttendanceSummary(req.user, req.query)));
+
+// Morning Attendance Approval Queue
+router.get('/exceptions/pending', attendanceApprovalOnly, async (req, res) => res.json(await approvalService.getYesterdayExceptions(req.user, req.query)));
+router.post('/exceptions/resolve', attendanceApprovalOnly, async (req, res) => res.json(await approvalService.resolveAttendanceException(req.user, req.body)));
 
 // Audit Logs
 router.get('/audit-logs', attendanceFullMasterOnly, async (req, res) => res.json(await auditService.listAuditLogs(req.user, req.query)));

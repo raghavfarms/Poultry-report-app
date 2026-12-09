@@ -32,6 +32,7 @@ function formatTimeAgo(dateStr) {
 export default function NotificationBell() {
   const { user } = useAuth();
   const isDeveloper = user?.role === "developer";
+  const canConfigureMorningAlert = ["admin", "developer"].includes(user?.role);
   const navigate = useNavigate();
   const containerRef = useRef(null);
   const [open, setOpen] = useState(false);
@@ -41,6 +42,10 @@ export default function NotificationBell() {
   const [pushBusy, setPushBusy] = useState(false);
   const [pushMessage, setPushMessage] = useState("");
   const [pushError, setPushError] = useState("");
+  const [morningAlertEnabled, setMorningAlertEnabled] = useState(
+    Boolean(user?.attendanceMorningAlert)
+  );
+  const [morningAlertBusy, setMorningAlertBusy] = useState(false);
 
   const pushSupported = isPushSupported();
   const iosNeedsHomeScreen = isIosSafariNotInstalled();
@@ -50,6 +55,9 @@ export default function NotificationBell() {
       const data = await api("/notifications?limit=25");
       setNotifications(data.notifications || []);
       setUnreadCount(data.unreadCount || 0);
+      if (typeof data.attendanceMorningAlert === "boolean") {
+        setMorningAlertEnabled(data.attendanceMorningAlert);
+      }
     } catch {
       // Ignore background polling errors
     }
@@ -148,6 +156,25 @@ export default function NotificationBell() {
     }
   };
 
+  const handleToggleMorningAlert = async () => {
+    if (!canConfigureMorningAlert || morningAlertBusy) return;
+    setMorningAlertBusy(true);
+    setPushError("");
+    try {
+      const nextState = !morningAlertEnabled;
+      const res = await api("/notifications/attendance-morning-alert", {
+        method: "PATCH",
+        body: { enabled: nextState },
+      });
+      setMorningAlertEnabled(Boolean(res.attendanceMorningAlert));
+      await loadNotifications();
+    } catch (err) {
+      setPushError(err.message || "Failed to update morning attendance alert.");
+    } finally {
+      setMorningAlertBusy(false);
+    }
+  };
+
   const handleClearAll = async () => {
     try {
       await api("/notifications/clear-all", { method: "DELETE" });
@@ -195,7 +222,38 @@ export default function NotificationBell() {
           <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-4 py-2.5">
             <div>
               <h3 className="text-sm font-bold text-slate-900">Notifications</h3>
-              {isDeveloper && (
+              {canConfigureMorningAlert && (
+            <div className="flex items-center justify-between gap-2 border-b border-slate-100 bg-amber-50/50 px-4 py-2">
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                  <span>🌅</span>
+                  <span>Morning Attendance Alerts</span>
+                </p>
+                <p className="text-[10px] text-slate-500">
+                  Daily 10:30 AM – 12:30 PM IST (Admin & Developer)
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={morningAlertEnabled}
+                disabled={morningAlertBusy}
+                onClick={handleToggleMorningAlert}
+                title={morningAlertEnabled ? "Morning Attendance Alerts On" : "Morning Attendance Alerts Off"}
+                className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors disabled:opacity-50 ${
+                  morningAlertEnabled ? "bg-emerald-600" : "bg-slate-300"
+                }`}
+              >
+                <span
+                  className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
+                    morningAlertEnabled ? "translate-x-4.5" : "translate-x-1"
+                  }`}
+                />
+              </button>
+            </div>
+          )}
+
+          {isDeveloper && (
                 <p className="text-[11px] text-slate-500">Approvals, requests & edit alerts</p>
               )}
             </div>
@@ -230,6 +288,37 @@ export default function NotificationBell() {
               )}
             </div>
           </div>
+
+          {canConfigureMorningAlert && (
+            <div className="flex items-center justify-between gap-2 border-b border-slate-100 bg-amber-50/50 px-4 py-2">
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                  <span>🌅</span>
+                  <span>Morning Attendance Alerts</span>
+                </p>
+                <p className="text-[10px] text-slate-500">
+                  Daily 10:30 AM – 12:30 PM IST (Admin & Developer)
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={morningAlertEnabled}
+                disabled={morningAlertBusy}
+                onClick={handleToggleMorningAlert}
+                title={morningAlertEnabled ? "Morning Attendance Alerts On" : "Morning Attendance Alerts Off"}
+                className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors disabled:opacity-50 ${
+                  morningAlertEnabled ? "bg-emerald-600" : "bg-slate-300"
+                }`}
+              >
+                <span
+                  className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
+                    morningAlertEnabled ? "translate-x-4.5" : "translate-x-1"
+                  }`}
+                />
+              </button>
+            </div>
+          )}
 
           {isDeveloper && (
             <div className="border-b border-slate-100 bg-emerald-50/60 px-4 py-2.5">

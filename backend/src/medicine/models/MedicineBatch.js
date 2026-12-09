@@ -17,8 +17,8 @@ const medicineBatchSchema = new mongoose.Schema(
       uppercase: true,
       trim: true,
     },
-
-    // Which farm owns this stock? (Raghav / Sanjana)
+     
+    // Which farm owns this stock? (Raghav / Sanjana) 
     farm: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Firm',

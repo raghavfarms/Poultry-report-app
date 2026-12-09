@@ -62,6 +62,10 @@ export function canViewAttendanceFaceProof(user) {
   );
 }
 
+export function canApproveAttendance(user) {
+  return ['admin', 'developer'].includes(user?.role);
+}
+
 export function canAccessTemperatureEntry(user) {
   if (!user) return false;
   if (!canAccessModule(user, 'temperature')) return false;

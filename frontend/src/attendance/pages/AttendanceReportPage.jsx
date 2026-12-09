@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
 import DailyRegisterView from '../components/DailyRegisterView.jsx';
 import MonthlySummaryView from '../components/MonthlySummaryView.jsx';
@@ -7,7 +7,9 @@ import { inputClass, Spinner } from '../../components/Ui.jsx';
 import { api } from '../../api/client.js';
 import { attendancePath, sortFirmsOrder, getStoredAttendanceFirm, setStoredAttendanceFirm } from '../services/adminApi.js';
 import LiveDashboardView from '../components/LiveDashboardView.jsx';
+import AttendanceApprovalModal from '../components/AttendanceApprovalModal.jsx';
 import { exportReportToPdf } from '../../utils/exportPdf.js';
+import { canApproveAttendance } from '../../utils/moduleAccess.js';
 
 function getTodayString() {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
@@ -19,8 +21,10 @@ function getCurrentMonthString() {
 
 export default function AttendanceReportPage() {
   const { user } = useAuth();
+  const location = useLocation();
   const isAdminOrDev = ['admin', 'developer'].includes(user?.role);
   const canViewMonthlyReport = isAdminOrDev || user?.permissions?.attendance_report === true;
+  const canApprove = canApproveAttendance(user);
 
   const [activeTab, setActiveTab] = useState('live');
   const [firms, setFirms] = useState([]);
@@ -29,6 +33,9 @@ export default function AttendanceReportPage() {
   const [date, setDate] = useState(getTodayString());
   const [month, setMonth] = useState(getCurrentMonthString());
   const [exportingPdf, setExportingPdf] = useState(false);
+  const [showApprovalModal, setShowApprovalModal] = useState(false);
+  const [pendingApprovalCount, setPendingApprovalCount] = useState(0);
+  const [approvalRefreshKey, setApprovalRefreshKey] = useState(0);
   const dailyReportRef = useRef(null);
 
   const handleExportPdf = async () => {
@@ -66,6 +73,31 @@ export default function AttendanceReportPage() {
       setActiveTab('live');
     }
   }, [canViewMonthlyReport, activeTab]);
+
+  const loadPendingApprovalCount = async () => {
+    if (!canApprove) {
+      setPendingApprovalCount(0);
+      return;
+    }
+    try {
+      const res = await api(attendancePath('/exceptions/pending'));
+      setPendingApprovalCount(res?.pendingCount ?? (Array.isArray(res?.items) ? res.items.length : 0));
+    } catch {
+      // Non-blocking badge refresh
+    }
+  };
+
+  useEffect(() => {
+    loadPendingApprovalCount();
+  }, [canApprove, firmId]);
+
+  useEffect(() => {
+    if (!canApprove) return;
+    const params = new URLSearchParams(location.search);
+    if (params.get('openApproval') === '1') {
+      setShowApprovalModal(true);
+    }
+  }, [canApprove, location.search]);
 
   // Load accessible firms once at the report page level
   useEffect(() => {
@@ -171,6 +203,27 @@ export default function AttendanceReportPage() {
               </button>
             )}
           </div>
+
+          {canApprove && (
+            <button
+              type="button"
+              onClick={() => setShowApprovalModal(true)}
+              className={`inline-flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 sm:py-1 text-xs font-bold transition cursor-pointer whitespace-nowrap sm:ml-auto ${
+                pendingApprovalCount > 0
+                  ? 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                  : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+              }`}
+              title="Review yesterday's borderline hours & multi-firm workers"
+            >
+              <span>✅</span>
+              <span>Approval</span>
+              {pendingApprovalCount > 0 && (
+                <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-amber-600 text-white text-[10px] font-black">
+                  {pendingApprovalCount}
+                </span>
+              )}
+            </button>
+          )}
         </div>
 
         {/* Row 2: Left Half (Firm & Date/Month) | Right Half (Take Attendance & Just Below Refresh) */}
@@ -373,6 +426,7 @@ export default function AttendanceReportPage() {
             </div>
           </div>
           <LiveDashboardView
+            key={`live-${approvalRefreshKey}`}
             firmId={firmId}
             date={date}
             firms={firms}
@@ -413,6 +467,15 @@ export default function AttendanceReportPage() {
           )}
         </div>
       )}
+      <AttendanceApprovalModal
+        open={showApprovalModal}
+        onClose={() => setShowApprovalModal(false)}
+        firmId={firmId}
+        onResolved={() => {
+          loadPendingApprovalCount();
+          setApprovalRefreshKey((k) => k + 1);
+        }}
+      />
     </div>
   );
 }

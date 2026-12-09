@@ -1,5 +1,7 @@
 import { Router } from 'express';
-import { protect } from '../middleware/auth.js';
+import { protect, attendanceApprovalOnly } from '../middleware/auth.js';
+import User from '../models/User.js';
+import { dispatchMorningAttendanceAlertsIfDue } from '../attendance/services/approval.service.js';
 import {
   getVapidPublicKey,
   saveSubscription,
@@ -63,14 +65,46 @@ router.post('/test', async (req, res, next) => {
   }
 });
 
+router.patch('/attendance-morning-alert', attendanceApprovalOnly, async (req, res, next) => {
+  try {
+    const enabled = Boolean(req.body?.enabled);
+    const updated = await User.findByIdAndUpdate(
+      req.user._id,
+      { $set: { attendanceMorningAlert: enabled } },
+      { new: true }
+    ).select('attendanceMorningAlert').lean();
+
+    if (enabled) {
+      // If enabled during 10:30-12:30 IST and not yet sent today, dispatch immediately
+      dispatchMorningAttendanceAlertsIfDue().catch(() => {});
+    }
+
+    res.json({
+      success: true,
+      attendanceMorningAlert: Boolean(updated?.attendanceMorningAlert),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.get('/', async (req, res, next) => {
   try {
+    if (['admin', 'developer'].includes(req.user?.role) && req.user?.attendanceMorningAlert) {
+      await dispatchMorningAttendanceAlertsIfDue().catch(() => {});
+    }
     const { limit, unreadOnly } = req.query;
     const data = await listUserNotifications(req.user._id, {
       limit: Number(limit) || 30,
       unreadOnly: unreadOnly === 'true',
     });
-    res.json({ success: true, ...data });
+    res.json({
+      success: true,
+      ...data,
+      attendanceMorningAlert: ['admin', 'developer'].includes(req.user?.role)
+        ? Boolean(req.user?.attendanceMorningAlert)
+        : false,
+    });
   } catch (err) {
     next(err);
   }

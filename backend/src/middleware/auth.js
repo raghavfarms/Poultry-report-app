@@ -63,6 +63,11 @@ export function attendanceFaceProofOnly(req, res, next) {
   return res.status(403).json({ message: 'Face Piracy Access permission is required.' });
 }
 
+export function attendanceApprovalOnly(req, res, next) {
+  if (['admin', 'developer'].includes(req.user?.role)) return next();
+  return res.status(403).json({ message: 'Admin or Developer access is required for Attendance Approval.' });
+}
+
 export function attendanceReportsOnly(req, res, next) {
   if (['admin', 'developer'].includes(req.user?.role) || (
     req.user?.allowedModules?.includes('attendance') &&
