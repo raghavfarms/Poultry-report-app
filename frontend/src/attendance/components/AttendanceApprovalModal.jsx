@@ -293,11 +293,6 @@ export default function AttendanceApprovalModal({
                                 <span className="font-bold text-slate-800">
                                   {item.workedHoursText}
                                 </span>
-                                {item.crossFirm && (
-                                  <div className="text-[10px] font-semibold text-indigo-700">
-                                    All: {item.crossFirm.combinedHoursText}
-                                  </div>
-                                )}
                               </td>
 
                               <td className="py-2 px-2 text-center whitespace-nowrap text-slate-600 font-medium">

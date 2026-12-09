@@ -28,20 +28,33 @@ test('classifyAttendanceException flags 2h30m-3h54m (150-234 mins) as SHORT_ABSE
   assert.equal(classifyAttendanceException({ workedMinutes: 235 }), null);
 });
 
-test('classifyAttendanceException flags multi-firm workers absent/incomplete in one firm when worked elsewhere', () => {
-  const crossFirm = {
+test('classifyAttendanceException flags multi-firm workers only as needed', () => {
+  // Driver punched in one firm and absent in another -> flagged as CROSS_FIRM
+  const driverOneFirm = {
     firms: [
       { firmName: 'Raghav', workedMinutes: 495 },
       { firmName: 'Sanjana', workedMinutes: 0 },
     ],
     combinedMinutes: 495,
+    punchedFirmsCount: 1,
+    isDriverRole: true,
   };
   assert.equal(
-    classifyAttendanceException({ workedMinutes: 0, crossFirm })?.reasonCode,
+    classifyAttendanceException({ workedMinutes: 0, crossFirm: driverOneFirm })?.reasonCode,
     'CROSS_FIRM'
   );
   assert.equal(
-    classifyAttendanceException({ workedMinutes: 495, crossFirm }),
+    classifyAttendanceException({ workedMinutes: 495, crossFirm: driverOneFirm }),
+    null
+  );
+
+  // Non-driver (e.g. Rajesh Mishra / Shishir Batham) punched in only ONE firm -> treated like normal worker (0m not flagged)
+  const nonDriverOneFirm = {
+    ...driverOneFirm,
+    isDriverRole: false,
+  };
+  assert.equal(
+    classifyAttendanceException({ workedMinutes: 0, crossFirm: nonDriverOneFirm }),
     null
   );
 
@@ -53,6 +66,7 @@ test('classifyAttendanceException flags multi-firm workers absent/incomplete in 
     ],
     combinedMinutes: 745,
     punchedFirmsCount: 2,
+    isDriverRole: false,
   };
   const bothRes = classifyAttendanceException({ workedMinutes: 495, crossFirm: bothPunched });
   assert.equal(bothRes?.reasonCode, 'CROSS_FIRM_BOTH_PUNCHED');
@@ -64,9 +78,11 @@ test('yesterdayIndiaDateString returns YYYY-MM-DD in Asia/Kolkata', () => {
   assert.equal(yesterdayIndiaDateString(sample), '2026-12-08');
 });
 
-test('isCrossFirmDesignation matches Driver and Electrician', () => {
+test('isCrossFirmDesignation matches Driver, Electrician, and traveling staff only', () => {
   assert.equal(isCrossFirmDesignation('Driver'), true);
   assert.equal(isCrossFirmDesignation('Electrician'), true);
+  assert.equal(isCrossFirmDesignation('Office Staff', 'Shishir batham'), true);
+  assert.equal(isCrossFirmDesignation('Feed Mill Worker', 'Chhotu'), false);
   assert.equal(isCrossFirmDesignation('Shed Worker'), false);
 });
 

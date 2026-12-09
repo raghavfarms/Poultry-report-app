@@ -65,8 +65,15 @@ export function normalizeMobile(mobile) {
   return digits.length >= 10 ? digits.slice(-10) : '';
 }
 
-export function isCrossFirmDesignation(designationName) {
-  return /\b(driver|electrician)\b/i.test(String(designationName || ''));
+export function isCrossFirmDesignation(designationName, fullName = '') {
+  return (
+    /\b(driver|electrician)\b/i.test(String(designationName || '')) ||
+    /\b(shishir|rajesh\s+mishra)\b/i.test(String(fullName || ''))
+  );
+}
+
+export function isDriverDesignation(designationName) {
+  return /\bdriver\b/i.test(String(designationName || ''));
 }
 
 export function classifyAttendanceException({
@@ -108,8 +115,11 @@ export function classifyAttendanceException({
     };
   }
 
+  // Only Drivers get flagged on the un-punched firm when they punched in the other firm;
+  // Rajesh Mishra / Shishir Batham are only cross-firm flagged when punched in BOTH farms.
   if (
     crossFirm &&
+    crossFirm.isDriverRole &&
     Array.isArray(crossFirm.firms) &&
     crossFirm.firms.length > 1 &&
     crossFirm.combinedMinutes > 0 &&
@@ -204,21 +214,44 @@ export async function getYesterdayExceptions(user, query = {}) {
       return String(w.dateOfJoining) <= targetDate && String(w.dateOfJoining).slice(0, 7) <= targetMonthStart.slice(0, 7);
     });
 
-    // Group workers across distinct firms by mobile or normalized full name
+    // Group workers across distinct firms:
+    // - Always match on 10-digit mobileNumber
+    // - Match on fullName ONLY when at least one side is a cross-firm role (Driver / Electrician / traveling staff)
     const keyToWorkers = new Map();
     for (const w of eligibleWorkers) {
-      for (const k of buildWorkerIdentityKeys(w)) {
-        if (!keyToWorkers.has(k)) keyToWorkers.set(k, []);
-        keyToWorkers.get(k).push(w);
+      const mobile = normalizeMobile(w.mobileNumber);
+      const name = normalizeWorkerName(w.fullName);
+      if (mobile) {
+        const mk = `mob:${mobile}`;
+        if (!keyToWorkers.has(mk)) keyToWorkers.set(mk, []);
+        keyToWorkers.get(mk).push(w);
+      }
+      if (name.length >= 3) {
+        const nk = `name:${name}`;
+        if (!keyToWorkers.has(nk)) keyToWorkers.set(nk, []);
+        keyToWorkers.get(nk).push(w);
       }
     }
 
     const crossFirmByWorkerId = new Map();
     for (const w of eligibleWorkers) {
       const matchedMap = new Map();
-      for (const k of buildWorkerIdentityKeys(w)) {
-        for (const peer of keyToWorkers.get(k) || []) {
+      const mobile = normalizeMobile(w.mobileNumber);
+      const name = normalizeWorkerName(w.fullName);
+      if (mobile) {
+        for (const peer of keyToWorkers.get(`mob:${mobile}`) || []) {
           matchedMap.set(String(peer._id), peer);
+        }
+      }
+      if (name.length >= 3) {
+        const namePeers = keyToWorkers.get(`name:${name}`) || [];
+        const hasCrossFirmPeer = namePeers.some((p) =>
+          isCrossFirmDesignation(p.designation?.name, p.fullName)
+        );
+        if (hasCrossFirmPeer) {
+          for (const peer of namePeers) {
+            matchedMap.set(String(peer._id), peer);
+          }
         }
       }
       const matched = [...matchedMap.values()];
@@ -244,9 +277,12 @@ export async function getYesterdayExceptions(user, query = {}) {
           combinedMinutes,
           combinedHoursText: formatWorkedHours(combinedMinutes),
           punchedFirmsCount,
+          isDriverRole:
+            isDriverDesignation(w.designation?.name) ||
+            matched.some((m) => isDriverDesignation(m.designation?.name)),
           isSpecialRole:
-            isCrossFirmDesignation(w.designation?.name) ||
-            matched.some((m) => isCrossFirmDesignation(m.designation?.name)),
+            isCrossFirmDesignation(w.designation?.name, w.fullName) ||
+            matched.some((m) => isCrossFirmDesignation(m.designation?.name, m.fullName)),
         });
       }
     }
