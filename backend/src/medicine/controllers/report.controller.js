@@ -35,15 +35,15 @@ async function resolveFarmId(farmQuery) {
       .select('_id')
       .lean();
 
-    if (firm) {
-      return firm._id;
+    if (firm) {      
+      return firm._id;   
     }
   }
 
   // Fallback: return a dummy ObjectId to avoid crashing with CastError while matching 0 results
   return new mongoose.Types.ObjectId();
 }
-    
+      
 /**
  * Resolves the effective farm filter for a user.
  * - If user is admin/developer:

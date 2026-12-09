@@ -37,14 +37,26 @@ export default function AttendanceApprovalModal({
   open,
   onClose,
   firmId,
+  firms = [],
   onResolved,
 }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [items, setItems] = useState([]);
   const [selections, setSelections] = useState({});
-  const [includeReviewed, setIncludeReviewed] = useState(false);
+  const [selectedFirmId, setSelectedFirmId] = useState(firmId || 'all');
   const [busyKey, setBusyKey] = useState('');
+
+  useEffect(() => {
+    if (open) {
+      setSelectedFirmId(firmId || 'all');
+    }
+  }, [open, firmId]);
+
+  const farmOptions = useMemo(
+    () => firms.filter((f) => f.code !== 'OFFICE'),
+    [firms]
+  );
 
   const loadQueue = useCallback(async () => {
     if (!open) return;
@@ -52,8 +64,7 @@ export default function AttendanceApprovalModal({
     setError('');
     try {
       const filters = {};
-      if (firmId && firmId !== 'all') filters.firmId = firmId;
-      if (includeReviewed) filters.includeReviewed = 'true';
+      if (selectedFirmId && selectedFirmId !== 'all') filters.firmId = selectedFirmId;
       const res = await api(attendancePath('exceptions/pending', filters));
       const list = Array.isArray(res.items) ? res.items : [];
       setItems(list);
@@ -68,7 +79,7 @@ export default function AttendanceApprovalModal({
     } finally {
       setLoading(false);
     }
-  }, [open, firmId, includeReviewed]);
+  }, [open, selectedFirmId]);
 
   useEffect(() => {
     loadQueue();
@@ -113,11 +124,7 @@ export default function AttendanceApprovalModal({
     setError('');
     try {
       await resolveOne(item);
-      if (!includeReviewed) {
-        setItems((prev) => prev.filter((x) => `${x.date}:${x.firmId}:${x.workerId}` !== key));
-      } else {
-        await loadQueue();
-      }
+      setItems((prev) => prev.filter((x) => `${x.date}:${x.firmId}:${x.workerId}` !== key));
       if (onResolved) onResolved();
     } catch (err) {
       setError(err?.response?.data?.message || err?.message || 'Failed to approve.');
@@ -136,13 +143,9 @@ export default function AttendanceApprovalModal({
         const k = await resolveOne(item);
         doneKeys.add(k);
       }
-      if (!includeReviewed) {
-        setItems((prev) =>
-          prev.filter((x) => !doneKeys.has(`${x.date}:${x.firmId}:${x.workerId}`))
-        );
-      } else {
-        await loadQueue();
-      }
+      setItems((prev) =>
+        prev.filter((x) => !doneKeys.has(`${x.date}:${x.firmId}:${x.workerId}`))
+      );
       if (onResolved) onResolved();
     } catch (err) {
       setError(err?.response?.data?.message || err?.message || 'Failed to approve batch.');
@@ -182,17 +185,36 @@ export default function AttendanceApprovalModal({
           </button>
         </div>
 
-        {/* Sub-bar filters */}
-        <div className="flex flex-wrap items-center justify-end gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2">
-          <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={includeReviewed}
-              onChange={(e) => setIncludeReviewed(e.target.checked)}
-              className="h-3.5 w-3.5 rounded text-emerald-700"
-            />
-            <span>Show Reviewed</span>
-          </label>
+        {/* Sub-bar: Farm Filter (defaults to selected firm) */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-bold text-slate-500 mr-1">Firm:</span>
+            <button
+              type="button"
+              onClick={() => setSelectedFirmId('all')}
+              className={`rounded-md border px-2.5 py-1 text-[11px] font-bold cursor-pointer transition ${
+                selectedFirmId === 'all'
+                  ? 'border-slate-900 bg-slate-900 text-white'
+                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              All Farms
+            </button>
+            {farmOptions.map((f) => (
+              <button
+                key={f._id}
+                type="button"
+                onClick={() => setSelectedFirmId(String(f._id))}
+                className={`rounded-md border px-2.5 py-1 text-[11px] font-bold cursor-pointer transition ${
+                  String(selectedFirmId) === String(f._id)
+                    ? 'border-cyan-700 bg-cyan-700 text-white'
+                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                {f.name}
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* Body */}

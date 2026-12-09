@@ -528,6 +528,7 @@ export default function AttendanceReportPage() {
         open={showApprovalModal}
         onClose={() => setShowApprovalModal(false)}
         firmId={firmId}
+        firms={firms}
         onResolved={() => {
           loadPendingApprovalCount();
           setApprovalRefreshKey((k) => k + 1);
