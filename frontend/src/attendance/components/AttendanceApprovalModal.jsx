@@ -118,21 +118,6 @@ export default function AttendanceApprovalModal({
     return key;
   };
 
-  const handleApproveSingle = async (item) => {
-    const key = `${item.date}:${item.firmId}:${item.workerId}`;
-    setBusyKey(key);
-    setError('');
-    try {
-      await resolveOne(item);
-      setItems((prev) => prev.filter((x) => `${x.date}:${x.firmId}:${x.workerId}` !== key));
-      if (onResolved) onResolved();
-    } catch (err) {
-      setError(err?.response?.data?.message || err?.message || 'Failed to approve.');
-    } finally {
-      setBusyKey('');
-    }
-  };
-
   const handleApproveBatch = async (batchItems, lockKey) => {
     if (!batchItems.length) return;
     setBusyKey(lockKey);
@@ -286,22 +271,12 @@ export default function AttendanceApprovalModal({
                             </div>
                           </div>
 
-                          <div className="flex items-center justify-between gap-2 text-[11px]">
-                            <div className="text-slate-600 truncate">
-                              <span className="font-bold text-slate-800">{item.workedHoursText}</span>
-                              <span className="mx-1 text-slate-400">·</span>
-                              <span>{formatTimeIST(item.dutyIn)}</span>
-                              <span className="mx-1 text-slate-400">→</span>
-                              <span>{formatTimeIST(item.dutyOut)}</span>
-                            </div>
-                            <button
-                              type="button"
-                              disabled={isRowBusy}
-                              onClick={() => handleApproveSingle(item)}
-                              className="shrink-0 inline-flex items-center gap-1 rounded-md bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white px-2.5 py-1 text-[11px] font-bold whitespace-nowrap cursor-pointer transition"
-                            >
-                              ✓ Approve
-                            </button>
+                          <div className="text-[11px] text-slate-600 truncate">
+                            <span className="font-bold text-slate-800">{item.workedHoursText}</span>
+                            <span className="mx-1 text-slate-400">·</span>
+                            <span>{formatTimeIST(item.dutyIn)}</span>
+                            <span className="mx-1 text-slate-400">→</span>
+                            <span>{formatTimeIST(item.dutyOut)}</span>
                           </div>
                         </div>
                       );
@@ -317,8 +292,7 @@ export default function AttendanceApprovalModal({
                           <th className="py-1.5 px-2 text-center">Status</th>
                           <th className="py-1.5 px-2 text-center">Login Hr</th>
                           <th className="py-1.5 px-2 text-center">Duty In</th>
-                          <th className="py-1.5 px-2 text-center">Duty Out</th>
-                          <th className="py-1.5 px-3 text-right">Action</th>
+                          <th className="py-1.5 px-3 text-center">Duty Out</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 text-xs">
@@ -372,19 +346,8 @@ export default function AttendanceApprovalModal({
                                 {formatTimeIST(item.dutyIn)}
                               </td>
 
-                              <td className="py-1.5 px-2 text-center whitespace-nowrap text-slate-600 font-medium">
+                              <td className="py-1.5 px-3 text-center whitespace-nowrap text-slate-600 font-medium">
                                 {formatTimeIST(item.dutyOut)}
-                              </td>
-
-                              <td className="py-1.5 px-3 text-right whitespace-nowrap">
-                                <button
-                                  type="button"
-                                  disabled={isRowBusy}
-                                  onClick={() => handleApproveSingle(item)}
-                                  className="inline-flex items-center gap-1 rounded-md bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white px-2.5 py-1 text-[11px] font-bold cursor-pointer transition"
-                                >
-                                  ✓ Approve
-                                </button>
                               </td>
                             </tr>
                           );
