@@ -156,8 +156,7 @@ export async function getYesterdayExceptions(user, query = {}) {
   // can always be matched even when filtering by a single firm.
   const allWorkers = await Worker.find({ active: true })
     .populate('designation', 'name')
-    .populate('workLocation', 'name')
-    .select('workerCode fullName mobileNumber firm designation workLocation joiningDate')
+    .select('workerCode fullName mobileNumber firm designation dateOfJoining')
     .lean();
 
   const [sessions, reviews] = await Promise.all([
@@ -183,9 +182,8 @@ export async function getYesterdayExceptions(user, query = {}) {
   for (const targetDate of dates) {
     const targetMonthStart = targetDate.slice(0, 8) + '01';
     const eligibleWorkers = allWorkers.filter((w) => {
-      if (!w.joiningDate) return true;
-      const jDate = indiaDateString(new Date(w.joiningDate));
-      return jDate <= targetDate && jDate.slice(0, 7) <= targetMonthStart.slice(0, 7);
+      if (!w.dateOfJoining) return true;
+      return String(w.dateOfJoining) <= targetDate && String(w.dateOfJoining).slice(0, 7) <= targetMonthStart.slice(0, 7);
     });
 
     // Group workers across distinct firms by mobile or normalized full name
@@ -255,7 +253,7 @@ export async function getYesterdayExceptions(user, query = {}) {
         workerCode: w.workerCode,
         workerName: w.fullName,
         designation: w.designation?.name || '',
-        workLocation: w.workLocation?.name || '',
+        workLocation: session?.workLocationNameSnapshot || '',
         firmId: fId,
         firmName: firmNameById.get(fId) || '',
         date: targetDate,
@@ -345,7 +343,7 @@ export async function resolveAttendanceException(user, payload = {}) {
   }
 
   const workerObjectId = objectId(workerId, 'Worker');
-  const worker = await Worker.findById(workerObjectId).populate('designation', 'name').populate('workLocation', 'name');
+  const worker = await Worker.findById(workerObjectId).populate('designation', 'name');
   if (!worker) throw notFoundError('Worker not found.');
 
   firmScope(user, firmId || worker.firm);
@@ -395,8 +393,8 @@ export async function resolveAttendanceException(user, payload = {}) {
             workerNameSnapshot: worker.fullName,
             firm: deployment?.firm || worker.firm,
             firmNameSnapshot: deployment?.firmNameSnapshot || firmName,
-            workLocation: deployment?.workLocation || worker.workLocation?._id || null,
-            workLocationNameSnapshot: deployment?.workLocationNameSnapshot || worker.workLocation?.name || 'None',
+            workLocation: deployment?.workLocation || null,
+            workLocationNameSnapshot: deployment?.workLocationNameSnapshot || 'None',
             designation: deployment?.designation || worker.designation?._id,
             designationNameSnapshot: deployment?.designationNameSnapshot || worker.designation?.name || 'Worker',
             supervisor: deployment?.supervisor || null,
@@ -417,8 +415,8 @@ export async function resolveAttendanceException(user, payload = {}) {
         workerNameSnapshot: worker.fullName,
         firm: deployment?.firm || worker.firm,
         firmNameSnapshot: deployment?.firmNameSnapshot || firmName,
-        workLocation: deployment?.workLocation || worker.workLocation?._id || null,
-        workLocationNameSnapshot: deployment?.workLocationNameSnapshot || worker.workLocation?.name || 'None',
+        workLocation: deployment?.workLocation || null,
+        workLocationNameSnapshot: deployment?.workLocationNameSnapshot || 'None',
         designation: deployment?.designation || worker.designation?._id,
         designationNameSnapshot: deployment?.designationNameSnapshot || worker.designation?.name || 'Worker',
         supervisor: deployment?.supervisor || null,
