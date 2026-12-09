@@ -185,36 +185,24 @@ export default function AttendanceApprovalModal({
           </button>
         </div>
 
-        {/* Sub-bar: Farm Filter (defaults to selected firm) */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] font-bold text-slate-500 mr-1">Firm:</span>
-            <button
-              type="button"
-              onClick={() => setSelectedFirmId('all')}
-              className={`rounded-md border px-2.5 py-1 text-[11px] font-bold cursor-pointer transition ${
-                selectedFirmId === 'all'
-                  ? 'border-slate-900 bg-slate-900 text-white'
-                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
-              }`}
-            >
-              All Farms
-            </button>
+        {/* Sub-bar: Farm Filter Dropdown (defaults to selected firm) */}
+        <div className="flex items-center gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2">
+          <label htmlFor="approval-firm-filter" className="text-[11px] font-bold text-slate-600">
+            Firm:
+          </label>
+          <select
+            id="approval-firm-filter"
+            value={selectedFirmId}
+            onChange={(e) => setSelectedFirmId(e.target.value)}
+            className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-800 focus:border-cyan-600 focus:outline-none cursor-pointer"
+          >
+            <option value="all">All Farms</option>
             {farmOptions.map((f) => (
-              <button
-                key={f._id}
-                type="button"
-                onClick={() => setSelectedFirmId(String(f._id))}
-                className={`rounded-md border px-2.5 py-1 text-[11px] font-bold cursor-pointer transition ${
-                  String(selectedFirmId) === String(f._id)
-                    ? 'border-cyan-700 bg-cyan-700 text-white'
-                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
-                }`}
-              >
+              <option key={f._id} value={String(f._id)}>
                 {f.name}
-              </button>
+              </option>
             ))}
-          </div>
+          </select>
         </div>
 
         {/* Body */}
