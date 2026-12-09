@@ -49,10 +49,10 @@ export default function AttendanceApprovalModal({
     setLoading(true);
     setError('');
     try {
-      const params = new URLSearchParams();
-      if (onlySelectedFirm && firmId && firmId !== 'all') params.set('firmId', firmId);
-      if (includeReviewed) params.set('includeReviewed', 'true');
-      const res = await api(attendancePath(`/exceptions/pending?${params.toString()}`));
+      const filters = {};
+      if (onlySelectedFirm && firmId && firmId !== 'all') filters.firmId = firmId;
+      if (includeReviewed) filters.includeReviewed = 'true';
+      const res = await api(attendancePath('exceptions/pending', filters));
       setFromDate(res.fromDate || res.date || '');
       setToDate(res.toDate || res.date || '');
       setItems(Array.isArray(res.items) ? res.items : []);
@@ -74,7 +74,7 @@ export default function AttendanceApprovalModal({
     setResolvingKey(key);
     setError('');
     try {
-      await api(attendancePath('/exceptions/resolve'), {
+      await api(attendancePath('exceptions/resolve'), {
         method: 'POST',
         body: {
           firmId: item.firmId,
