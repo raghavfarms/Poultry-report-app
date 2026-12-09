@@ -44,6 +44,19 @@ test('classifyAttendanceException flags multi-firm workers absent/incomplete in 
     classifyAttendanceException({ workedMinutes: 495, crossFirm }),
     null
   );
+
+  // When punched in BOTH firms (punchedFirmsCount >= 2), both sides get flagged with suggestedDecision 'HD'
+  const bothPunched = {
+    firms: [
+      { firmName: 'Raghav', workedMinutes: 495 },
+      { firmName: 'Sanjana', workedMinutes: 250 },
+    ],
+    combinedMinutes: 745,
+    punchedFirmsCount: 2,
+  };
+  const bothRes = classifyAttendanceException({ workedMinutes: 495, crossFirm: bothPunched });
+  assert.equal(bothRes?.reasonCode, 'CROSS_FIRM_BOTH_PUNCHED');
+  assert.equal(bothRes?.suggestedDecision, 'HD');
 });
 
 test('yesterdayIndiaDateString returns YYYY-MM-DD in Asia/Kolkata', () => {

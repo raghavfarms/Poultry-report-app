@@ -17,13 +17,20 @@ function formatTimeIST(iso) {
   }
 }
 
+function actualStatusCode(item) {
+  if (item.currentStatus === 'PRESENT') return 'P';
+  if (item.currentStatus === 'HALF_DAY') return 'HD';
+  return 'A';
+}
+
 function defaultDecisionForItem(item) {
   if (item.review?.decision && ['P', 'HD', 'A'].includes(item.review.decision)) {
     return item.review.decision;
   }
-  if (item.currentStatus === 'PRESENT') return 'P';
-  if (item.currentStatus === 'HALF_DAY') return 'HD';
-  return 'A';
+  if (item.suggestedDecision && ['P', 'HD', 'A'].includes(item.suggestedDecision)) {
+    return item.suggestedDecision;
+  }
+  return actualStatusCode(item);
 }
 
 export default function AttendanceApprovalModal({
@@ -37,7 +44,6 @@ export default function AttendanceApprovalModal({
   const [items, setItems] = useState([]);
   const [selections, setSelections] = useState({});
   const [includeReviewed, setIncludeReviewed] = useState(false);
-  const [onlySelectedFirm, setOnlySelectedFirm] = useState(false);
   const [busyKey, setBusyKey] = useState('');
 
   const loadQueue = useCallback(async () => {
@@ -46,7 +52,7 @@ export default function AttendanceApprovalModal({
     setError('');
     try {
       const filters = {};
-      if (onlySelectedFirm && firmId && firmId !== 'all') filters.firmId = firmId;
+      if (firmId && firmId !== 'all') filters.firmId = firmId;
       if (includeReviewed) filters.includeReviewed = 'true';
       const res = await api(attendancePath('exceptions/pending', filters));
       const list = Array.isArray(res.items) ? res.items : [];
@@ -62,7 +68,7 @@ export default function AttendanceApprovalModal({
     } finally {
       setLoading(false);
     }
-  }, [open, firmId, onlySelectedFirm, includeReviewed]);
+  }, [open, firmId, includeReviewed]);
 
   useEffect(() => {
     loadQueue();
@@ -85,9 +91,9 @@ export default function AttendanceApprovalModal({
 
   const resolveOne = async (item) => {
     const key = `${item.date}:${item.firmId}:${item.workerId}`;
-    const original = defaultDecisionForItem(item);
-    const chosen = selections[key] || original;
-    const decision = chosen === original && !item.review ? 'KEEP' : chosen;
+    const actual = actualStatusCode(item);
+    const chosen = selections[key] || defaultDecisionForItem(item);
+    const decision = chosen === actual && !item.review ? 'KEEP' : chosen;
 
     await api(attendancePath('exceptions/resolve'), {
       method: 'POST',
@@ -177,22 +183,7 @@ export default function AttendanceApprovalModal({
         </div>
 
         {/* Sub-bar filters */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2">
-          <div className="flex items-center gap-2">
-            {firmId && firmId !== 'all' && (
-              <button
-                type="button"
-                onClick={() => setOnlySelectedFirm((v) => !v)}
-                className={`rounded-md border px-2 py-0.5 text-[11px] font-bold cursor-pointer transition ${
-                  onlySelectedFirm
-                    ? 'border-cyan-300 bg-cyan-50 text-cyan-800'
-                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
-                }`}
-              >
-                {onlySelectedFirm ? 'Current Farm' : 'All Farms'}
-              </button>
-            )}
-          </div>
+        <div className="flex flex-wrap items-center justify-end gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2">
           <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 cursor-pointer select-none">
             <input
               type="checkbox"

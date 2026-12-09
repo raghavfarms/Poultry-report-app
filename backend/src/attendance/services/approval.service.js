@@ -75,10 +75,26 @@ export function classifyAttendanceException({
 }) {
   const mins = Number(workedMinutes || 0);
 
+  if (
+    crossFirm &&
+    Array.isArray(crossFirm.firms) &&
+    crossFirm.firms.length > 1 &&
+    crossFirm.punchedFirmsCount >= 2 &&
+    mins > 0
+  ) {
+    return {
+      reasonCode: 'CROSS_FIRM_BOTH_PUNCHED',
+      reasonLabel: 'Punched in Both Farms',
+      suggestedDecision: 'HD',
+      priority: 0,
+    };
+  }
+
   if (mins >= NEAR_FULL_DAY_MIN && mins <= NEAR_FULL_DAY_MAX) {
     return {
       reasonCode: 'NEAR_FULL_DAY',
       reasonLabel: 'Near Full Day (6h–7h 54m)',
+      suggestedDecision: null,
       priority: 1,
     };
   }
@@ -87,6 +103,7 @@ export function classifyAttendanceException({
     return {
       reasonCode: 'SHORT_ABSENT',
       reasonLabel: 'Short-Hour Absent (2h 30m–3h 54m)',
+      suggestedDecision: null,
       priority: 2,
     };
   }
@@ -101,6 +118,7 @@ export function classifyAttendanceException({
     return {
       reasonCode: 'CROSS_FIRM',
       reasonLabel: 'Cross-Firm / Traveling Worker',
+      suggestedDecision: null,
       priority: 0,
     };
   }
@@ -220,10 +238,12 @@ export async function getYesterdayExceptions(user, query = {}) {
           };
         });
         const combinedMinutes = firmBreakdown.reduce((acc, item) => acc + item.workedMinutes, 0);
+        const punchedFirmsCount = firmBreakdown.filter((item) => item.workedMinutes > 0).length;
         crossFirmByWorkerId.set(String(w._id), {
           firms: firmBreakdown,
           combinedMinutes,
           combinedHoursText: formatWorkedHours(combinedMinutes),
+          punchedFirmsCount,
           isSpecialRole:
             isCrossFirmDesignation(w.designation?.name) ||
             matched.some((m) => isCrossFirmDesignation(m.designation?.name)),
@@ -266,6 +286,7 @@ export async function getYesterdayExceptions(user, query = {}) {
         currentStatus: defaultStatusLabel(workedMinutes, Boolean(session)),
         reasonCode: classification.reasonCode,
         reasonLabel: classification.reasonLabel,
+        suggestedDecision: classification.suggestedDecision || null,
         priority: classification.priority,
         crossFirm,
         review: review

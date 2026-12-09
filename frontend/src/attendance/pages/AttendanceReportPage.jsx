@@ -84,7 +84,8 @@ export default function AttendanceReportPage() {
       return;
     }
     try {
-      const res = await api(attendancePath('exceptions/pending'));
+      const filters = firmId && firmId !== 'all' ? { firmId } : {};
+      const res = await api(attendancePath('exceptions/pending', filters));
       setPendingApprovalCount(res?.pendingCount ?? (Array.isArray(res?.items) ? res.items.length : 0));
     } catch {
       // Non-blocking badge refresh
