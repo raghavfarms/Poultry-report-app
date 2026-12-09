@@ -175,17 +175,64 @@ export default function AttendanceReportPage() {
     setDate(d.toISOString().slice(0, 10));
   };
 
+  const approvalControls = canApprove ? (
+    <div className="flex items-center gap-1 sm:gap-1.5">
+      <button
+        type="button"
+        role="switch"
+        aria-checked={morningAlertEnabled}
+        disabled={morningAlertBusy}
+        onClick={handleToggleMorningAlert}
+        title="Morning Alert (10:30 AM – 12:30 PM)"
+        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-1.5 sm:px-2 py-1 text-[10px] sm:text-[11px] font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+      >
+        <span>Alert</span>
+        <span
+          className={`relative inline-flex h-3.5 w-6 sm:h-4 sm:w-7 items-center rounded-full transition-colors ${
+            morningAlertEnabled ? 'bg-emerald-600' : 'bg-slate-300'
+          }`}
+        >
+          <span
+            className={`inline-block h-2.5 w-2.5 sm:h-3 sm:w-3 transform rounded-full bg-white shadow transition-transform ${
+              morningAlertEnabled ? 'translate-x-3 sm:translate-x-3.5' : 'translate-x-0.5'
+            }`}
+          />
+        </span>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => setShowApprovalModal(true)}
+        className={`inline-flex items-center justify-center gap-1 rounded-lg border px-2 sm:px-2.5 py-1 text-[11px] sm:text-xs font-bold transition cursor-pointer whitespace-nowrap ${
+          pendingApprovalCount > 0
+            ? 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+            : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+        }`}
+        title="Review attendance exceptions"
+      >
+        <span>✅</span>
+        <span>Approval</span>
+        {pendingApprovalCount > 0 && (
+          <span className="inline-flex items-center justify-center min-w-[16px] h-[16px] sm:min-w-[18px] sm:h-[18px] px-1 rounded-full bg-amber-600 text-white text-[10px] font-black">
+            {pendingApprovalCount}
+          </span>
+        )}
+      </button>
+    </div>
+  ) : null;
+
   return (
     <div className="attendance-page space-y-1.5 sm:space-y-2">
       {/* Consolidated Header with Responsive Layout */}
       <div className="rounded-xl border border-slate-200 bg-white p-2 sm:p-2.5 shadow-2xs space-y-2 no-print">
         {/* Row 1: Title + Segmented Tabs (Directly Adjacent on Desktop, Cleanly Stacked on Mobile) */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-start gap-2 sm:gap-3.5">
-          <div className="flex items-center">
+          <div className="flex items-center justify-between gap-2">
             <h1 className="text-sm sm:text-base font-black text-slate-900 tracking-tight flex items-center gap-1.5 whitespace-nowrap">
               <span className="text-cyan-700">📋</span>
               <span>Attendance Register</span>
             </h1>
+            <div className="sm:hidden">{approvalControls}</div>
           </div>
 
           {/* Segmented Tabs: 2 or 3 buttons depending on permission */}
@@ -236,51 +283,7 @@ export default function AttendanceReportPage() {
             )}
           </div>
 
-          {canApprove && (
-            <div className="flex items-center gap-1.5 sm:ml-auto">
-              <button
-                type="button"
-                role="switch"
-                aria-checked={morningAlertEnabled}
-                disabled={morningAlertBusy}
-                onClick={handleToggleMorningAlert}
-                title="Morning Alert (10:30 AM – 12:30 PM)"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-50 cursor-pointer whitespace-nowrap"
-              >
-                <span>Alert</span>
-                <span
-                  className={`relative inline-flex h-4 w-7 items-center rounded-full transition-colors ${
-                    morningAlertEnabled ? 'bg-emerald-600' : 'bg-slate-300'
-                  }`}
-                >
-                  <span
-                    className={`inline-block h-3 w-3 transform rounded-full bg-white shadow transition-transform ${
-                      morningAlertEnabled ? 'translate-x-3.5' : 'translate-x-0.5'
-                    }`}
-                  />
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setShowApprovalModal(true)}
-                className={`inline-flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 sm:py-1 text-xs font-bold transition cursor-pointer whitespace-nowrap ${
-                  pendingApprovalCount > 0
-                    ? 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
-                    : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
-                }`}
-                title="Review attendance exceptions"
-              >
-                <span>✅</span>
-                <span>Approval</span>
-                {pendingApprovalCount > 0 && (
-                  <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-amber-600 text-white text-[10px] font-black">
-                    {pendingApprovalCount}
-                  </span>
-                )}
-              </button>
-            </div>
-          )}
+          <div className="hidden sm:flex sm:ml-auto">{approvalControls}</div>
         </div>
 
         {/* Row 2: Left Half (Firm & Date/Month) | Right Half (Take Attendance & Just Below Refresh) */}
