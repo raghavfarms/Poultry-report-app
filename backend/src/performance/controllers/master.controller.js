@@ -3,18 +3,8 @@ import GradeSalaryConfig from '../models/GradeSalaryConfig.js';
 import { badRequest, notFoundError } from '../../utils/http.js';
 import { convertToHindi } from '../utils/hindiTranslator.js';
 
-// Initial 6 Hindi questions as requested by the client
-const DEFAULT_QUESTIONS = [
-  { questionText: 'क्या कर्मचारी आज समय पर काम पर आया?', displayOrder: 1, weight: 1, isCriticalViolation: false },
-  { questionText: 'क्या कर्मचारी शराब पीकर काम पर तो नहीं आया?', displayOrder: 2, weight: 2, isCriticalViolation: true },
-  { questionText: 'क्या कर्मचारी ने आज किसी से लड़ाई-झगड़ा तो नहीं किया?', displayOrder: 3, weight: 2, isCriticalViolation: true },
-  { questionText: 'क्या कर्मचारी ने आज उसे सौंपे गए सारे काम पूरे किए?', displayOrder: 4, weight: 1, isCriticalViolation: false },
-  { questionText: 'क्या कर्मचारी ने काम के दौरान लापरवाही नहीं की?', displayOrder: 5, weight: 1, isCriticalViolation: false },
-  { questionText: 'क्या कर्मचारी ने अपने सीनियर के निर्देशों का पालन किया?', displayOrder: 6, weight: 1, isCriticalViolation: false },
-];
-
 // ==========================================
-// 1. QUESTIONS MASTER
+// 1. QUESTIONS MASTER (Legacy - preserved for historical reference)
 // ==========================================
 
 export async function getQuestions(req, res) {
@@ -102,8 +92,23 @@ export async function deleteQuestion(req, res) {
 }
 
 // ==========================================
-// 2. GRADE & SALARY MASTER
+// 2. FIXED SALARY & POLICY MASTER
 // ==========================================
+
+const DEFAULT_FIXED_SALARY_SCALE = {
+  dutyDayThreshold: 25,
+  maleWorker: { fullSalary: 12000, belowThresholdSalary: 10500 },
+  femaleWorker: { fullSalary: 9000, belowThresholdSalary: 7500 },
+  aiSupervisor: { fullSalary: 15000, belowThresholdSalary: 14000 },
+};
+
+const DEFAULT_ISSUE_POLICY = {
+  reportingDeadline: '08:15',
+  latePenaltyAmount: 50,
+  lunchWithoutInformingPenaltyDays: 2,
+  alcoholPenaltyDays: 3,
+  lateDutyRelaxationMinutes: 60,
+};
 
 export async function getGradeSalaryConfig(req, res) {
   const { firmId } = req.query;
@@ -111,52 +116,30 @@ export async function getGradeSalaryConfig(req, res) {
 
   let config = await GradeSalaryConfig.findOne(filter).lean();
 
-  // If no config found, initialize the default standard config on 10-point scale
   if (!config) {
     config = await GradeSalaryConfig.create({
       firm: firmId && firmId !== 'all' ? firmId : null,
-      gradeRules: {
-        gradeA: { minPercentage: 80, minScore: 8, maxScore: 10, numericalPoints: 10 },
-        gradeB: { minPercentage: 65, minScore: 6, maxScore: 7, numericalPoints: 6 },
-        gradeC: { minPercentage: 50, minScore: 5, maxScore: 6, numericalPoints: 3 },
-        gradeD: { minPercentage: 0, minScore: 0, maxScore: 4, numericalPoints: 0 },
-      },
+      fixedSalaryScale: DEFAULT_FIXED_SALARY_SCALE,
+      issuePolicy: DEFAULT_ISSUE_POLICY,
       updatedBy: req.user._id,
     });
+    config = config.toObject();
   }
 
-  // Dynamically calculate score brackets based on currently active questions, weights, and admin-configured percentages
-  const activeQuestions = await PerformanceQuestion.find({ active: true }).lean();
-  const totalQuestions = activeQuestions.length;
-  const totalWeight = activeQuestions.reduce((acc, q) => acc + (q.weight || 1), 0) || 10;
-  
-  const percentA = config.gradeRules?.gradeA?.minPercentage || 85;
-  const percentB = config.gradeRules?.gradeB?.minPercentage || 77;
-  const percentC = (config.gradeRules?.gradeC?.minPercentage > 0) ? config.gradeRules.gradeC.minPercentage : 50;
-  const minScoreA = Math.round(totalWeight * (percentA / 100));
-  const minScoreB = Math.round(totalWeight * (percentB / 100));
-  const minScoreC = Math.round(totalWeight * (percentC / 100));
-
-  // Ensure config object sent to client has sanitized positive values
-  if (config.gradeRules) {
-    if (!config.gradeRules.gradeA?.minPercentage) config.gradeRules.gradeA = { ...config.gradeRules.gradeA, minPercentage: percentA };
-    if (!config.gradeRules.gradeB?.minPercentage) config.gradeRules.gradeB = { ...config.gradeRules.gradeB, minPercentage: percentB };
-    if (!config.gradeRules.gradeC?.minPercentage || config.gradeRules.gradeC.minPercentage <= 0) {
-      config.gradeRules.gradeC = { ...config.gradeRules.gradeC, minPercentage: percentC };
-    }
-  }
+  config.fixedSalaryScale = {
+    dutyDayThreshold: config.fixedSalaryScale?.dutyDayThreshold ?? 25,
+    maleWorker: { ...DEFAULT_FIXED_SALARY_SCALE.maleWorker, ...(config.fixedSalaryScale?.maleWorker || {}) },
+    femaleWorker: { ...DEFAULT_FIXED_SALARY_SCALE.femaleWorker, ...(config.fixedSalaryScale?.femaleWorker || {}) },
+    aiSupervisor: { ...DEFAULT_FIXED_SALARY_SCALE.aiSupervisor, ...(config.fixedSalaryScale?.aiSupervisor || {}) },
+  };
+  config.issuePolicy = {
+    ...DEFAULT_ISSUE_POLICY,
+    ...(config.issuePolicy || {}),
+  };
 
   res.json({
     success: true,
     config,
-    questionSummary: {
-      totalQuestions,
-      totalWeight,
-      gradeA: { minPercentage: percentA, minScore: minScoreA, maxScore: totalWeight },
-      gradeB: { minPercentage: percentB, minScore: minScoreB, maxScore: Math.max(minScoreB, minScoreA - 1) },
-      gradeC: { minPercentage: percentC, minScore: minScoreC, maxScore: Math.max(minScoreC, minScoreB - 1) },
-      gradeD: { minPercentage: 0, minScore: 0, maxScore: Math.max(0, minScoreC - 1) },
-    },
   });
 }
 

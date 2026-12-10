@@ -4,7 +4,6 @@ import { api } from '../../api/client.js';
 import DailyEvaluationTab from '../components/DailyEvaluationTab.jsx';
 import RatingComparisonTab from '../components/RatingComparisonTab.jsx';
 import WorkersSalaryTab from '../components/WorkersSalaryTab.jsx';
-import QuestionsMasterModal from '../components/QuestionsMasterModal.jsx';
 import GradeSalaryMasterModal from '../components/GradeSalaryMasterModal.jsx';
 import PerformanceIcon from '../../components/PerformanceIcon.jsx';
 import { Spinner } from '../../components/Ui.jsx';
@@ -26,8 +25,7 @@ export default function PerformanceHubPage() {
     }
   }, [isAdminOrDev, canManageSalary, activeTab]);
 
-  // Master Modals for Admin
-  const [showQuestionsMaster, setShowQuestionsMaster] = useState(false);
+  // Master Modal for Admin
   const [showGradeSalaryMaster, setShowGradeSalaryMaster] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
 
@@ -77,25 +75,18 @@ export default function PerformanceHubPage() {
           </div>
         </div>
 
-        {/* Master Management Buttons - Admin / Performance Master Only */}
-        {canManageMasters && (
+        {/* Master Management Button - Admin / Developer Only */}
+        {isAdminOrDev && (
           <div className="flex items-center gap-1.5 sm:gap-2">
             <span className="hidden sm:inline text-[10px] font-bold text-slate-400 uppercase tracking-wider mr-0.5">
-              Masters:
+              Master:
             </span>
             <button
-              onClick={() => setShowQuestionsMaster(true)}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] sm:px-3 sm:py-1.5 sm:text-xs font-bold text-slate-700 shadow-xs hover:bg-slate-50 hover:text-slate-900 transition"
-            >
-              <span>📝</span>
-              Questions
-            </button>
-            <button
               onClick={() => setShowGradeSalaryMaster(true)}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] sm:px-3 sm:py-1.5 sm:text-xs font-bold text-slate-700 shadow-xs hover:bg-slate-50 hover:text-slate-900 transition"
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] sm:px-3 sm:py-1.5 sm:text-xs font-bold text-slate-700 shadow-xs hover:bg-slate-50 hover:text-slate-900 transition cursor-pointer"
             >
               <span>⚖️</span>
-              Grade & Salary
+              Salary & Policy
             </button>
           </div>
         )}
@@ -181,24 +172,15 @@ export default function PerformanceHubPage() {
         </div>
       )}
 
-      {/* Admin Master Modals */}
+      {/* Admin Master Modal */}
       {isAdminOrDev && (
-        <>
-          <QuestionsMasterModal
-            isOpen={showQuestionsMaster}
-            onClose={() => {
-              setShowQuestionsMaster(false);
-              setRefreshKey((k) => k + 1);
-            }}
-          />
-          <GradeSalaryMasterModal
-            isOpen={showGradeSalaryMaster}
-            onClose={() => {
-              setShowGradeSalaryMaster(false);
-              setRefreshKey((k) => k + 1);
-            }}
-          />
-        </>
+        <GradeSalaryMasterModal
+          isOpen={showGradeSalaryMaster}
+          onClose={() => {
+            setShowGradeSalaryMaster(false);
+            setRefreshKey((k) => k + 1);
+          }}
+        />
       )}
     </div>
   );
