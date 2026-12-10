@@ -176,7 +176,34 @@ export default function MedicineReportPage() {
 
   // Active Tab: 1. Daily In/Out (Default) | 2. Current Stock | 3. Consumption Register | 4. Traceability
   const isAdminUser = ['admin', 'developer'].includes(user?.role);
-  const [activeTab, setActiveTab] = useState(() => (isAdminUser ? 'register' : 'daily'));
+  const canViewStockReport = Boolean(user?.permissions?.medicine_stock_report);
+  const canViewMovementReport = Boolean(user?.permissions?.medicine_movement_report);
+  const canTransferPerm = isAdminUser || user?.permissions?.medicine_transfer === true;
+  const isReportViewOnlyUser =
+    !isAdminUser &&
+    !canTransferPerm &&
+    !user?.permissions?.medicine_master &&
+    (canViewStockReport || canViewMovementReport);
+
+  const visibleTabKeys = React.useMemo(() => {
+    if (isReportViewOnlyUser) {
+      const tabs = [];
+      if (canViewMovementReport) tabs.push('register');
+      if (canViewStockReport) tabs.push('stock');
+      return tabs;
+    }
+    return isAdminUser
+      ? ['register', 'consumption', 'stock', 'daily']
+      : ['daily', 'stock', 'consumption', 'register'];
+  }, [isAdminUser, isReportViewOnlyUser, canViewMovementReport, canViewStockReport]);
+
+  const [activeTab, setActiveTab] = useState(() =>
+    isAdminUser
+      ? 'register'
+      : isReportViewOnlyUser
+      ? (canViewMovementReport ? 'register' : 'stock')
+      : 'daily'
+  );
   const initialTabSetRef = useRef(false);
 
   useEffect(() => {
@@ -184,9 +211,17 @@ export default function MedicineReportPage() {
       initialTabSetRef.current = true;
       if (['admin', 'developer'].includes(user.role)) {
         setActiveTab('register');
+      } else if (isReportViewOnlyUser && visibleTabKeys.length > 0) {
+        setActiveTab(visibleTabKeys[0]);
       }
     }
-  }, [user?.role]);
+  }, [user?.role, isReportViewOnlyUser, visibleTabKeys]);
+
+  useEffect(() => {
+    if (visibleTabKeys.length > 0 && !visibleTabKeys.includes(activeTab)) {
+      setActiveTab(visibleTabKeys[0]);
+    }
+  }, [visibleTabKeys, activeTab]);
 
   // Farm Store Filter with instant localStorage cache
   const [firms, setFirms] = useState(() => {
@@ -1008,8 +1043,8 @@ export default function MedicineReportPage() {
               </select>
             ) : null}
 
-            {/* Quick Link to Medicine Master & Suppliers for Admin / Supervisor */}
-            {isAdmin && (
+            {/* Quick Link to Medicine Master & Suppliers for Admin / Supervisor (hidden for view-only report users) */}
+            {isAdmin && !isReportViewOnlyUser && (
               <div className="flex items-center gap-1 shrink-0">
                 {/* Transfer Notification Bell / Chat Icon */}
                 {(canTransferStock || isAdminUser || pendingAudits.length > 0) && (
@@ -1075,12 +1110,19 @@ export default function MedicineReportPage() {
           </div>
         </div>
 
-        {/* Clean 4-Column Responsive Grid on Mobile & Desktop */}
-        <div className="grid grid-cols-4 gap-1 p-1 bg-slate-100/90 rounded-xl">
-          {(isAdminUser
-            ? ['register', 'consumption', 'stock', 'daily']
-            : ['daily', 'stock', 'consumption', 'register']
-          ).map((tabKey) => {
+        {/* Clean Responsive Grid on Mobile & Desktop */}
+        <div
+          className={`grid gap-1 p-1 bg-slate-100/90 rounded-xl ${
+            visibleTabKeys.length === 1
+              ? 'grid-cols-1'
+              : visibleTabKeys.length === 2
+              ? 'grid-cols-2'
+              : visibleTabKeys.length === 3
+              ? 'grid-cols-3'
+              : 'grid-cols-4'
+          }`}
+        >
+          {visibleTabKeys.map((tabKey) => {
             if (tabKey === 'register') {
               return (
                 <button
@@ -1948,6 +1990,7 @@ export default function MedicineReportPage() {
           firms={firms}
           onAuditSubmitted={loadPendingAudits}
           refreshTrigger={stockRegisterRefreshKey}
+          readOnly={isReportViewOnlyUser}
         />
       )}
 

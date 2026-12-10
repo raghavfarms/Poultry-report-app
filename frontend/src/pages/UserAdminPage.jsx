@@ -244,6 +244,8 @@ function renderAllowedMasters(permissions = {}, role, allowedModules = []) {
   if (unrestricted || permissions.transport_master) allowed.push("Transport Vehicles & Stations");
   if (unrestricted || permissions.medicine_master) allowed.push("Medicine Master");
   if (unrestricted || permissions.medicine_transfer) allowed.push("Medicine Transfer");
+  if (unrestricted || permissions.medicine_stock_report) allowed.push("Med Stock Report (View)");
+  if (unrestricted || permissions.medicine_movement_report) allowed.push("Med Movement Report (View)");
   if (unrestricted || permissions.attendance_scan) allowed.push("Camera Scan");
   if (unrestricted || permissions.worker_master) allowed.push("Worker Master");
   if (unrestricted || permissions.attendance_admin_master) allowed.push("Attendance Master");
@@ -545,6 +547,8 @@ export default function UserAdminPage() {
         transport_master: false,
         medicine_master: false,
         medicine_transfer: false,
+        medicine_stock_report: false,
+        medicine_movement_report: false,
         attendance_admin_master: false,
         temperature_entry: false,
         temperature_report: false,
@@ -594,6 +598,8 @@ export default function UserAdminPage() {
         transport_master: u.permissions?.transport_master ?? false,
         medicine_master: u.permissions?.medicine_master ?? (["admin", "developer"].includes(u.role) ? true : false),
         medicine_transfer: u.permissions?.medicine_transfer ?? (["admin", "developer"].includes(u.role) ? true : false),
+        medicine_stock_report: u.permissions?.medicine_stock_report ?? (["admin", "developer"].includes(u.role) ? true : false),
+        medicine_movement_report: u.permissions?.medicine_movement_report ?? (["admin", "developer"].includes(u.role) ? true : false),
         attendance_admin_master: u.permissions?.attendance_admin_master ?? false,
         temperature_entry: u.permissions?.temperature_entry ?? false,
         temperature_report: u.permissions?.temperature_report ?? false,
@@ -837,6 +843,8 @@ export default function UserAdminPage() {
         transport_master: role.permissions?.transport_master ?? false,
         medicine_master: role.permissions?.medicine_master ?? (["admin", "developer"].includes(role.code) ? true : false),
         medicine_transfer: role.permissions?.medicine_transfer ?? (["admin", "developer"].includes(role.code) ? true : false),
+        medicine_stock_report: role.permissions?.medicine_stock_report ?? (["admin", "developer"].includes(role.code) ? true : false),
+        medicine_movement_report: role.permissions?.medicine_movement_report ?? (["admin", "developer"].includes(role.code) ? true : false),
         attendance_admin_master: role.permissions?.attendance_admin_master ?? false,
         temperature_entry: role.permissions?.temperature_entry ?? false,
         temperature_report: role.permissions?.temperature_report ?? false,
@@ -1677,6 +1685,8 @@ export default function UserAdminPage() {
                     ["transport_master", "Transport Vehicles & Stations"],
                     ["medicine_master", "Medicine Master"],
                     ["medicine_transfer", "Medicine Transfer"],
+                    ["medicine_stock_report", "Med: Stock Report (View Only)"],
+                    ["medicine_movement_report", "Med: Stock Movement (View Only)"],
                     ...(userForm.allowedModules?.includes("temperature")
                       ? [["temperature_master", "Temperature Master"]]
                       : []),
@@ -1959,6 +1969,8 @@ export default function UserAdminPage() {
                     ["transport_master", "Transport Vehicles & Stations"],
                     ["medicine_master", "Medicine Master"],
                     ["medicine_transfer", "Medicine Transfer"],
+                    ["medicine_stock_report", "Med: Stock Report (View Only)"],
+                    ["medicine_movement_report", "Med: Stock Movement (View Only)"],
                     ...(roleForm.allowedModules?.includes("temperature")
                       ? [["temperature_master", "Temperature Master"]]
                       : []),

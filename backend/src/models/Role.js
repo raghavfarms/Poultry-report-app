@@ -21,6 +21,8 @@ const roleSchema = new mongoose.Schema(
       transport_master: { type: Boolean, default: false },
       medicine_master: { type: Boolean, default: false },
       medicine_transfer: { type: Boolean, default: false },
+      medicine_stock_report: { type: Boolean, default: false },
+      medicine_movement_report: { type: Boolean, default: false },
       attendance_scan: { type: Boolean, default: false },
       attendance_report: { type: Boolean, default: false },
       worker_master: { type: Boolean, default: false },

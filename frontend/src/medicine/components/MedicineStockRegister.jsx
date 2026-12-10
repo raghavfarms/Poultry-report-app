@@ -36,6 +36,7 @@ export default function MedicineStockRegister({
   firms = [],
   onAuditSubmitted,
   refreshTrigger = 0,
+  readOnly = false,
 }) {
   const { user } = useAuth();
   const isAdminUser = ['admin', 'developer'].includes(user?.role);
@@ -54,7 +55,7 @@ export default function MedicineStockRegister({
   const isAlreadySubmitted = ['PENDING_APPROVAL', 'APPROVED', 'SUBMITTED', 'RECONCILED', 'REJECTED'].includes(
     data.auditStatus
   );
-  const isLockedForUser = isAlreadySubmitted && !isAdminUser;
+  const isLockedForUser = readOnly || (isAlreadySubmitted && !isAdminUser);
 
   // Sync selectedFarm prop if changed from parent
   useEffect(() => {
@@ -472,8 +473,12 @@ export default function MedicineStockRegister({
               </button>
             </div>
 
-            {/* Submit Audit on Mobile: Half-width directly after Date */}
-            {isLockedForUser ? (
+            {/* Submit Audit on Mobile: Half-width directly after Date (hidden in readOnly mode) */}
+            {readOnly ? (
+              <div className="sm:hidden w-full h-9 inline-flex items-center justify-center gap-1 px-2.5 bg-slate-100 text-slate-600 border border-slate-200 text-xs font-bold rounded-lg">
+                <span>👁️</span> View Only
+              </div>
+            ) : isLockedForUser ? (
               <div className="sm:hidden w-full h-9 inline-flex items-center justify-center gap-1 px-2.5 bg-slate-100 text-slate-600 border border-slate-200 text-xs font-bold rounded-lg">
                 <span>🔒</span> Submitted
               </div>
@@ -547,7 +552,7 @@ export default function MedicineStockRegister({
             <span>📄</span>
             <span>Export PDF</span>
           </button>
-          {isLockedForUser ? (
+          {readOnly ? null : isLockedForUser ? (
             <span
               className="inline-flex items-center justify-center gap-1 px-3 py-1 bg-slate-100 text-slate-600 border border-slate-200 text-xs font-bold rounded-lg"
               title="Already submitted. Only Admin can edit or re-submit."
