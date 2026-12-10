@@ -14,6 +14,11 @@ import {
   submitDailyEvaluation,
   setWorkerBaselineGrade,
 } from '../controllers/evaluation.controller.js';
+import {
+  getDailyWorkerRegister,
+  saveDailyWorkerRegister,
+  toggleLateDutyRecords,
+} from '../controllers/register.controller.js';
 import { getRatingComparison } from '../controllers/comparison.controller.js';
 import {
   getMonthlySalarySummary,
@@ -23,6 +28,14 @@ import {
 } from '../controllers/salary.controller.js';
 
 const router = express.Router();
+
+// Middleware: Verify performance Tab 1 access - blocked for office view-only accounts
+function dailyAccessOnly(req, res, next) {
+  if (['admin', 'developer'].includes(req.user?.role) || req.user?.role !== 'office') {
+    return next();
+  }
+  return res.status(403).json({ message: 'Daily Worker Register access is not enabled for this account.' });
+}
 
 // Middleware: Verify performance salary management permission
 function salaryAccessOnly(req, res, next) {
@@ -59,8 +72,12 @@ router.get('/config', getGradeSalaryConfig);
 router.put('/config', masterAccessOnly, updateGradeSalaryConfig);
 
 // ==========================================
-// 2. TAB 1: DAILY EVALUATION (All authorized accounts)
+// 2. TAB 1: DAILY WORKER REGISTER & LEGACY DAILY EVALUATION
 // ==========================================
+router.get('/register/daily', dailyAccessOnly, getDailyWorkerRegister);
+router.post('/register/daily', dailyAccessOnly, saveDailyWorkerRegister);
+router.post('/register/late-duty', dailyAccessOnly, toggleLateDutyRecords);
+
 // Get Excel-style matrix data with read-only attendance status
 router.get('/evaluations/daily', getDailyEvaluationMatrix);
 // Submit evaluation snapshots & auto-calculate daily grades

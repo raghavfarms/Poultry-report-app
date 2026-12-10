@@ -1,8 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { api } from '../../api/client.js';
-import DailyEvaluationTab from '../components/DailyEvaluationTab.jsx';
-import RatingComparisonTab from '../components/RatingComparisonTab.jsx';
+import DailyWorkerRegisterTab from '../components/DailyWorkerRegisterTab.jsx';
 import WorkersSalaryTab from '../components/WorkersSalaryTab.jsx';
 import GradeSalaryMasterModal from '../components/GradeSalaryMasterModal.jsx';
 import PerformanceIcon from '../../components/PerformanceIcon.jsx';
@@ -11,19 +10,25 @@ import { Spinner } from '../../components/Ui.jsx';
 export default function PerformanceHubPage() {
   const { user } = useAuth();
   const isAdminOrDev = ['admin', 'developer'].includes(user?.role);
-  const canManageSalary = isAdminOrDev || user?.permissions?.performance_salary === true;
-  const canManageMasters = isAdminOrDev || user?.permissions?.performance_master === true;
+  const canViewDaily = isAdminOrDev || user?.role !== 'office';
+  const canViewSalary =
+    isAdminOrDev ||
+    user?.permissions?.performance_salary === true ||
+    user?.permissions?.performance_salary_view === true;
+  const canEditSalary = isAdminOrDev || user?.permissions?.performance_salary === true;
 
-  // Tabs: 'daily' | 'comparison' | 'salary' (Non-admin accounts without special permission only see 'daily')
-  const [activeTab, setActiveTab] = useState('daily');
+  const firstAllowedTab = canViewDaily ? 'daily' : canViewSalary ? 'salary' : 'daily';
+
+  // Tabs: 'daily' | 'salary'
+  const [activeTab, setActiveTab] = useState(firstAllowedTab);
 
   useEffect(() => {
-    if (!isAdminOrDev && activeTab === 'comparison') {
-      setActiveTab('daily');
-    } else if (!canManageSalary && activeTab === 'salary') {
+    if (activeTab === 'daily' && !canViewDaily && canViewSalary) {
+      setActiveTab('salary');
+    } else if (activeTab === 'salary' && !canViewSalary) {
       setActiveTab('daily');
     }
-  }, [isAdminOrDev, canManageSalary, activeTab]);
+  }, [canViewDaily, canViewSalary, activeTab]);
 
   // Master Modal for Admin
   const [showGradeSalaryMaster, setShowGradeSalaryMaster] = useState(false);
@@ -92,37 +97,24 @@ export default function PerformanceHubPage() {
         )}
       </div>
 
-      {/* Main Tab Switcher - Only shown if Admin or Salary tabs authorized */}
-      {(isAdminOrDev || canManageSalary) && (
+      {/* Main Tab Switcher */}
+      {canViewSalary && (
         <div className="flex border-b border-slate-200">
-          <button
-            onClick={() => setActiveTab('daily')}
-            className={`flex items-center gap-1.5 border-b-2 px-3 py-1.5 sm:px-5 sm:py-2 text-xs sm:text-sm font-bold transition cursor-pointer ${
-              activeTab === 'daily'
-                ? 'border-emerald-600 text-emerald-700 bg-emerald-50/40'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <span>📋</span>
-            1. Daily Evaluation
-          </button>
-
-          {/* Rating Comparison: Strictly ADMIN / DEVELOPER Only */}
-          {isAdminOrDev && (
+          {canViewDaily && (
             <button
-              onClick={() => setActiveTab('comparison')}
+              onClick={() => setActiveTab('daily')}
               className={`flex items-center gap-1.5 border-b-2 px-3 py-1.5 sm:px-5 sm:py-2 text-xs sm:text-sm font-bold transition cursor-pointer ${
-                activeTab === 'comparison'
+                activeTab === 'daily'
                   ? 'border-emerald-600 text-emerald-700 bg-emerald-50/40'
                   : 'border-transparent text-slate-500 hover:text-slate-800'
               }`}
             >
-              <span>🔍</span>
-              2. Rating Comparison
+              <span>📋</span>
+              1. Daily Worker Register
             </button>
           )}
 
-          {canManageSalary && (
+          {canViewSalary && (
             <button
               onClick={() => setActiveTab('salary')}
               className={`flex items-center gap-1.5 border-b-2 px-3 py-1.5 sm:px-5 sm:py-2 text-xs sm:text-sm font-bold transition cursor-pointer ${
@@ -132,7 +124,7 @@ export default function PerformanceHubPage() {
               }`}
             >
               <span>💰</span>
-              3. Workers & Salary
+              2. Workers & Salary
             </button>
           )}
         </div>
@@ -143,8 +135,8 @@ export default function PerformanceHubPage() {
         <Spinner label="Loading firms…" />
       ) : (
         <div>
-          {activeTab === 'daily' && (
-            <DailyEvaluationTab
+          {activeTab === 'daily' && canViewDaily && (
+            <DailyWorkerRegisterTab
               firms={firms}
               selectedFirmId={selectedFirmId}
               onFirmChange={setSelectedFirmId}
@@ -152,21 +144,13 @@ export default function PerformanceHubPage() {
             />
           )}
 
-          {activeTab === 'comparison' && isAdminOrDev && (
-            <RatingComparisonTab
-              firms={firms}
-              selectedFirmId={selectedFirmId}
-              onFirmChange={setSelectedFirmId}
-              refreshKey={refreshKey}
-            />
-          )}
-
-          {activeTab === 'salary' && canManageSalary && (
+          {activeTab === 'salary' && canViewSalary && (
             <WorkersSalaryTab
               firms={firms}
               selectedFirmId={selectedFirmId}
               onFirmChange={setSelectedFirmId}
               refreshKey={refreshKey}
+              canEdit={canEditSalary}
             />
           )}
         </div>

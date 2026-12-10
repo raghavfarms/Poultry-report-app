@@ -74,6 +74,28 @@ export async function setWorkerBaselineGrade(data) {
 }
 
 // ==========================================
+// 3B. DAILY WORKER REGISTER & LATE DUTY
+// ==========================================
+export async function getDailyWorkerRegister(params = {}) {
+  const query = new URLSearchParams(params).toString();
+  return api(`/performance/register/daily?${query}`);
+}
+
+export async function saveDailyWorkerRegister(data) {
+  return api('/performance/register/daily', {
+    method: 'POST',
+    body: data,
+  });
+}
+
+export async function toggleLateDutyRecords(data) {
+  return api('/performance/register/late-duty', {
+    method: 'POST',
+    body: data,
+  });
+}
+
+// ==========================================
 // 4. RATING COMPARISON & BIAS AUDIT
 // ==========================================
 export async function getRatingComparison(params = {}) {
