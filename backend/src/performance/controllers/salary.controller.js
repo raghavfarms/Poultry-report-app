@@ -1,63 +1,67 @@
-import DailyEvaluation from '../models/DailyEvaluation.js';
-import MonthlyWorkerGrade from '../models/MonthlyWorkerGrade.js';
-import WorkerSalary from '../models/WorkerSalary.js';
 import SalaryPayment from '../models/SalaryPayment.js';
 import GradeSalaryConfig from '../models/GradeSalaryConfig.js';
-import PerformanceQuestion from '../models/PerformanceQuestion.js';
+import PenaltyTransaction from '../models/PenaltyTransaction.js';
+import DailyWorkerRegister from '../models/DailyWorkerRegister.js';
 import Worker from '../../attendance/models/Worker.js';
 import AttendanceSession from '../../attendance/models/AttendanceSession.js';
 import Firm from '../../models/Firm.js';
 import { badRequest, notFoundError } from '../../utils/http.js';
+import { classifyWorkerCategory, categoryLabel } from './register.controller.js';
+
+const DEFAULT_FIXED_SALARY_SCALE = {
+  dutyDayThreshold: 25,
+  maleWorker: { fullSalary: 12000, belowThresholdSalary: 10500 },
+  femaleWorker: { fullSalary: 9000, belowThresholdSalary: 7500 },
+  aiSupervisor: { fullSalary: 15000, belowThresholdSalary: 14000 },
+};
 
 // ==========================================
-// 1. GET MONTHLY WORKERS & SALARY SUMMARY
+// 1. GET MONTHLY WORKERS & FIXED SALARY SUMMARY
 // ==========================================
 export async function getMonthlySalarySummary(req, res) {
-  const { firmId, month, search, designationId, gradeFilter } = req.query;
+  const { firmId, month, search, categoryFilter } = req.query;
   if (!firmId) throw badRequest('Firm ID is required.');
   if (!month || !/^\d{4}-\d{2}$/.test(month)) throw badRequest('Month must be in YYYY-MM format.');
 
-  const [firm, config, workers, activeQuestions] = await Promise.all([
+  const [firm, config, workers] = await Promise.all([
     Firm.findById(firmId).select('name code').lean(),
     GradeSalaryConfig.findOne({ $or: [{ firm: firmId }, { firm: null }], active: true })
       .sort({ firm: -1 })
       .lean() || {},
     Worker.find({ firm: firmId, active: true })
-      .select('fullName workerCode designation dateOfJoining createdAt')
+      .select('fullName workerCode designation gender dateOfJoining createdAt')
       .populate('designation', 'name')
       .sort({ workerCode: 1 })
       .lean(),
-    PerformanceQuestion.find({ active: true }).lean(),
   ]);
 
   if (!firm) throw notFoundError('Firm not found.');
 
-  // Variable maximum points based on active questions and admin-configured percentages
-  const totalMaxPoints = (activeQuestions || []).reduce((acc, q) => acc + (q.weight || 1), 0) || 10;
-  const percentA = config.gradeRules?.gradeA?.minPercentage || 85;
-  const percentB = config.gradeRules?.gradeB?.minPercentage || 77;
-  const percentC = (config.gradeRules?.gradeC?.minPercentage > 0) ? config.gradeRules.gradeC.minPercentage : 50;
-  const minGradeAScore = Math.round(totalMaxPoints * (percentA / 100));
-  const minGradeBScore = Math.round(totalMaxPoints * (percentB / 100));
-  const minGradeCScore = Math.round(totalMaxPoints * (percentC / 100));
+  const fixedScale = {
+    dutyDayThreshold: config.fixedSalaryScale?.dutyDayThreshold ?? DEFAULT_FIXED_SALARY_SCALE.dutyDayThreshold,
+    maleWorker: { ...DEFAULT_FIXED_SALARY_SCALE.maleWorker, ...(config.fixedSalaryScale?.maleWorker || {}) },
+    femaleWorker: { ...DEFAULT_FIXED_SALARY_SCALE.femaleWorker, ...(config.fixedSalaryScale?.femaleWorker || {}) },
+    aiSupervisor: { ...DEFAULT_FIXED_SALARY_SCALE.aiSupervisor, ...(config.fixedSalaryScale?.aiSupervisor || {}) },
+  };
 
-  // Fetch all attendance sessions in this month strictly read-only
   const todayDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
   const [yearStr, monthStr] = month.split('-');
   const year = parseInt(yearStr, 10);
   const m = parseInt(monthStr, 10);
   const daysInMonth = new Date(year, m, 0).getDate();
-
   const monthRegex = new RegExp(`^${month}`);
-  const [sessions, evaluations, monthlyGrades, salaries, payments] = await Promise.all([
+
+  const [sessions, penalties, payments] = await Promise.all([
     AttendanceSession.find({ firm: firmId, date: monthRegex }).select('worker date workedMinutes status').lean(),
-    DailyEvaluation.find({ firm: firmId, evaluationDate: monthRegex }).lean(),
-    MonthlyWorkerGrade.find({ firm: firmId, month }).lean(),
-    WorkerSalary.find({ firm: firmId }).lean(),
+    PenaltyTransaction.find({
+      firm: firmId,
+      payrollMonth: month,
+      approvalStatus: { $in: ['PENDING', 'APPROVED'] },
+    })
+      .sort({ incidentDate: 1, createdAt: 1 })
+      .lean(),
     SalaryPayment.find({ firm: firmId, month }).lean(),
   ]);
-
-  const gradeMap = new Map(monthlyGrades.map((g) => [String(g.worker), g]));
 
   // Group attendance sessions by worker and unique date
   const sessionsByWorker = new Map();
@@ -69,39 +73,42 @@ export async function getMonthlySalarySummary(req, res) {
     dateMap.get(s.date).push(s);
   }
 
-  const evalsByWorker = new Map();
-  for (const ev of evaluations) {
-    const wId = String(ev.worker);
-    if (!evalsByWorker.has(wId)) evalsByWorker.set(wId, []);
-    evalsByWorker.get(wId).push(ev);
+  // Group active penalty transactions by worker
+  const penaltiesByWorker = new Map();
+  for (const p of penalties) {
+    const wId = String(p.worker);
+    if (!penaltiesByWorker.has(wId)) penaltiesByWorker.set(wId, []);
+    penaltiesByWorker.get(wId).push(p);
   }
 
-  const salaryMap = new Map(salaries.map((s) => [String(s.worker), s]));
   const paymentMap = new Map(payments.map((p) => [String(p.worker), p]));
-
-  // Calculate monthly stats per worker
   const rows = [];
-  const minRequiredDays = config.minEvaluationDaysRequired || 15;
 
   for (const w of workers) {
-    const wId = String(w._id);
+    const category = classifyWorkerCategory(w);
+    if (!category) continue; // Only Male Worker, Female Worker, and Supervisor
 
-    // Filter by search if provided
-    if (search) {
-      const term = search.toLowerCase();
-      const match = w.fullName.toLowerCase().includes(term) || w.workerCode.toLowerCase().includes(term);
-      if (!match) continue;
-    }
-
-    // Filter by designation if provided
-    if (designationId && String(w.designation?._id) !== String(designationId)) {
+    if (categoryFilter && categoryFilter !== 'ALL' && category !== categoryFilter) {
       continue;
     }
 
-    // 1. Attendance Counts (100% Synchronized with Attendance Module)
-    const effectiveJoining = w.dateOfJoining
-      || (w.createdAt ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(w.createdAt)) : null);
+    if (search) {
+      const term = search.toLowerCase();
+      const match =
+        w.fullName.toLowerCase().includes(term) ||
+        w.workerCode.toLowerCase().includes(term) ||
+        categoryLabel(category).toLowerCase().includes(term);
+      if (!match) continue;
+    }
+
+    const wId = String(w._id);
+    const effectiveJoining =
+      w.dateOfJoining ||
+      (w.createdAt
+        ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(w.createdAt))
+        : null);
     const sessionsForWorker = sessionsByWorker.get(wId) || new Map();
+
     let presentDays = 0;
     let halfDays = 0;
     let absentDays = 0;
@@ -110,15 +117,8 @@ export async function getMonthlySalarySummary(req, res) {
       const dayStr = String(day).padStart(2, '0');
       const fullDateStr = `${month}-${dayStr}`;
 
-      if (fullDateStr > todayDate) {
-        // Future date in current month
-        continue;
-      }
-
-      if (effectiveJoining && fullDateStr < effectiveJoining) {
-        // Before joining date
-        continue;
-      }
+      if (fullDateStr > todayDate) continue;
+      if (effectiveJoining && fullDateStr < effectiveJoining) continue;
 
       if (sessionsForWorker.has(fullDateStr)) {
         const daySessions = sessionsForWorker.get(fullDateStr);
@@ -126,20 +126,15 @@ export async function getMonthlySalarySummary(req, res) {
         let isOpen = false;
 
         for (const sess of daySessions) {
-          if (sess.status === 'PRESENT') {
-            isOpen = true;
-          }
-          dayMinutes += (sess.workedMinutes || 0);
+          if (sess.status === 'PRESENT') isOpen = true;
+          dayMinutes += sess.workedMinutes || 0;
         }
 
         if (isOpen && fullDateStr === todayDate) {
-          // Currently on shift (OD: On Duty)
           presentDays += 1;
         } else if (isOpen || dayMinutes >= 475) {
-          // Full Day Present (P)
           presentDays += 1;
         } else if (dayMinutes >= 235) {
-          // Half Day (HD) - Attendance Module counts 0.5 Present + 0.5 Absent
           halfDays += 1;
           presentDays += 0.5;
           absentDays += 0.5;
@@ -147,86 +142,29 @@ export async function getMonthlySalarySummary(req, res) {
           absentDays += 1;
         }
       } else {
-        // Past working day with no attendance session = Absent (A)
         absentDays += 1;
       }
     }
 
-    // 2. Evaluation Days & Numerical Average (10-point scale)
-    // When multiple evaluators (Supervisor + Incharge) evaluate on the same date, average their scores for that date
-    const workerEvals = evalsByWorker.get(wId) || [];
-    const evalsByDate = new Map();
-    for (const ev of workerEvals) {
-      if (!evalsByDate.has(ev.evaluationDate)) evalsByDate.set(ev.evaluationDate, []);
-      evalsByDate.get(ev.evaluationDate).push(ev);
-    }
+    const dutyDays = presentDays;
+    const catScale =
+      category === 'SUPERVISOR'
+        ? fixedScale.aiSupervisor
+        : category === 'FEMALE_WORKER'
+        ? fixedScale.femaleWorker
+        : fixedScale.maleWorker;
 
-    const evaluationDays = evalsByDate.size;
-    let averageScore = 0;
-    const gradeDoc = gradeMap.get(wId);
-    let finalGrade = 'NO_DATA';
+    const baseSalary =
+      dutyDays >= fixedScale.dutyDayThreshold ? catScale.fullSalary : catScale.belowThresholdSalary;
 
-    if (gradeDoc?.overrideGrade) {
-      finalGrade = gradeDoc.overrideGrade;
-      if (evaluationDays > 0) {
-        let dailyAveragesSum = 0;
-        for (const [, dayList] of evalsByDate) {
-          const daySum = dayList.reduce((acc, ev) => acc + (ev.dailyScore || 0), 0);
-          dailyAveragesSum += daySum / dayList.length;
-        }
-        averageScore = Math.round((dailyAveragesSum / evaluationDays) * 10) / 10;
-      }
-    } else if (evaluationDays > 0) {
-      // Calculate running progressive average across unique dates
-      let dailyAveragesSum = 0;
-      for (const [, dayList] of evalsByDate) {
-        const daySum = dayList.reduce((acc, ev) => acc + (ev.dailyScore || 0), 0);
-        dailyAveragesSum += daySum / dayList.length;
-      }
-      averageScore = Math.round((dailyAveragesSum / evaluationDays) * 10) / 10;
+    const wPenalties = penaltiesByWorker.get(wId) || [];
+    const penaltyDays = wPenalties.reduce((acc, p) => acc + (Number(p.penaltyDays) || 0), 0);
+    const penaltyAmount = wPenalties.reduce((acc, p) => acc + (Number(p.penaltyAmount) || 0), 0);
+    const penaltyDaysDeduction =
+      penaltyDays > 0 ? Math.round((baseSalary / daysInMonth) * penaltyDays) : 0;
+    const totalDeduction = penaltyAmount + penaltyDaysDeduction;
+    const netSalary = Math.max(0, baseSalary - totalDeduction);
 
-      // Variable threshold: Grade A >= minGradeAScore, Grade B >= minGradeBScore, Grade C >= minGradeCScore, else Grade D (BlackList)
-      if (averageScore >= minGradeAScore) finalGrade = 'A';
-      else if (averageScore >= minGradeBScore) finalGrade = 'B';
-      else if (averageScore >= minGradeCScore) finalGrade = 'C';
-      else finalGrade = 'D';
-    }
-
-    // Filter by grade if provided
-    if (gradeFilter && gradeFilter !== 'ALL' && finalGrade !== gradeFilter) {
-      continue;
-    }
-
-    // 3. Salary & Proposed Increments
-    const existingSalaryDoc = salaryMap.get(wId);
-    const currentSalary = existingSalaryDoc?.currentSalary || 0;
-
-    // Direct salary mapped to Grade: A = 11.5k, B = 10.5k, C = 9.5k, D = 0
-    // Or if manually edited/saved for this month, use the saved value
-    const salaries = config.gradeSalaries || { gradeA: 11500, gradeB: 10500, gradeC: 9500, gradeD: 0 };
-    let proposedSalary = currentSalary;
-
-    if (existingSalaryDoc?.activeProposal?.month === month && existingSalaryDoc.activeProposal.proposedSalary) {
-      proposedSalary = existingSalaryDoc.activeProposal.proposedSalary;
-    } else if (finalGrade === 'A') {
-      proposedSalary = salaries.gradeA ?? 11500;
-    } else if (finalGrade === 'B') {
-      proposedSalary = salaries.gradeB ?? 10500;
-    } else if (finalGrade === 'C') {
-      proposedSalary = salaries.gradeC ?? 9500;
-    } else if (finalGrade === 'D') {
-      proposedSalary = salaries.gradeD ?? 0;
-    } else {
-      // NO_DATA: keep current salary or fallback to minimum grade C
-      proposedSalary = currentSalary > 0 ? currentSalary : (salaries.gradeC ?? 9500);
-    }
-
-    const proposedIncrement = currentSalary > 0 ? proposedSalary - currentSalary : 0;
-    const approvalStatus = existingSalaryDoc?.activeProposal?.month === month 
-      ? existingSalaryDoc.activeProposal.status 
-      : 'PENDING';
-
-    // 4. Payment Status
     const paymentDoc = paymentMap.get(wId);
 
     rows.push({
@@ -234,22 +172,34 @@ export async function getMonthlySalarySummary(req, res) {
       workerName: w.fullName,
       workerCode: w.workerCode,
       designationName: w.designation?.name || '—',
+      category,
+      categoryLabel: categoryLabel(category),
       presentDays,
       halfDays,
       absentDays,
-      evaluationDays,
-      averageScore,
-      finalGrade,
-      isGradeOverridden: Boolean(gradeDoc?.overrideGrade),
-      gradeRemarks: gradeDoc?.remarks || '',
-      currentSalary,
-      proposedIncrement,
-      proposedSalary,
-      approvalStatus,
+      dutyDays,
+      penaltyDays,
+      penaltyAmount,
+      penaltyDaysDeduction,
+      totalDeduction,
+      baseSalary,
+      netSalary,
+      issueCount: wPenalties.length,
+      incidents: wPenalties.map((p) => ({
+        _id: p._id,
+        incidentDate: p.incidentDate,
+        issueType: p.issueType,
+        penaltyType: p.penaltyType,
+        penaltyDays: p.penaltyDays,
+        penaltyAmount: p.penaltyAmount,
+        description: p.description,
+        approvalStatus: p.approvalStatus,
+        disciplinaryDecision: p.disciplinaryDecision || '',
+        remarks: p.remarks || '',
+        createdByName: p.createdByNameSnapshot || '',
+      })),
       paymentStatus: paymentDoc?.status || 'PENDING',
       paymentDate: paymentDoc?.paymentDate || null,
-      paymentMethod: paymentDoc?.paymentMethod || 'BANK_TRANSFER',
-      transactionReference: paymentDoc?.transactionReference || '',
     });
   }
 
@@ -257,79 +207,52 @@ export async function getMonthlySalarySummary(req, res) {
     success: true,
     firm,
     month,
-    totalMaxPoints,
-    gradeThresholds: {
-      percentA,
-      percentB,
-      percentC,
-      minGradeAScore,
-      minGradeBScore,
-      minGradeCScore,
-    },
+    daysInMonth,
+    dutyDayThreshold: fixedScale.dutyDayThreshold,
     workers: rows,
   });
 }
 
 // ==========================================
-// 2. APPROVE / REJECT SALARY REVISION
+// 2. MONTH-END PENALTY / INCIDENT REVIEW (Admin)
 // ==========================================
-export async function updateSalaryRevision(req, res) {
-  const { workerId, month, action, approvedSalary, remarks } = req.body;
-  if (!workerId || !month || !['APPROVE', 'REJECT'].includes(action)) {
-    throw badRequest('workerId, month, and valid action (APPROVE/REJECT) are required.');
+export async function reviewPenaltyTransaction(req, res) {
+  const { id } = req.params;
+  const { action, disciplinaryDecision, remarks } = req.body;
+
+  if (!['APPROVE', 'REJECT', 'REVERSE'].includes(action)) {
+    throw badRequest('Action must be APPROVE, REJECT, or REVERSE.');
   }
 
-  let salaryDoc = await WorkerSalary.findOne({ worker: workerId });
-  const worker = await Worker.findById(workerId).select('fullName workerCode firm designation').lean();
-  if (!worker) throw notFoundError('Worker not found.');
+  const penalty = await PenaltyTransaction.findById(id);
+  if (!penalty) throw notFoundError('Penalty transaction not found.');
 
-  if (!salaryDoc) {
-    salaryDoc = new WorkerSalary({
-      worker: workerId,
-      workerCodeSnapshot: worker.workerCode,
-      workerNameSnapshot: worker.fullName,
-      firm: worker.firm,
-      designation: worker.designation,
-      currentSalary: 0,
-    });
+  penalty.approvalStatus =
+    action === 'APPROVE' ? 'APPROVED' : action === 'REJECT' ? 'REJECTED' : 'REVERSED';
+  if (disciplinaryDecision !== undefined) {
+    penalty.disciplinaryDecision = disciplinaryDecision;
   }
+  if (remarks !== undefined) {
+    penalty.remarks = String(remarks).trim();
+  }
+  penalty.approvedBy = req.user._id;
+  penalty.approvedByNameSnapshot = req.user.name || '';
+  penalty.approvedAt = new Date();
 
-  const oldSalary = salaryDoc.currentSalary;
-  const newSalary = action === 'APPROVE' ? Number(approvedSalary ?? salaryDoc.activeProposal?.proposedSalary ?? oldSalary) : oldSalary;
+  await penalty.save();
 
-  // Archive to revision history
-  salaryDoc.revisionHistory.push({
-    month,
-    grade: salaryDoc.activeProposal?.grade || null,
-    oldSalary,
-    proposedSalary: salaryDoc.activeProposal?.proposedSalary || newSalary,
-    approvedSalary: newSalary,
-    status: action === 'APPROVE' ? 'APPROVED' : 'REJECTED',
-    reviewedBy: req.user._id,
-    reviewedByName: req.user.name,
-    reviewedAt: new Date(),
-    remarks: remarks || '',
-  });
-
-  if (action === 'APPROVE') {
-    salaryDoc.currentSalary = newSalary;
-    salaryDoc.activeProposal = {
-      month,
-      grade: salaryDoc.activeProposal?.grade || null,
-      proposedIncrement: newSalary - oldSalary,
-      proposedSalary: newSalary,
-      status: 'APPROVED',
-      generatedAt: new Date(),
-    };
-  } else {
-    if (salaryDoc.activeProposal) {
-      salaryDoc.activeProposal.status = 'REJECTED';
+  // Keep DailyWorkerRegister selectedIssues status in sync
+  await DailyWorkerRegister.updateOne(
+    { _id: penalty.registerId, 'selectedIssues.issueType': penalty.issueType },
+    {
+      $set: {
+        'selectedIssues.$.approvalStatus':
+          penalty.approvalStatus === 'APPROVED' ? 'APPROVED' : 'REJECTED',
+      },
     }
-  }
+  );
 
-  await salaryDoc.save();
-
-  res.json({ success: true, salary: salaryDoc });
+  res.json({ success: true, penalty });
 }
 
 // ==========================================
@@ -349,7 +272,7 @@ export async function recordSalaryPayment(req, res) {
     {
       worker: workerId,
       workerCodeSnapshot: worker.workerCode,
-      workerNameSnapshot: worker.fullName, 
+      workerNameSnapshot: worker.fullName,
       firm: worker.firm,
       month,
       salaryAmount: Number(salaryAmount),
@@ -365,42 +288,3 @@ export async function recordSalaryPayment(req, res) {
 
   res.json({ success: true, payment });
 }
-
-// ==========================================
-// 4. OVERRIDE / EDIT WORKER GRADE
-// ==========================================
-export async function updateWorkerGrade(req, res) {
-  const { workerId, month, grade, remarks } = req.body;
-  if (!workerId || !month) throw badRequest('workerId and month are required.');
-  if (!['A', 'B', 'C', 'D'].includes(grade)) throw badRequest('Grade must be A, B, C, or D.');
-
-  const worker = await Worker.findById(workerId).select('fullName workerCode firm designation').lean();
-  if (!worker) throw notFoundError('Worker not found.');
-
-  const firm = await Firm.findById(worker.firm).select('name').lean();
-
-  const gradeDoc = await MonthlyWorkerGrade.findOneAndUpdate(
-    { worker: workerId, month },
-    {
-      worker: workerId,
-      workerCodeSnapshot: worker.workerCode,
-      workerNameSnapshot: worker.fullName,
-      firm: worker.firm,
-      firmNameSnapshot: firm?.name || '',
-      designation: worker.designation,
-      month,
-      finalGrade: grade,
-      overrideGrade: grade,
-      remarks: remarks || '',
-      overrideBy: req.user._id,
-      overrideAt: new Date(),
-    },
-    { upsert: true, new: true, setDefaultsOnInsert: true }
-  );
-
-  res.json({
-    success: true,
-    message: `Grade updated to Grade ${grade} for ${worker.fullName}`,
-    grade: gradeDoc,
-  });
-}  
