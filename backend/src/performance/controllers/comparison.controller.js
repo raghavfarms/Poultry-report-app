@@ -187,7 +187,7 @@ export async function getRatingComparison(req, res) {
         attendanceStatus = 'ABSENT';
       }
     } else if (workerEvals[0]?.attendanceStatusSnapshot) {
-      attendanceStatus = workerEvals[0].attendanceStatusSnapshot;
+      attendanceStatus = workerEvals[0].attendanceStatusSnapshot; 
     }
 
     comparisonRows.push({
@@ -223,4 +223,4 @@ export async function getRatingComparison(req, res) {
     workers: comparisonRows,
   });
 }
-// aync funtion Handler (){}
+

@@ -67,7 +67,7 @@ export default function DailyWorkerRegisterTab({ firms, selectedFirmId, onFirmCh
     const next = {};
     for (const w of workersList || []) {
       next[w.workerId] = {
-        dailyStatus: w.dailyStatus || 'PENDING',
+        dailyStatus: w.dailyStatus && w.dailyStatus !== 'PENDING' ? w.dailyStatus : 'NO_ISSUE',
         selectedIssues: (w.selectedIssues || []).map((iss) => ({ ...iss })),
       };
     }
