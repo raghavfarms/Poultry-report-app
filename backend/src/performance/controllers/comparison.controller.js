@@ -116,7 +116,7 @@ export async function getRatingComparison(req, res) {
 
     const evaluatorSubmissions = workerEvals.map((ev) => ({
       evaluationId: ev._id,
-      evaluatorId: ev.submittedBy,
+      evaluatorId: ev.submittedBy, 
       evaluatorName: ev.submittedByNameSnapshot || 'Evaluator',
       evaluatorRole: ev.submittedByRoleSnapshot || 'Supervisor',
       dailyScore: ev.dailyScore ?? 0,
@@ -161,7 +161,7 @@ export async function getRatingComparison(req, res) {
             isCriticalViolation: Boolean(q.isCriticalViolation),
             answers: answersForQ,
           });
-        }
+        }  
       }
     }
 
@@ -224,4 +224,4 @@ export async function getRatingComparison(req, res) {
   });
 }
 
-    
+  
