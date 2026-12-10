@@ -61,7 +61,7 @@ export async function getRatingComparison(req, res) {
         gradeCounts: { A: 0, B: 0, C: 0, D: 0 },
         criticalViolationCount: 0,
       });
-    }
+    } 
 
     const stat = evaluatorMonthMap.get(evalId);
     stat.totalEvaluations++;

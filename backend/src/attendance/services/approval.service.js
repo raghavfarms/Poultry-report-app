@@ -197,6 +197,9 @@ export async function getYesterdayExceptions(user, query = {}) {
   const reviewByDateFirmWorker = new Map(
     reviews.map((r) => [`${r.date}:${String(r.firm)}:${String(r.worker)}`, r])
   );
+  const reviewByDateWorker = new Map(
+    reviews.map((r) => [`${r.date}:${String(r.worker)}`, r])
+  );
 
   const items = [];
 
@@ -295,7 +298,10 @@ export async function getYesterdayExceptions(user, query = {}) {
       });
       if (!classification) continue;
 
-      const review = reviewByDateFirmWorker.get(`${targetDate}:${fId}:${String(w._id)}`) || null;
+      const review =
+        reviewByDateFirmWorker.get(`${targetDate}:${fId}:${String(w._id)}`) ||
+        reviewByDateWorker.get(`${targetDate}:${String(w._id)}`) ||
+        null;
       if (review && !includeReviewed) continue;
 
       items.push({

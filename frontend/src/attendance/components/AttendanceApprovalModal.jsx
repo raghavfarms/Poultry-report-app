@@ -229,69 +229,16 @@ export default function AttendanceApprovalModal({
                     </div>
                   </div>
 
-                  {/* Mobile Compact List (< 640px) */}
-                  <div className="divide-y divide-slate-100 sm:hidden">
-                    {groupItems.map((item) => {
-                      const key = `${item.date}:${item.firmId}:${item.workerId}`;
-                      const selected = selections[key] || defaultDecisionForItem(item);
-                      const isRowBusy = busyKey === key || isBatchBusy || busyKey === 'ALL';
-
-                      return (
-                        <div key={key} className="px-2.5 py-2 space-y-1.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="min-w-0">
-                              <div className="text-xs font-bold text-slate-900 truncate">
-                                {item.workerName}
-                              </div>
-                              <div className="text-[10px] text-slate-500 truncate">
-                                {item.workerCode} · {item.firmName}
-                              </div>
-                            </div>
-                            <div className="inline-flex shrink-0 rounded-md border border-slate-200 bg-slate-50 p-0.5 gap-0.5">
-                              {[
-                                { code: 'P', activeClass: 'bg-emerald-600 text-white' },
-                                { code: 'HD', activeClass: 'bg-amber-500 text-white' },
-                                { code: 'A', activeClass: 'bg-rose-600 text-white' },
-                              ].map((opt) => (
-                                <button
-                                  key={opt.code}
-                                  type="button"
-                                  disabled={isRowBusy}
-                                  onClick={() => setRowDecision(key, opt.code)}
-                                  className={`px-2 py-0.5 rounded text-[11px] font-bold whitespace-nowrap cursor-pointer transition ${
-                                    selected === opt.code
-                                      ? opt.activeClass
-                                      : 'text-slate-500 hover:bg-white'
-                                  }`}
-                                >
-                                  {opt.code}
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-
-                          <div className="text-[11px] text-slate-600 truncate">
-                            <span className="font-bold text-slate-800">{item.workedHoursText}</span>
-                            <span className="mx-1 text-slate-400">·</span>
-                            <span>{formatTimeIST(item.dutyIn)}</span>
-                            <span className="mx-1 text-slate-400">→</span>
-                            <span>{formatTimeIST(item.dutyOut)}</span>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  {/* Desktop Clean Table (>= 640px) */}
-                  <div className="hidden sm:block overflow-x-auto">
+                  {/* Clean Responsive Table (same on Mobile & Desktop) */}
+                  <div className="overflow-x-auto">
                     <table className="w-full text-left border-collapse">
                       <thead>
-                        <tr className="border-b border-slate-100 text-[11px] font-bold text-slate-500 bg-slate-50/50">
-                          <th className="py-1.5 px-3">Worker</th>
+                        <tr className="border-b border-slate-100 text-[11px] font-bold text-slate-500 bg-slate-50/50 whitespace-nowrap">
+                          <th className="py-1.5 px-2.5 sm:px-3">Worker</th>
                           <th className="py-1.5 px-2 text-center">Status</th>
                           <th className="py-1.5 px-2 text-center">Login Hr</th>
                           <th className="py-1.5 px-2 text-center">Duty In</th>
-                          <th className="py-1.5 px-3 text-center">Duty Out</th>
+                          <th className="py-1.5 px-2.5 sm:px-3 text-center">Duty Out</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 text-xs">
@@ -302,7 +249,7 @@ export default function AttendanceApprovalModal({
 
                           return (
                             <tr key={key} className="hover:bg-slate-50/70">
-                              <td className="py-1.5 px-3 whitespace-nowrap">
+                              <td className="py-1.5 px-2.5 sm:px-3 whitespace-nowrap">
                                 <div className="font-bold text-slate-900 leading-tight">
                                   {item.workerName}
                                 </div>
@@ -345,7 +292,7 @@ export default function AttendanceApprovalModal({
                                 {formatTimeIST(item.dutyIn)}
                               </td>
 
-                              <td className="py-1.5 px-3 text-center whitespace-nowrap text-slate-600 font-medium">
+                              <td className="py-1.5 px-2.5 sm:px-3 text-center whitespace-nowrap text-slate-600 font-medium">
                                 {formatTimeIST(item.dutyOut)}
                               </td>
                             </tr>
