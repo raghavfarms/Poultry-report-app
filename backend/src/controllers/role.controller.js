@@ -39,6 +39,7 @@ export async function getRoles(req, res) {
               worker_master: ['admin', 'developer', 'office', 'farm_incharge', 'supervisor'].includes(lower),
               attendance_edit: ['admin', 'developer'].includes(lower),
               attendance_autocut: ['admin', 'developer', 'office', 'farm_incharge'].includes(lower),
+              attendance_face_proof: ['admin', 'developer'].includes(lower),
               asset_master: ['admin', 'developer'].includes(lower),
               transport_master: ['admin', 'developer'].includes(lower),
               medicine_master: ['admin', 'developer'].includes(lower),
@@ -83,6 +84,7 @@ export async function createRole(req, res) {
     worker_master: Boolean(req.body.permissions?.worker_master),
     attendance_edit: Boolean(req.body.permissions?.attendance_edit),
     attendance_autocut: Boolean(req.body.permissions?.attendance_autocut),
+    attendance_face_proof: Boolean(req.body.permissions?.attendance_face_proof),
     asset_master: Boolean(req.body.permissions?.asset_master),
     transport_master: Boolean(req.body.permissions?.transport_master),
     medicine_master: Boolean(req.body.permissions?.medicine_master),
@@ -90,6 +92,8 @@ export async function createRole(req, res) {
     attendance_admin_master: Boolean(req.body.permissions?.attendance_admin_master),
     temperature_entry: req.body.permissions?.temperature_entry !== undefined ? Boolean(req.body.permissions.temperature_entry) : true,
     temperature_report: Boolean(req.body.permissions?.temperature_report),
+    performance_comparison: Boolean(req.body.permissions?.performance_comparison),
+    performance_salary_view: Boolean(req.body.permissions?.performance_salary_view),
   };
 
   const moduleFirms = typeof req.body.moduleFirms === 'object' && req.body.moduleFirms !== null
@@ -134,6 +138,7 @@ export async function updateRole(req, res) {
       worker_master: req.body.permissions.worker_master ?? role.permissions.worker_master,
       attendance_edit: req.body.permissions.attendance_edit ?? role.permissions.attendance_edit,
       attendance_autocut: req.body.permissions.attendance_autocut ?? role.permissions.attendance_autocut,
+      attendance_face_proof: req.body.permissions.attendance_face_proof ?? role.permissions.attendance_face_proof,
       asset_master: req.body.permissions.asset_master ?? role.permissions.asset_master,
       transport_master: req.body.permissions.transport_master ?? role.permissions.transport_master,
       medicine_master: req.body.permissions.medicine_master ?? role.permissions.medicine_master,
@@ -141,6 +146,8 @@ export async function updateRole(req, res) {
       attendance_admin_master: req.body.permissions.attendance_admin_master ?? role.permissions.attendance_admin_master,
       temperature_entry: req.body.permissions.temperature_entry ?? role.permissions.temperature_entry,
       temperature_report: req.body.permissions.temperature_report ?? role.permissions.temperature_report,
+      performance_comparison: req.body.permissions.performance_comparison ?? role.permissions.performance_comparison,
+      performance_salary_view: req.body.permissions.performance_salary_view ?? role.permissions.performance_salary_view,
     };
   }
 

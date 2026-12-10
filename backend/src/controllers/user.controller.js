@@ -29,6 +29,7 @@ export async function getUsers(req, res) {
         worker_master: u.permissions?.worker_master ?? true,
         attendance_edit: u.permissions?.attendance_edit ?? (isAdminOrDev ? true : false),
         attendance_autocut: u.permissions?.attendance_autocut ?? (isAdminOrDev ? true : false),
+        attendance_face_proof: u.permissions?.attendance_face_proof ?? (isAdminOrDev ? true : false),
         asset_master: u.permissions?.asset_master ?? (isAdminOrDev ? true : false),
         transport_master: u.permissions?.transport_master ?? (isAdminOrDev ? true : false),
         medicine_master: u.permissions?.medicine_master ?? (isAdminOrDev ? true : false),
@@ -36,6 +37,8 @@ export async function getUsers(req, res) {
         attendance_admin_master: u.permissions?.attendance_admin_master ?? (isAdminOrDev ? true : false),
         temperature_entry: u.permissions?.temperature_entry ?? true,
         temperature_report: u.permissions?.temperature_report ?? (isAdminOrDev ? true : false),
+        performance_comparison: u.permissions?.performance_comparison ?? (isAdminOrDev ? true : false),
+        performance_salary_view: u.permissions?.performance_salary_view ?? (isAdminOrDev ? true : false),
       },
     };
   });
@@ -75,6 +78,7 @@ export async function createUser(req, res) {
     worker_master: req.body.permissions?.worker_master ?? roleDoc?.permissions?.worker_master ?? true,
     attendance_edit: req.body.permissions?.attendance_edit ?? roleDoc?.permissions?.attendance_edit ?? false,
     attendance_autocut: req.body.permissions?.attendance_autocut ?? roleDoc?.permissions?.attendance_autocut ?? false,
+    attendance_face_proof: req.body.permissions?.attendance_face_proof ?? roleDoc?.permissions?.attendance_face_proof ?? false,
     asset_master: req.body.permissions?.asset_master ?? roleDoc?.permissions?.asset_master ?? false,
     transport_master: req.body.permissions?.transport_master ?? roleDoc?.permissions?.transport_master ?? false,
     medicine_master: req.body.permissions?.medicine_master ?? roleDoc?.permissions?.medicine_master ?? false,
@@ -82,6 +86,8 @@ export async function createUser(req, res) {
     attendance_admin_master: req.body.permissions?.attendance_admin_master ?? roleDoc?.permissions?.attendance_admin_master ?? false,
     temperature_entry: req.body.permissions?.temperature_entry ?? roleDoc?.permissions?.temperature_entry ?? true,
     temperature_report: req.body.permissions?.temperature_report ?? roleDoc?.permissions?.temperature_report ?? false,
+    performance_comparison: req.body.permissions?.performance_comparison ?? roleDoc?.permissions?.performance_comparison ?? false,
+    performance_salary_view: req.body.permissions?.performance_salary_view ?? roleDoc?.permissions?.performance_salary_view ?? false,
   };
 
   const passwordHash = await bcrypt.hash(password, 12);
@@ -152,6 +158,7 @@ export async function updateUser(req, res) {
       worker_master: req.body.permissions.worker_master ?? user.permissions.worker_master,
       attendance_edit: req.body.permissions.attendance_edit ?? user.permissions.attendance_edit,
       attendance_autocut: req.body.permissions.attendance_autocut ?? user.permissions.attendance_autocut,
+      attendance_face_proof: req.body.permissions.attendance_face_proof ?? user.permissions.attendance_face_proof,
       asset_master: req.body.permissions.asset_master ?? user.permissions.asset_master,
       transport_master: req.body.permissions.transport_master ?? user.permissions.transport_master,
       medicine_master: req.body.permissions.medicine_master ?? user.permissions.medicine_master,
@@ -159,6 +166,8 @@ export async function updateUser(req, res) {
       attendance_admin_master: req.body.permissions.attendance_admin_master ?? user.permissions.attendance_admin_master,
       temperature_entry: req.body.permissions.temperature_entry ?? user.permissions.temperature_entry,
       temperature_report: req.body.permissions.temperature_report ?? user.permissions.temperature_report,
+      performance_comparison: req.body.permissions.performance_comparison ?? user.permissions.performance_comparison,
+      performance_salary_view: req.body.permissions.performance_salary_view ?? user.permissions.performance_salary_view,
     };
   }
 

@@ -7,7 +7,10 @@ import { objectId, pagination, dateOnly } from '../validation.js';
  */
 export async function listAuditLogs(user, query = {}) {
   const { page, limit, skip } = pagination(query);
-  const filter = { ...firmScope(user, query.firmId) };
+  const filter = {
+    ...firmScope(user, query.firmId),
+    reason: { $not: /^Morning attendance approval:/i },
+  };
 
   if (query.workerId) filter.worker = objectId(query.workerId, 'Worker');
   if (query.entityType) filter.entityType = query.entityType;
@@ -33,5 +36,25 @@ export async function listAuditLogs(user, query = {}) {
       total,
       pages: Math.ceil(total / limit),
     },
+  };
+}
+
+/**
+ * Deletes all audit logs for a given firm on a single IST calendar date.
+ * Strictly restricted to developer role at the route level.
+ */
+export async function deleteAuditLogsByDate(user, payload = {}) {
+  const { firmId, date } = payload;
+  const cleanDate = dateOnly(date, 'Date');
+  const start = new Date(`${cleanDate}T00:00:00+05:30`);
+  const end = new Date(`${cleanDate}T23:59:59.999+05:30`);
+  const filter = {
+    ...firmScope(user, firmId),
+    createdAt: { $gte: start, $lte: end },
+  };
+  const res = await AttendanceAuditLog.deleteMany(filter);
+  return {
+    deletedCount: res.deletedCount || 0,
+    message: `Erased ${res.deletedCount || 0} audit log(s) for ${cleanDate}.`,
   };
 }

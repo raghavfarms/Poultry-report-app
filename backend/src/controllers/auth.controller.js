@@ -19,17 +19,21 @@ const publicUser = (user) => {
     firms: (user.firms || []).map((firm) => String(firm._id || firm)),
     moduleFirms: user.moduleFirms || {},
     allowedModules: userModules,
+    attendanceMorningAlert: Boolean(user.attendanceMorningAlert),
     permissions: {
       attendance_scan: user.permissions?.attendance_scan ?? true,
       attendance_report: user.permissions?.attendance_report ?? (isAdminOrDev ? true : false),
       worker_master: user.permissions?.worker_master ?? true,
       attendance_edit: user.permissions?.attendance_edit ?? (isAdminOrDev ? true : false),
       attendance_autocut: user.permissions?.attendance_autocut ?? (isAdminOrDev ? true : false),
+      attendance_face_proof: user.permissions?.attendance_face_proof ?? (isAdminOrDev ? true : false),
       asset_master: user.permissions?.asset_master ?? (isAdminOrDev ? true : false),
       transport_master: user.permissions?.transport_master ?? (isAdminOrDev ? true : false),
       medicine_master: user.permissions?.medicine_master ?? (isAdminOrDev ? true : false),
       medicine_transfer: user.permissions?.medicine_transfer ?? (isAdminOrDev ? true : false),
       attendance_admin_master: user.permissions?.attendance_admin_master ?? (isAdminOrDev ? true : false),
+      performance_comparison: user.permissions?.performance_comparison ?? (isAdminOrDev ? true : false),
+      performance_salary_view: user.permissions?.performance_salary_view ?? (isAdminOrDev ? true : false),
     },
   };
 };

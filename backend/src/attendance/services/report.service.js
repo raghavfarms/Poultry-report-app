@@ -3,11 +3,44 @@ import Worker from '../models/Worker.js';
 import WorkLocation from '../models/WorkLocation.js';
 import WorkerDeployment from '../models/WorkerDeployment.js';
 import AttendanceSession from '../models/AttendanceSession.js';
+import AttendancePunchPhoto from '../models/AttendancePunchPhoto.js';
 import AttendanceAuditLog from '../models/AttendanceAuditLog.js';
 import { firmScope, sortFirms } from '../authorization.js';
 import { objectId, dateOnly } from '../validation.js';
 import { indiaDateString, formatWorkedHours, autoCutExpiredSessions } from './attendance.service.js';
 import { notFoundError, badRequest } from '../../utils/http.js';
+
+/**
+ * Merges active workers with any inactive workers who still have qualifying sessions
+ * in the queried date/month, keeping reports accurate until the next month.
+ */
+async function mergeInactiveWorkersWithSessions(firmObjectId, activeWorkers, sessions, sessionFilterFn = () => true) {
+  const activeIds = new Set(activeWorkers.map((w) => String(w._id)));
+  const missingIds = [];
+  const seenMissing = new Set();
+
+  for (const sess of sessions) {
+    if (!sess.worker || !sessionFilterFn(sess)) continue;
+    const wId = String(sess.worker);
+    if (!activeIds.has(wId) && !seenMissing.has(wId)) {
+      seenMissing.add(wId);
+      missingIds.push(sess.worker);
+    }
+  }
+
+  if (missingIds.length === 0) return activeWorkers;
+
+  const inactiveWorkers = await Worker.find({ firm: firmObjectId, _id: { $in: missingIds } })
+    .select('fullName workerCode designation dateOfJoining createdAt active')
+    .populate('designation', 'name')
+    .lean();
+
+  if (inactiveWorkers.length === 0) return activeWorkers;
+
+  return [...activeWorkers, ...inactiveWorkers].sort((a, b) =>
+    String(a.workerCode || '').localeCompare(String(b.workerCode || ''))
+  );
+}
 
 /**
  * Calculates a sorting rank for work locations ensuring:
@@ -87,9 +120,9 @@ export async function getDailyAttendanceReport(user, query = {}) {
   await autoCutExpiredSessions(firmObjectId, now);
 
   // 3. Parallel fetch of workers, deployments, attendance sessions, and active work locations
-  const [workers, deployments, sessions, workLocations] = await Promise.all([
+  const [activeWorkers, deployments, sessions, workLocations] = await Promise.all([
     Worker.find({ firm: firmObjectId, active: true })
-      .select('fullName workerCode designation dateOfJoining createdAt')
+      .select('fullName workerCode designation dateOfJoining createdAt active')
       .populate('designation', 'name')
       .sort({ workerCode: 1 })
       .lean(),
@@ -107,6 +140,24 @@ export async function getDailyAttendanceReport(user, query = {}) {
       .select('name type order')
       .lean(),
   ]);
+
+  const workers = await mergeInactiveWorkersWithSessions(firmObjectId, activeWorkers, sessions);
+
+  const canViewFaceProof = ['admin', 'developer'].includes(user?.role) || (
+    Array.isArray(user?.allowedModules) &&
+    user.allowedModules.includes('attendance') &&
+    user?.permissions?.attendance_face_proof === true
+  );
+  const sessionsWithPhotos = new Set();
+  if (canViewFaceProof && sessions.length > 0) {
+    const sessionIds = sessions.map((s) => s._id);
+    const photoDocs = await AttendancePunchPhoto.find({ sessionId: { $in: sessionIds } })
+      .select('sessionId')
+      .lean();
+    for (const p of photoDocs) {
+      sessionsWithPhotos.add(String(p.sessionId));
+    }
+  }
 
   const locationById = new Map();
   const locationByName = new Map();
@@ -257,6 +308,7 @@ export async function getDailyAttendanceReport(user, query = {}) {
       source: latestSession?.inEvent?.source || (workerSessions.length ? 'MANUAL' : '—'),
       inLocation: inLoc,
       outLocation: outLoc,
+      hasPunchPhotos: canViewFaceProof ? workerSessions.some((s) => sessionsWithPhotos.has(String(s._id))) : false,
       remarks: workerSessions.map((s) => s.remarks).filter(Boolean).join('; ') || '',
     });
   }
@@ -344,9 +396,9 @@ export async function getMonthlyAttendanceSummary(user, query = {}) {
   const daysInMonth = new Date(year, month, 0).getDate();
 
   // Parallel fetch workers, deployments, and month's sessions
-  const [workers, deployments, sessions, correctionCounts] = await Promise.all([
+  const [activeWorkers, deployments, sessions, correctionCounts] = await Promise.all([
     Worker.find({ firm: firmObjectId, active: true })
-      .select('fullName workerCode designation dateOfJoining createdAt')
+      .select('fullName workerCode designation dateOfJoining createdAt active')
       .populate('designation', 'name')
       .sort({ workerCode: 1 })
       .lean(),
@@ -358,13 +410,21 @@ export async function getMonthlyAttendanceSummary(user, query = {}) {
     AttendanceSession.find({
       firm: firmObjectId,
       date: { $regex: `^${targetMonth}-` },
-    }).select('worker date dutyIn dutyOut workedMinutes status').lean(),
+    }).select('worker date dutyIn dutyOut workedMinutes status workLocation workLocationNameSnapshot designationNameSnapshot').lean(),
     AttendanceAuditLog.aggregate([
       { $match: { firm: firmObjectId, entityType: 'ATTENDANCE_SESSION', action: 'CORRECTION',
         'newValue.date': { $gte: targetMonth + '-01', $lte: targetMonth + '-' + String(daysInMonth).padStart(2, '0') } } },
       { $group: { _id: '$worker', count: { $sum: 1 } } },
     ]),
   ]);
+
+  // Include inactive workers who attended at least 1 day in targetMonth; they drop off automatically next month.
+  const workers = await mergeInactiveWorkersWithSessions(
+    firmObjectId,
+    activeWorkers,
+    sessions,
+    (sess) => sess.status === 'PRESENT' || (sess.workedMinutes || 0) > 0 || Boolean(sess.dutyIn)
+  );
   const editCounts = new Map(correctionCounts.map(item => [String(item._id), item.count]));
 
   const deploymentByWorker = new Map();
@@ -389,13 +449,22 @@ export async function getMonthlyAttendanceSummary(user, query = {}) {
   for (const worker of workers) {
     const workerIdStr = String(worker._id);
     const deployment = deploymentByWorker.get(workerIdStr);
-    const workLocationId = deployment?.workLocation ? String(deployment.workLocation) : null;
-    const workLocationName = deployment?.workLocationNameSnapshot || 'None';
-    const designationName = worker.designation?.name || deployment?.designationNameSnapshot || '—';
+    const sessionsForWorker = workerSessions.get(workerIdStr) || new Map();
+    const latestMonthSession = Array.from(sessionsForWorker.values()).flat().pop() || null;
+    const workLocationId = deployment?.workLocation
+      ? String(deployment.workLocation)
+      : (latestMonthSession?.workLocation ? String(latestMonthSession.workLocation) : null);
+    const workLocationName = deployment?.workLocationNameSnapshot || latestMonthSession?.workLocationNameSnapshot || 'None';
+    const designationName = worker.designation?.name || deployment?.designationNameSnapshot || latestMonthSession?.designationNameSnapshot || '—';
 
     const effectiveJoining = worker.dateOfJoining
       || (deployment?.effectiveFrom ? indiaDateString(deployment.effectiveFrom) : null)
       || (worker.createdAt ? indiaDateString(worker.createdAt) : null);
+
+    // If worker had not joined yet in targetMonth and has no sessions in that month, exclude them
+    if (effectiveJoining && targetMonth < effectiveJoining.slice(0, 7) && sessionsForWorker.size === 0) {
+      continue;
+    }
 
     if (query.workLocationId && workLocationId !== String(query.workLocationId)) {
       continue;
@@ -408,7 +477,16 @@ export async function getMonthlyAttendanceSummary(user, query = {}) {
       }
     }
 
-    const sessionsForWorker = workerSessions.get(workerIdStr) || new Map();
+    let lastAttendedDate = null;
+    if (worker.active === false) {
+      for (const [dateKey, daySessions] of sessionsForWorker.entries()) {
+        const attended = daySessions.some((s) => s.status === 'PRESENT' || (s.workedMinutes || 0) >= 235);
+        if (attended && (!lastAttendedDate || dateKey > lastAttendedDate)) {
+          lastAttendedDate = dateKey;
+        }
+      }
+    }
+
     const days = {};
     let presentDays = 0;
     let absentDays = 0;
@@ -450,6 +528,8 @@ export async function getMonthlyAttendanceSummary(user, query = {}) {
         days[dayStr] = '—'; // Not joined yet
       } else if (fullDateStr > todayDate) {
         days[dayStr] = '—'; // Future date
+      } else if (worker.active === false && (!lastAttendedDate || fullDateStr > lastAttendedDate)) {
+        days[dayStr] = '—'; // Inactive worker: show dash only after their last attended day
       } else {
         days[dayStr] = 'A'; // Absent after joining
         absentDays += 1;
