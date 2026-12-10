@@ -93,9 +93,20 @@ export async function getLocations(req, res, next) {
     }
 
     const findResult = MedicineLocation.find(query);
-    const records = typeof findResult.sort === 'function'
-      ? await findResult.sort({ createdAt: 1, name: 1 }).lean()
-      : (typeof findResult.lean === 'function' ? await findResult.lean() : await findResult);
+    const [records, removedRecords] = await Promise.all([
+      typeof findResult.sort === 'function'
+        ? findResult.sort({ createdAt: 1, name: 1 }).lean()
+        : (typeof findResult.lean === 'function' ? findResult.lean() : findResult),
+      mongoose.connection?.readyState === 1 && MedicineLocation.find
+        ? MedicineLocation.find({ ...(query.farm ? { farm: query.farm } : {}), removed: true }).select('nameKey').lean()
+        : Promise.resolve([]),
+    ]);
+
+    const removedKeys = new Set(
+      (Array.isArray(removedRecords) ? removedRecords : [])
+        .map((r) => r?.nameKey)
+        .filter(Boolean)
+    );
 
     // Also include any distinct sheds from MedicineIssue within the same farm scope
     let issueSheds = [];
@@ -115,11 +126,12 @@ export async function getLocations(req, res, next) {
     const seen = new Set();
     const result = [];
 
-    const addLocation = (loc) => {
+    const addLocation = (loc, skipIfRemoved = false) => {
       if (!loc || typeof loc !== 'string') return;
       const trimmed = loc.trim().replace(/\s+/g, ' ');
       if (!trimmed || RESERVED_NAMES.has(trimmed.toLowerCase())) return;
       const key = trimmed.toLowerCase();
+      if (skipIfRemoved && removedKeys.has(key)) return;
       if (!seen.has(key)) {
         seen.add(key);
         result.push(trimmed);
@@ -128,12 +140,12 @@ export async function getLocations(req, res, next) {
 
     if (Array.isArray(records)) {
       for (const r of records) {
-        if (r?.name) addLocation(r.name);
+        if (r?.name) addLocation(r.name, false);
       }
     }
     if (Array.isArray(issueSheds)) {
       for (const s of issueSheds) {
-        addLocation(s);
+        addLocation(s, true);
       }
     }
 
@@ -160,17 +172,13 @@ export async function removeLocation(req, res, next) {
 
     const farmId = await extractFarmId(req);
     const nameKey = name.toLowerCase();
-    const matchFilter = farmId ? { nameKey, farm: farmId } : { nameKey };
+    const matchFilter = farmId ? { nameKey, farm: farmId } : { nameKey, farm: null };
 
-    const doc = await MedicineLocation.findOneAndUpdate(
+    await MedicineLocation.findOneAndUpdate(
       matchFilter,
-      { $set: { removed: true } },
-      { new: true }
+      { $set: { name, nameKey, farm: farmId || null, removed: true } },
+      { upsert: true, new: true, setDefaultsOnInsert: true }
     );
-
-    if (!doc) {
-      return res.status(404).json({ success: false, error: 'Location not found' });
-    }
 
     return res.status(200).json({ success: true, message: 'Location removed successfully' });
   } catch (err) {
