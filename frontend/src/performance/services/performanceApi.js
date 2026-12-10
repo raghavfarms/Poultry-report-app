@@ -111,6 +111,13 @@ export async function getMonthlySalarySummary(params = {}) {
   return api(`/performance/salary/summary?${query}`);
 }
 
+export async function reviewPenaltyTransaction(id, data) {
+  return api(`/performance/penalties/${id}/review`, {
+    method: 'POST',
+    body: data,
+  });
+}
+
 export async function updateWorkerGrade(data) {
   return api('/performance/grade/edit', {
     method: 'POST',

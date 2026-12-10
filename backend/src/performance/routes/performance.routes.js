@@ -22,9 +22,8 @@ import {
 import { getRatingComparison } from '../controllers/comparison.controller.js';
 import {
   getMonthlySalarySummary,
-  updateSalaryRevision,
+  reviewPenaltyTransaction,
   recordSalaryPayment,
-  updateWorkerGrade,
 } from '../controllers/salary.controller.js';
 
 const router = express.Router();
@@ -35,6 +34,18 @@ function dailyAccessOnly(req, res, next) {
     return next();
   }
   return res.status(403).json({ message: 'Daily Worker Register access is not enabled for this account.' });
+}
+
+// Middleware: Verify performance Tab 2 (Workers & Salary) view permission
+function salaryViewAccessOnly(req, res, next) {
+  if (
+    ['admin', 'developer'].includes(req.user?.role) ||
+    req.user?.permissions?.performance_salary === true ||
+    req.user?.permissions?.performance_salary_view === true
+  ) {
+    return next();
+  }
+  return res.status(403).json({ message: 'Performance Salary view access required.' });
 }
 
 // Middleware: Verify performance salary management permission
@@ -91,15 +102,10 @@ router.post('/worker-grade/baseline', adminOnly, setWorkerBaselineGrade);
 router.get('/evaluations/comparison', adminOnly, getRatingComparison);
 
 // ==========================================
-// 4. TAB 3: WORKERS & SALARY (Admin Only or performance_salary)
+// 4. TAB 2: WORKERS & FIXED SALARY
 // ==========================================
-// Direct table of all workers with monthly grades & salary increments
-router.get('/salary/summary', salaryAccessOnly, getMonthlySalarySummary);
-// Override / Edit worker grade
-router.post('/grade/edit', salaryAccessOnly, updateWorkerGrade);
-// Approve or Reject proposed salary increment
-router.post('/salary/revision', salaryAccessOnly, updateSalaryRevision);
-// Record monthly salary payment (around 22nd)
+router.get('/salary/summary', salaryViewAccessOnly, getMonthlySalarySummary);
+router.post('/penalties/:id/review', salaryAccessOnly, reviewPenaltyTransaction);
 router.post('/salary/payment', salaryAccessOnly, recordSalaryPayment);
 
 export default router;

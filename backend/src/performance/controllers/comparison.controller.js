@@ -147,7 +147,7 @@ export async function getRatingComparison(req, res) {
         const answersForQ = evaluatorSubmissions.map((s) => {
           const matched = s.answers.find((ans) => String(ans.questionId) === qId);
           return {
-            evaluatorName: s.evaluatorName,
+            evaluatorName: s.evaluatorName,   
             evaluatorRole: s.evaluatorRole,
             answer: matched?.answer || 'YES',            
           };
@@ -182,7 +182,7 @@ export async function getRatingComparison(req, res) {
       if (hasOpenSession || totalMins >= 475) {
         attendanceStatus = 'PRESENT';
       } else if (totalMins >= 235) {
-        attendanceStatus = 'HALF_DAY';
+        attendanceStatus = 'HALF_DAY'; 
       } else {
         attendanceStatus = 'ABSENT';
       }
@@ -224,3 +224,4 @@ export async function getRatingComparison(req, res) {
   });
 }
 
+    
