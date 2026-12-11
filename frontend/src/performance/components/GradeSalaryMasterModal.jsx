@@ -1,116 +1,96 @@
 import { useState, useEffect } from 'react';
-import { getGradeSalaryConfig, updateGradeSalaryConfig } from '../services/performanceApi.js';
-import { Spinner, Alert } from '../../components/Ui.jsx';
+import {
+  getGradeSalaryConfig,
+  updateGradeSalaryConfig,
+  translateQuestion,
+} from '../services/performanceApi.js';
+import { Spinner, Alert, primaryButton, secondaryButton } from '../../components/Ui.jsx';
 
 export default function GradeSalaryMasterModal({ isOpen, onClose }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [activeTab, setActiveTab] = useState('salary');
 
-  // Active Tab: 'grades' (Cutoff Rules) or 'salaries' (Unique Category Salaries)
-  const [activeTab, setActiveTab] = useState('grades');
-
-  // Deduplicated Job Categories (Supervisor, Night Guard, Female Worker, etc.)
-  const [categories, setCategories] = useState([]);
-  const [categorySearch, setCategorySearch] = useState('');
-
-  // Map of categoryKey -> { gradeA, gradeB, gradeC, gradeD }
-  const [categorySalaries, setCategorySalaries] = useState({});
-
-  // Default fallback monthly salary per grade
-  const [salaries, setSalaries] = useState({
-    gradeA: 11500,
-    gradeB: 10500,
-    gradeC: 9500,
-    gradeD: 0,
+  const [salaryScale, setSalaryScale] = useState({
+    dutyDayThreshold: 25,
+    maleWorker: { fullSalary: 12000, belowThresholdSalary: 10500 },
+    femaleWorker: { fullSalary: 9000, belowThresholdSalary: 7500 },
+    aiSupervisor: { fullSalary: 15000, belowThresholdSalary: 14000 },
   });
 
-  // Admin configurable percentage thresholds (A = 85%, B = 77%, C = 50%, D < 50%)
-  const [percentages, setPercentages] = useState({
-    gradeA: 85,
-    gradeB: 77,
-    gradeC: 50,
+  const [issuePolicy, setIssuePolicy] = useState({
+    reportingDeadline: '08:15',
+    latePenaltyAmount: 50,
+    lunchWithoutInformingPenaltyDays: 2,
+    alcoholPenaltyDays: 3,
+    lateDutyRelaxationMinutes: 60,
   });
+  const [relaxationHHMM, setRelaxationHHMM] = useState('01:00');
+  const [issueQuestions, setIssueQuestions] = useState([]);
+  const [newHinglish, setNewHinglish] = useState('');
+  const [newHindi, setNewHindi] = useState('');
+  const [newPenaltyDays, setNewPenaltyDays] = useState(0);
+  const [newForAbsent, setNewForAbsent] = useState(false);
+  const [translating, setTranslating] = useState(false);
 
-  // Dynamic variable questions summary
-  const [summary, setSummary] = useState({
-    totalQuestions: 9,
-    totalWeight: 9,
-    gradeA: { minScore: 8, maxScore: 9 },
-    gradeB: { minScore: 7, maxScore: 7 },
-    gradeC: { minScore: 5, maxScore: 6 },
-    gradeD: { minScore: 0, maxScore: 4 },
-  });
+  const formatMinutesToHHMM = (totalMins) => {
+    const safe = Math.max(0, Number(totalMins) || 0);
+    const hh = String(Math.floor(safe / 60)).padStart(2, '0');
+    const mm = String(safe % 60).padStart(2, '0');
+    return `${hh}:${mm}`;
+  };
+
+  const parseHHMMToMinutes = (val) => {
+    const match = String(val || '').trim().match(/^(\d{1,2}):(\d{1,2})$/);
+    if (!match) return null;
+    const hh = Number(match[1]);
+    const mm = Number(match[2]);
+    if (mm > 59 || hh > 23) return null;
+    return hh * 60 + mm;
+  };
 
   const fetchConfig = async () => {
     setLoading(true);
     setError('');
     try {
       const res = await getGradeSalaryConfig();
-      
-      const catList = res.categories || [];
-      setCategories(catList);
-
-      if (res.config?.gradeSalaries) {
-        setSalaries({
-          gradeA: res.config.gradeSalaries.gradeA ?? 11500,
-          gradeB: res.config.gradeSalaries.gradeB ?? 10500,
-          gradeC: res.config.gradeSalaries.gradeC ?? 9500,
-          gradeD: res.config.gradeSalaries.gradeD ?? 0,
+      const s = res.config?.fixedSalaryScale;
+      if (s) {
+        setSalaryScale({
+          dutyDayThreshold: s.dutyDayThreshold ?? 25,
+          maleWorker: {
+            fullSalary: s.maleWorker?.fullSalary ?? 12000,
+            belowThresholdSalary: s.maleWorker?.belowThresholdSalary ?? 10500,
+          },
+          femaleWorker: {
+            fullSalary: s.femaleWorker?.fullSalary ?? 9000,
+            belowThresholdSalary: s.femaleWorker?.belowThresholdSalary ?? 7500,
+          },
+          aiSupervisor: {
+            fullSalary: s.aiSupervisor?.fullSalary ?? 15000,
+            belowThresholdSalary: s.aiSupervisor?.belowThresholdSalary ?? 14000,
+          },
         });
       }
-
-      // Populate category salaries map: { [categoryKey]: { gradeA, gradeB, ... } }
-      const salaryMap = {};
-      
-      // 1. From saved categorySalaries
-      (res.config?.categorySalaries || []).forEach((cs) => {
-        if (cs.categoryKey) {
-          salaryMap[cs.categoryKey] = {
-            gradeA: cs.gradeA ?? 11500,
-            gradeB: cs.gradeB ?? 10500,
-            gradeC: cs.gradeC ?? 9500,
-            gradeD: cs.gradeD ?? 0,
-          };
-        }
-      });
-
-      // 2. From saved designationSalaries (backward compatibility)
-      if (res.config?.designationSalaries?.length) {
-        catList.forEach((cat) => {
-          if (!salaryMap[cat.categoryKey]) {
-            const match = res.config.designationSalaries.find((ds) =>
-              (cat.designationIds || []).some((id) => String(id) === String(ds.designation?._id || ds.designation))
-            );
-            if (match) {
-              salaryMap[cat.categoryKey] = {
-                gradeA: match.gradeA ?? 11500,
-                gradeB: match.gradeB ?? 10500,
-                gradeC: match.gradeC ?? 9500,
-                gradeD: match.gradeD ?? 0,
-              };
-            }
-          }
+      const p = res.config?.issuePolicy;
+      if (p) {
+        const relaxMins = p.lateDutyRelaxationMinutes ?? 60;
+        setIssuePolicy({
+          reportingDeadline: p.reportingDeadline || '08:15',
+          latePenaltyAmount: p.latePenaltyAmount ?? 50,
+          lunchWithoutInformingPenaltyDays: p.lunchWithoutInformingPenaltyDays ?? 2,
+          alcoholPenaltyDays: p.alcoholPenaltyDays ?? 3,
+          lateDutyRelaxationMinutes: relaxMins,
         });
+        setRelaxationHHMM(formatMinutesToHHMM(relaxMins));
       }
-
-      setCategorySalaries(salaryMap);
-
-      if (res.config?.gradeRules) {
-        setPercentages({
-          gradeA: res.config.gradeRules.gradeA?.minPercentage || 85,
-          gradeB: res.config.gradeRules.gradeB?.minPercentage || 77,
-          gradeC: (res.config.gradeRules.gradeC?.minPercentage > 0)
-            ? res.config.gradeRules.gradeC.minPercentage
-            : 50,
-        });
-      }
-      if (res.questionSummary) {
-        setSummary(res.questionSummary);
+      if (Array.isArray(res.config?.issueQuestions)) {
+        setIssueQuestions(res.config.issueQuestions);
       }
     } catch (err) {
-      setError(err.message || 'Failed to load salary configuration.');
+      setError(err.message || 'Failed to load salary & policy configuration.');
     } finally {
       setLoading(false);
     }
@@ -124,487 +104,413 @@ export default function GradeSalaryMasterModal({ isOpen, onClose }) {
     }
   }, [isOpen]);
 
-  // Live dynamic point calculations based on total weight and configured percentages
-  const totalWeight = summary.totalWeight || 9;
-  const percentA = Number(percentages.gradeA) || 0;
-  const percentB = Number(percentages.gradeB) || 0;
-  const percentC = Number(percentages.gradeC) || 0;
-  const calculatedMinA = Math.round(totalWeight * (percentA / 100));
-  const calculatedMinB = Math.round(totalWeight * (percentB / 100));
-  const calculatedMaxB = Math.max(calculatedMinB, calculatedMinA - 1);
-  const calculatedMinC = Math.round(totalWeight * (percentC / 100));
-  const calculatedMaxC = Math.max(calculatedMinC, calculatedMinB - 1);
-  const calculatedMaxD = Math.max(0, calculatedMinC - 1);
-
-  const handleSalaryChange = (categoryKey, gradeKey, value) => {
-    setCategorySalaries((prev) => ({
-      ...prev,
-      [categoryKey]: {
-        gradeA: prev[categoryKey]?.gradeA ?? salaries.gradeA,
-        gradeB: prev[categoryKey]?.gradeB ?? salaries.gradeB,
-        gradeC: prev[categoryKey]?.gradeC ?? salaries.gradeC,
-        gradeD: prev[categoryKey]?.gradeD ?? 0,
-        [gradeKey]: value,
-      },
-    }));
-  };
-
   const handleSave = async (e) => {
     e.preventDefault();
-    if (percentA <= percentB) {
-      setError('Grade A percentage must be strictly higher than Grade B percentage.');
+    const parsedRelaxMins = parseHHMMToMinutes(relaxationHHMM);
+    if (parsedRelaxMins === null) {
+      setError('Late-Night Duty Relaxation must be in HH:MM format (e.g., 01:00 or 02:30).');
       return;
     }
-    if (percentB <= percentC) {
-      setError('Grade B percentage must be strictly higher than Grade C percentage.');
-      return;
-    }
-    if (percentC <= 0) {
-      setError('Grade C percentage must be greater than 0%.');
-      return;
-    }
-
     setSaving(true);
     setError('');
     setSuccess('');
     try {
-      // 1. Build category salaries payload
-      const formattedCategorySalaries = categories.map((c) => {
-        const s = categorySalaries[c.categoryKey] || {};
-        return {
-          categoryKey: c.categoryKey,
-          categoryName: c.categoryName,
-          gradeA: Number(s.gradeA ?? salaries.gradeA),
-          gradeB: Number(s.gradeB ?? salaries.gradeB),
-          gradeC: Number(s.gradeC ?? salaries.gradeC),
-          gradeD: Number(s.gradeD ?? 0),
-        };
-      });
-
-      // 2. Map to underlying designation IDs across Raghav & Sanjana for complete backward compatibility
-      const formattedDesignationSalaries = [];
-      categories.forEach((c) => {
-        const s = categorySalaries[c.categoryKey] || {};
-        (c.designationIds || []).forEach((dId) => {
-          formattedDesignationSalaries.push({
-            designation: dId,
-            designationName: c.categoryName,
-            gradeA: Number(s.gradeA ?? salaries.gradeA),
-            gradeB: Number(s.gradeB ?? salaries.gradeB),
-            gradeC: Number(s.gradeC ?? salaries.gradeC),
-            gradeD: Number(s.gradeD ?? 0),
-          });
-        });
-      });
-
       await updateGradeSalaryConfig({
-        gradeSalaries: {
-          gradeA: Number(salaries.gradeA),
-          gradeB: Number(salaries.gradeB),
-          gradeC: Number(salaries.gradeC),
-          gradeD: Number(salaries.gradeD ?? 0),
-        },
-        categorySalaries: formattedCategorySalaries,
-        designationSalaries: formattedDesignationSalaries,
-        gradeRules: {
-          gradeA: {
-            minPercentage: percentA,
-            minScore: calculatedMinA,
-            maxScore: totalWeight,
-            numericalPoints: totalWeight,
+        fixedSalaryScale: {
+          dutyDayThreshold: Number(salaryScale.dutyDayThreshold) || 25,
+          maleWorker: {
+            fullSalary: Number(salaryScale.maleWorker.fullSalary) || 0,
+            belowThresholdSalary: Number(salaryScale.maleWorker.belowThresholdSalary) || 0,
           },
-          gradeB: {
-            minPercentage: percentB,
-            minScore: calculatedMinB,
-            maxScore: calculatedMaxB,
-            numericalPoints: calculatedMinB,
+          femaleWorker: {
+            fullSalary: Number(salaryScale.femaleWorker.fullSalary) || 0,
+            belowThresholdSalary: Number(salaryScale.femaleWorker.belowThresholdSalary) || 0,
           },
-          gradeC: {
-            minPercentage: percentC,
-            minScore: calculatedMinC,
-            maxScore: calculatedMaxC,
-            numericalPoints: calculatedMinC,
-          },
-          gradeD: {
-            minPercentage: 0,
-            minScore: 0,
-            maxScore: calculatedMaxD,
-            numericalPoints: 0,
+          aiSupervisor: {
+            fullSalary: Number(salaryScale.aiSupervisor.fullSalary) || 0,
+            belowThresholdSalary: Number(salaryScale.aiSupervisor.belowThresholdSalary) || 0,
           },
         },
-        criticalViolationGrade: 'D',
+        issuePolicy: {
+          reportingDeadline: issuePolicy.reportingDeadline || '08:15',
+          latePenaltyAmount: Number(issuePolicy.latePenaltyAmount) || 0,
+          lunchWithoutInformingPenaltyDays: Number(issuePolicy.lunchWithoutInformingPenaltyDays) || 0,
+          alcoholPenaltyDays: Number(issuePolicy.alcoholPenaltyDays) || 0,
+          lateDutyRelaxationMinutes: parsedRelaxMins,
+        },
+        issueQuestions,
       });
-      setSuccess('Settings saved successfully!');
-      setTimeout(() => {
-        onClose();
-      }, 800);
+      setSuccess('Fixed Salary & Policy settings saved successfully.');
     } catch (err) {
-      setError(err.message || 'Failed to save salary configuration.');
+      setError(err.message || 'Failed to save configuration.');
     } finally {
       setSaving(false);
     }
   };
 
-  const EXCLUDED_CATEGORIES = new Set([
-    'accountant',
-    'developer',
-    'head',
-    'main & cleaning worker',
-    'cleaning worker',
-    'management',
-    'outside worker',
-    'support staff',
-    'plumber',
-    'organics worker',
-    'organic worker',
-  ]);
+  useEffect(() => {
+    const text = newHinglish.trim();
+    if (!text) {
+      setNewHindi('');
+      setNewForAbsent(false);
+      return;
+    }
+    if (/छुट्टी|chhutti|chutti|absent/i.test(text)) {
+      setNewForAbsent(true);
+    }
+    const timer = setTimeout(async () => {
+      setTranslating(true);
+      try {
+        const res = await translateQuestion(text);
+        if (res?.text) {
+          setNewHindi(res.text);
+        }
+      } catch {
+        // Ignore transient translation errors; user can still edit Hindi text directly
+      } finally {
+        setTranslating(false);
+      }
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [newHinglish]);
 
-  const filteredCategories = categories.filter((c) =>
-    !EXCLUDED_CATEGORIES.has((c.categoryName || '').toLowerCase()) &&
-    (c.categoryName || '').toLowerCase().includes(categorySearch.toLowerCase())
-  );
+  const handleAddQuestion = async () => {
+    const hinglish = newHinglish.trim();
+    let hindi = newHindi.trim();
+    if (!hinglish && !hindi) return;
+    if (!hindi && hinglish) {
+      setTranslating(true);
+      try {
+        const res = await translateQuestion(hinglish);
+        hindi = res?.text || hinglish;
+      } catch {
+        hindi = hinglish;
+      } finally {
+        setTranslating(false);
+      }
+    }
+    setIssueQuestions((prev) => [
+      ...prev,
+      {
+        key: `CUSTOM_${Date.now()}`,
+        questionText: hindi,
+        penaltyDays: Number(newPenaltyDays) || 0,
+        penaltyAmount: 0,
+        forAbsent: Boolean(newForAbsent) || /छुट्टी|chhutti|chutti/i.test(hindi),
+        active: true,
+      },
+    ]);
+    setNewHinglish('');
+    setNewHindi('');
+    setNewPenaltyDays(0);
+    setNewForAbsent(false);
+  };
 
   if (!isOpen) return null;
 
+  const categories = [
+    { key: 'maleWorker', label: 'Male Worker' },
+    { key: 'femaleWorker', label: 'Female Worker' },
+    { key: 'aiSupervisor', label: 'Supervisor' },
+  ];
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-3 backdrop-blur-xs">
-      <div className={`relative flex w-full ${activeTab === 'salaries' ? 'max-w-3xl' : 'max-w-[560px]'} max-h-[92vh] flex-col rounded-xl bg-white shadow-2xl overflow-hidden transition-all duration-200`}>
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-200 px-4 py-2.5 shrink-0 bg-white">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
+      <div className="w-full max-w-lg max-h-[90vh] flex flex-col rounded-2xl bg-white shadow-2xl overflow-hidden">
+        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5 shrink-0">
           <div>
-            <h2 className="text-sm font-bold text-slate-900">Performance Master Settings</h2>
-            <p className="text-[11px] text-slate-500">Configure grade percentage cutoffs and standardized category salary scales.</p>
+            <h2 className="text-base font-bold text-slate-900">Fixed Salary & Policy Master</h2>
+            <p className="text-[11px] text-slate-500">
+              Configure fixed monthly salary scales and daily issue penalty rules.
+            </p>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 text-sm cursor-pointer"
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 cursor-pointer"
           >
             ✕
           </button>
         </div>
 
-        {/* Tab Navigation Bar */}
-        <div className="flex border-b border-slate-200 bg-slate-50/80 px-4 pt-1.5 gap-2 shrink-0">
+        {/* Sub-tabs */}
+        <div className="flex overflow-x-auto whitespace-nowrap border-b border-slate-200 bg-slate-50/70 px-3 sm:px-5 shrink-0">
           <button
             type="button"
-            onClick={() => setActiveTab('grades')}
-            className={`flex items-center gap-1.5 pb-2 px-3 text-xs font-bold border-b-2 transition-all cursor-pointer ${
-              activeTab === 'grades'
-                ? 'border-emerald-600 text-emerald-700 bg-white rounded-t-md shadow-xs'
+            onClick={() => setActiveTab('salary')}
+            className={`border-b-2 px-3 py-2 text-xs font-bold transition cursor-pointer ${
+              activeTab === 'salary'
+                ? 'border-emerald-600 text-emerald-700'
                 : 'border-transparent text-slate-500 hover:text-slate-800'
             }`}
           >
-            <span>📊</span>
-            <span>Grade Rules (Cutoffs)</span>
+            💰 Fixed Salary Structure
           </button>
           <button
             type="button"
-            onClick={() => setActiveTab('salaries')}
-            className={`flex items-center gap-1.5 pb-2 px-3 text-xs font-bold border-b-2 transition-all cursor-pointer ${
-              activeTab === 'salaries'
-                ? 'border-emerald-600 text-emerald-700 bg-white rounded-t-md shadow-xs'
+            onClick={() => setActiveTab('policy')}
+            className={`border-b-2 px-3 py-2 text-xs font-bold transition cursor-pointer ${
+              activeTab === 'policy'
+                ? 'border-emerald-600 text-emerald-700'
                 : 'border-transparent text-slate-500 hover:text-slate-800'
             }`}
           >
-            <span>💰</span>
-            <span>Category & Role Salaries</span>
-            {filteredCategories.length > 0 && (
-              <span className="rounded-full bg-emerald-100 text-emerald-800 px-2 py-0.2 text-[10px] font-bold">
-                {filteredCategories.length}
-              </span>
-            )}
+            ⚖️ Issue & Penalty Rules
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('questions')}
+            className={`border-b-2 px-3 py-2 text-xs font-bold transition cursor-pointer ${
+              activeTab === 'questions'
+                ? 'border-emerald-600 text-emerald-700'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            📝 Issue Questions
           </button>
         </div>
 
-        {/* Content Body */}
-        <div className="p-3.5 space-y-2.5 overflow-y-auto">
+        <div className="p-5 overflow-y-auto space-y-3">
           {error && <Alert type="error">{error}</Alert>}
           {success && <Alert type="success">{success}</Alert>}
 
           {loading ? (
-            <Spinner label="Loading settings…" />
+            <Spinner label="Loading salary & policy master…" />
           ) : (
-            <form onSubmit={handleSave} className="space-y-3">
-              {/* TAB 1: GRADE RULES */}
-              {activeTab === 'grades' && (
-                <div className="space-y-2">
-                  {/* GRADE A - GREEN */}
-                  <div className="rounded-lg border border-emerald-200 bg-emerald-50/50 px-3.5 py-2.5 shadow-xs">
-                    <div className="flex items-center justify-between gap-2.5">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="rounded bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white shadow-xs">
-                          Grade A
-                        </span>
-                        <span className="text-xs font-bold text-emerald-900 truncate">
-                          Score ≥ {percentages.gradeA}%
-                        </span>
-                      </div>
-
-                      <div className="flex items-center gap-1 shrink-0">
-                        <label className="text-[10px] font-semibold text-slate-600">Min%:</label>
-                        <div className="relative w-16">
-                          <input
-                            type="number"
-                            min="1"
-                            max="100"
-                            required
-                            className="h-7 w-full rounded border border-emerald-300 bg-white px-2 pr-4 text-xs font-bold text-emerald-800 outline-none focus:border-emerald-600 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                            value={percentages.gradeA}
-                            onChange={(e) => setPercentages({ ...percentages, gradeA: e.target.value })}
-                          />
-                          <span className="pointer-events-none absolute right-1.5 top-1.5 text-[10px] font-bold text-slate-400">%</span>
-                        </div>
-                      </div>
+            <form onSubmit={handleSave} className="space-y-4">
+              {activeTab === 'salary' && (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
+                    <span className="font-semibold text-slate-700">Duty Days Threshold for Full Salary:</span>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="number"
+                        min="1"
+                        max="31"
+                        value={salaryScale.dutyDayThreshold}
+                        onChange={(e) =>
+                          setSalaryScale((prev) => ({ ...prev, dutyDayThreshold: e.target.value }))
+                        }
+                        className="h-7 w-16 rounded border border-slate-300 bg-white px-2 text-center text-xs font-bold text-slate-900 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                      />
+                      <span className="text-slate-500">days</span>
                     </div>
-                    <p className="mt-1 text-[10px] text-slate-500">
-                      Top performing workers (achieving ≥ {percentages.gradeA}% of total points & max 1 absence)
-                    </p>
                   </div>
 
-                  {/* GRADE B - YELLOW / AMBER */}
-                  <div className="rounded-lg border border-amber-200 bg-amber-50/50 px-3.5 py-2.5 shadow-xs">
-                    <div className="flex items-center justify-between gap-2.5">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="rounded bg-amber-500 px-2 py-0.5 text-[10px] font-bold text-white shadow-xs">
-                          Grade B
-                        </span>
-                        <span className="text-xs font-bold text-amber-950 truncate">
-                          Score {percentages.gradeB}% – {Math.max(Number(percentages.gradeB) || 0, (Number(percentages.gradeA) || 0) - 0.1).toFixed(1).replace(/\.0$/, '')}%
-                        </span>
-                      </div>
+                  <div className="overflow-hidden rounded-xl border border-slate-200">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-100 text-[11px] font-bold uppercase text-slate-600">
+                        <tr>
+                          <th className="px-3 py-2.5">Employee Category</th>
+                          <th className="px-3 py-2.5 text-right">
+                            ≥ {salaryScale.dutyDayThreshold} Duty Days
+                          </th>
+                          <th className="px-3 py-2.5 text-right">
+                            &lt; {salaryScale.dutyDayThreshold} Duty Days
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 bg-white">
+                        {categories.map((cat) => (
+                          <tr key={cat.key}>
+                            <td className="px-3 py-2.5 font-bold text-slate-800">{cat.label}</td>
+                            <td className="px-3 py-2 text-right">
+                              <input
+                                type="number"
+                                min="0"
+                                value={salaryScale[cat.key].fullSalary}
+                                onChange={(e) =>
+                                  setSalaryScale((prev) => ({
+                                    ...prev,
+                                    [cat.key]: { ...prev[cat.key], fullSalary: e.target.value },
+                                  }))
+                                }
+                                className="h-8 w-20 rounded-lg border border-slate-300 px-2 text-right text-xs font-bold text-emerald-700 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                              />
+                            </td>
+                            <td className="px-3 py-2 text-right">
+                              <input
+                                type="number"
+                                min="0"
+                                value={salaryScale[cat.key].belowThresholdSalary}
+                                onChange={(e) =>
+                                  setSalaryScale((prev) => ({
+                                    ...prev,
+                                    [cat.key]: { ...prev[cat.key], belowThresholdSalary: e.target.value },
+                                  }))
+                                }
+                                className="h-8 w-20 rounded-lg border border-slate-300 px-2 text-right text-xs font-bold text-amber-700 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                              />
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <p className="text-[11px] text-slate-500">
+                    Applies only to Male Workers, Female Workers, and Supervisors.
+                  </p>
+                </div>
+              )}
 
+              {activeTab === 'policy' && (
+                <div className="space-y-2 text-xs">
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2">
+                    <span className="font-semibold text-slate-700">Reporting Deadline (IST)</span>
+                    <input
+                      type="time"
+                      value={issuePolicy.reportingDeadline}
+                      onChange={(e) =>
+                        setIssuePolicy((prev) => ({ ...prev, reportingDeadline: e.target.value }))
+                      }
+                      className="h-8 w-28 rounded-lg border border-slate-300 bg-white px-2 text-xs font-bold text-slate-900 shrink-0"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2">
+                    <span className="font-semibold text-slate-700">Late Arrival Penalty (₹)</span>
+                    <input
+                      type="number"
+                      min="0"
+                      value={issuePolicy.latePenaltyAmount}
+                      onChange={(e) =>
+                        setIssuePolicy((prev) => ({ ...prev, latePenaltyAmount: e.target.value }))
+                      }
+                      className="h-8 w-20 rounded-lg border border-slate-300 bg-white px-2 text-right text-xs font-bold text-slate-900 shrink-0 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2">
+                    <span className="font-semibold text-slate-700">Late-Night Duty Relaxation (HH:MM)</span>
+                    <input
+                      type="text"
+                      maxLength={5}
+                      placeholder="01:00"
+                      value={relaxationHHMM}
+                      onChange={(e) => {
+                        const raw = e.target.value.replace(/[^\d:]/g, '');
+                        setRelaxationHHMM(raw);
+                        const mins = parseHHMMToMinutes(raw);
+                        if (mins !== null) {
+                          setIssuePolicy((prev) => ({ ...prev, lateDutyRelaxationMinutes: mins }));
+                        }
+                      }}
+                      onBlur={() => {
+                        const mins = parseHHMMToMinutes(relaxationHHMM);
+                        if (mins !== null) {
+                          setRelaxationHHMM(formatMinutesToHHMM(mins));
+                        }
+                      }}
+                      className="h-8 w-20 rounded-lg border border-slate-300 bg-white px-2 text-center text-xs font-bold text-slate-900 shrink-0"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {activeTab === 'questions' && (
+                <div className="space-y-3 text-xs">
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 space-y-2">
+                    <div className="font-bold text-emerald-900">
+                      Add New Issue Question (Hinglish → Hindi)
+                    </div>
+                    <input
+                      type="text"
+                      value={newHinglish}
+                      onChange={(e) => setNewHinglish(e.target.value)}
+                      placeholder="Type in Hinglish (e.g., Worker ne bina bataye chhutti li)"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
+                    />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        type="text"
+                        value={newHindi}
+                        onChange={(e) => setNewHindi(e.target.value)}
+                        placeholder={translating ? 'Converting to Hindi…' : 'Hindi text (auto-converted)'}
+                        className="min-w-[160px] flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900"
+                      />
                       <div className="flex items-center gap-1 shrink-0">
-                        <label className="text-[10px] font-semibold text-slate-600">Min%:</label>
-                        <div className="relative w-16">
+                        <span className="text-[11px] font-semibold text-slate-500">Days:</span>
+                        <input
+                          type="number"
+                          min="0"
+                          value={newPenaltyDays}
+                          onChange={(e) => setNewPenaltyDays(e.target.value)}
+                          className="h-8 w-14 rounded-lg border border-slate-300 bg-white px-2 text-center text-xs font-bold text-slate-900 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                        />
+                      </div>
+                      <label className="flex items-center gap-1 text-[11px] font-semibold text-slate-600 cursor-pointer shrink-0">
+                        <input
+                          type="checkbox"
+                          checked={newForAbsent}
+                          onChange={(e) => setNewForAbsent(e.target.checked)}
+                          className="h-3.5 w-3.5 rounded text-emerald-600"
+                        />
+                        <span>Absent</span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={handleAddQuestion}
+                        disabled={translating || (!newHinglish.trim() && !newHindi.trim())}
+                        className="h-8 rounded-lg bg-emerald-600 px-3 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer shrink-0"
+                      >
+                        + Add
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      Active Register Questions ({issueQuestions.length})
+                    </div>
+                    {issueQuestions.map((q, idx) => (
+                      <div
+                        key={q.key || idx}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="font-semibold text-slate-900 truncate">{q.questionText}</div>
+                          {(q.forAbsent || /छुट्टी|chhutti|chutti/i.test(q.questionText || '')) && (
+                            <span className="inline-block rounded bg-rose-100 px-1.5 py-0.5 text-[9px] font-bold text-rose-700 mt-0.5">
+                              Absent Only
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <span className="text-[10px] font-semibold text-slate-500">Days:</span>
                           <input
                             type="number"
                             min="0"
-                            max="99"
-                            required
-                            className="h-7 w-full rounded border border-amber-300 bg-white px-2 pr-4 text-xs font-bold text-amber-900 outline-none focus:border-amber-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                            value={percentages.gradeB}
-                            onChange={(e) => setPercentages({ ...percentages, gradeB: e.target.value })}
+                            value={q.penaltyDays ?? 0}
+                            onChange={(e) => {
+                              const val = Number(e.target.value) || 0;
+                              setIssueQuestions((prev) =>
+                                prev.map((item, i) => (i === idx ? { ...item, penaltyDays: val } : item))
+                              );
+                            }}
+                            className="h-7 w-12 rounded-md border border-slate-300 bg-white px-1.5 text-center text-xs font-bold text-slate-900 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                           />
-                          <span className="pointer-events-none absolute right-1.5 top-1.5 text-[10px] font-bold text-slate-400">%</span>
                         </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setIssueQuestions((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          className="rounded-md px-2 py-1 text-[11px] font-bold text-rose-600 hover:bg-rose-50 cursor-pointer shrink-0"
+                        >
+                          Remove
+                        </button>
                       </div>
-                    </div>
-                    <p className="mt-1 text-[10px] text-slate-500">
-                      Average performing workers ({percentages.gradeB}% to {Math.max(percentages.gradeB, percentages.gradeA - 1)}%)
-                    </p>
-                  </div>
-
-                  {/* GRADE C - RED / ORANGE */}
-                  <div className="rounded-lg border border-rose-200 bg-rose-50/50 px-3.5 py-2.5 shadow-xs">
-                    <div className="flex items-center justify-between gap-2.5">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="rounded bg-red-600 px-2 py-0.5 text-[10px] font-bold text-white shadow-xs">
-                          Grade C
-                        </span>
-                        <span className="text-xs font-bold text-rose-950 truncate">
-                          Score {percentages.gradeC}% – {Math.max(Number(percentages.gradeC) || 0, (Number(percentages.gradeB) || 0) - 0.1).toFixed(1).replace(/\.0$/, '')}%
-                        </span>
-                      </div>
-
-                      <div className="flex items-center gap-1 shrink-0">
-                        <label className="text-[10px] font-semibold text-slate-600">Min%:</label>
-                        <div className="relative w-16">
-                          <input
-                            type="number"
-                            min="1"
-                            max={Math.max(1, (Number(percentages.gradeB) || 77) - 1)}
-                            required
-                            className="h-7 w-full rounded border border-rose-300 bg-white px-2 pr-4 text-xs font-bold text-rose-900 outline-none focus:border-red-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                            value={percentages.gradeC}
-                            onChange={(e) => setPercentages({ ...percentages, gradeC: e.target.value })}
-                          />
-                          <span className="pointer-events-none absolute right-1.5 top-1.5 text-[10px] font-bold text-slate-400">%</span>
-                        </div>
-                      </div>
-                    </div>
-                    <p className="mt-1 text-[10px] text-slate-500">
-                      Passing / lower performing workers ({percentages.gradeC}% to {Math.max(Number(percentages.gradeC) || 0, (Number(percentages.gradeB) || 0) - 1)}%)
-                    </p>
-                  </div>
-
-                  {/* GRADE D - BLACKLIST */}
-                  <div className="rounded-lg border border-slate-900 bg-slate-950 px-3.5 py-2.5 shadow-md text-white">
-                    <div className="flex items-center justify-between gap-2.5">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="rounded bg-rose-500/20 px-2 py-0.5 text-[10px] font-black text-rose-300 border border-rose-500/30">
-                          Grade D (BlackList)
-                        </span>
-                        <span className="text-xs font-bold text-slate-200 truncate">
-                          Score below {percentages.gradeC}%
-                        </span>
-                      </div>
-
-                      <div className="rounded bg-rose-950/60 px-2 py-1 text-[10px] font-bold text-rose-300 border border-rose-900/40 shrink-0">
-                        Below {percentages.gradeC}%
-                      </div>
-                    </div>
-                    <p className="mt-1 text-[10px] text-rose-300/80">
-                      Critical violations (alcohol, fighting) or score below {percentages.gradeC}% (BlackList)
-                    </p>
-                  </div>
-
-                  {/* Dynamic summary indicator - Compact */}
-                  <div className="rounded-md bg-slate-50 p-2 text-center text-[10px] text-slate-500 border border-slate-200">
-                    💡 <strong>{summary.totalQuestions}</strong> operational questions (<strong>{totalWeight} pts/day</strong>). Monthly grades are calculated directly from exact <strong>%</strong> (Earned ÷ Total × 100).
+                    ))}
                   </div>
                 </div>
               )}
 
-              {/* TAB 2: STANDARDIZED CATEGORY SALARIES */}
-              {activeTab === 'salaries' && (
-                <div className="space-y-3">
-                  {/* Top Bar for Category Tab */}
-                  <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <p className="text-xs font-semibold text-slate-800">
-                        Category Salary Scales (Farm-Wide)
-                      </p>
-                      <p className="text-[11px] text-slate-500">
-                        Salaries apply once per role (e.g. 1 Night Guard rule covers all night guards across Raghav & Sanjana).
-                      </p>
-                    </div>
-                    {categories.length > 5 && (
-                      <input
-                        type="text"
-                        placeholder="Search category…"
-                        className="h-7 w-44 rounded border border-slate-300 px-2 text-xs text-slate-800 outline-none focus:border-emerald-600"
-                        value={categorySearch}
-                        onChange={(e) => setCategorySearch(e.target.value)}
-                      />
-                    )}
-                  </div>
-
-                  {/* Categories Table */}
-                  {filteredCategories.length === 0 ? (
-                    <div className="rounded-lg border border-dashed border-slate-300 p-6 text-center text-xs text-slate-500">
-                      No matching categories found.
-                    </div>
-                  ) : (
-                    <div className="overflow-hidden rounded-lg border border-slate-200 shadow-xs">
-                      <table className="w-full text-left text-xs">
-                        <thead className="bg-slate-100 text-[11px] font-bold text-slate-700 uppercase tracking-wider">
-                          <tr>
-                            <th className="px-3.5 py-2.5">Job Category / Role</th>
-                            <th className="px-2.5 py-2.5 text-center text-emerald-800 bg-emerald-50/60">
-                              Grade A (₹)
-                            </th>
-                            <th className="px-2.5 py-2.5 text-center text-amber-800 bg-amber-50/60">
-                              Grade B (₹)
-                            </th>
-                            <th className="px-2.5 py-2.5 text-center text-rose-800 bg-rose-50/60">
-                              Grade C (₹)
-                            </th>
-                            <th className="px-2.5 py-2.5 text-center text-slate-700 bg-slate-50">
-                              Grade D (₹)
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-200 bg-white">
-                          {filteredCategories.map((c) => {
-                            const cur = categorySalaries[c.categoryKey] || {};
-                            const valA = cur.gradeA !== undefined ? cur.gradeA : salaries.gradeA;
-                            const valB = cur.gradeB !== undefined ? cur.gradeB : salaries.gradeB;
-                            const valC = cur.gradeC !== undefined ? cur.gradeC : salaries.gradeC;
-                            const valD = cur.gradeD !== undefined ? cur.gradeD : (salaries.gradeD ?? 0);
-
-                            return (
-                              <tr key={c.categoryKey} className="hover:bg-slate-50/80 transition-colors">
-                                <td className="px-3.5 py-2.5">
-                                  <span className="text-xs font-bold text-slate-900">
-                                    {c.categoryName === 'Female Worker' ? 'Female Worker (महिला कर्मचारी)' : c.categoryName}
-                                  </span>
-                                </td>
-                                
-                                {/* Grade A Input */}
-                                <td className="px-2.5 py-1.5 text-center bg-emerald-50/20">
-                                  <div className="relative inline-block w-24">
-                                    <span className="pointer-events-none absolute left-2 top-1.5 text-[10px] font-bold text-slate-400">₹</span>
-                                    <input
-                                      type="number"
-                                      min="0"
-                                      className="h-7 w-full rounded border border-emerald-300 bg-white pl-4 pr-1 text-xs font-bold text-emerald-800 text-right outline-none focus:border-emerald-600 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                                      value={valA}
-                                      onChange={(e) => handleSalaryChange(c.categoryKey, 'gradeA', e.target.value)}
-                                    />
-                                  </div>
-                                </td>
-
-                                {/* Grade B Input */}
-                                <td className="px-2.5 py-1.5 text-center bg-amber-50/20">
-                                  <div className="relative inline-block w-24">
-                                    <span className="pointer-events-none absolute left-2 top-1.5 text-[10px] font-bold text-slate-400">₹</span>
-                                    <input
-                                      type="number"
-                                      min="0"
-                                      className="h-7 w-full rounded border border-amber-300 bg-white pl-4 pr-1 text-xs font-bold text-amber-900 text-right outline-none focus:border-amber-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                                      value={valB}
-                                      onChange={(e) => handleSalaryChange(c.categoryKey, 'gradeB', e.target.value)}
-                                    />
-                                  </div>
-                                </td>
-
-                                {/* Grade C Input */}
-                                <td className="px-2.5 py-1.5 text-center bg-rose-50/20">
-                                  <div className="relative inline-block w-24">
-                                    <span className="pointer-events-none absolute left-2 top-1.5 text-[10px] font-bold text-slate-400">₹</span>
-                                    <input
-                                      type="number"
-                                      min="0"
-                                      className="h-7 w-full rounded border border-rose-300 bg-white pl-4 pr-1 text-xs font-bold text-rose-900 text-right outline-none focus:border-rose-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                                      value={valC}
-                                      onChange={(e) => handleSalaryChange(c.categoryKey, 'gradeC', e.target.value)}
-                                    />
-                                  </div>
-                                </td>
-
-                                {/* Grade D Input */}
-                                <td className="px-2.5 py-1.5 text-center bg-slate-50/40">
-                                  <div className="relative inline-block w-24">
-                                    <span className="pointer-events-none absolute left-2 top-1.5 text-[10px] font-bold text-slate-400">₹</span>
-                                    <input
-                                      type="number"
-                                      min="0"
-                                      className="h-7 w-full rounded border border-slate-300 bg-white pl-4 pr-1 text-xs font-bold text-slate-700 text-right outline-none focus:border-slate-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                                      value={valD}
-                                      onChange={(e) => handleSalaryChange(c.categoryKey, 'gradeD', e.target.value)}
-                                    />
-                                  </div>
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-
-                  {/* Fallback Notice */}
-                  <div className="rounded-md bg-slate-50 p-2 text-center text-[10px] text-slate-500 border border-slate-200">
-                    💡 Setting a salary here applies across all farms (Raghav & Sanjana). Base default fallback: A: ₹{salaries.gradeA.toLocaleString()}, B: ₹{salaries.gradeB.toLocaleString()}, C: ₹{salaries.gradeC.toLocaleString()}.
-                  </div>
-                </div>
-              )}
-
-              {/* Action Buttons */}
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 shrink-0">
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
-                >
-                  Cancel
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+                <button type="button" onClick={onClose} className={secondaryButton}>
+                  Close
                 </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
-                >
-                  {saving ? 'Saving…' : activeTab === 'salaries' ? 'Save Category Salaries' : 'Save Grade Rules'}
+                <button type="submit" disabled={saving} className={primaryButton}>
+                  {saving ? 'Saving…' : 'Save Settings'}
                 </button>
               </div>
             </form>

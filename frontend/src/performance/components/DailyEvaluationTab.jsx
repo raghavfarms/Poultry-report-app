@@ -1,12 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
-import * as XLSX from 'xlsx';
-import {
-  getDailyEvaluationMatrix,
-  submitDailyEvaluation,
-  setWorkerBaselineGrade,
-  getPendingApprovals,
-  approvePendingEvaluations,
-} from '../services/performanceApi.js';
+import { getDailyEvaluationMatrix, submitDailyEvaluation, setWorkerBaselineGrade } from '../services/performanceApi.js';
 import { Spinner, Alert, primaryButton, secondaryButton } from '../../components/Ui.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 
@@ -14,64 +7,17 @@ function getTodayIST() {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
 }
 
-function getYesterdayIST() {
-  const d = new Date();
-  d.setDate(d.getDate() - 1);
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(d);
-}
-
-// Helpers: Detect non-shed general roles (Driver, Night Guard) and shed-only questions
-function isDriverOrNightGuard(designationName) {
-  const d = (designationName || '').toLowerCase();
-  return (
-    d.includes('driver') ||
-    d.includes('ड्राइवर') ||
-    d.includes('night') ||
-    d.includes('नाईट') ||
-    d.includes('security') ||
-    d.includes('सिक्योरिटी') ||
-    d.includes('guard') ||
-    d.includes('गार्ड')
-  );
-}
-
-function isNonApplicableForDriverOrNight(q) {
-  const text = q?.questionText || q?.questionTextSnapshot || '';
-  return text.includes('लंच') ||
-         text.includes('दाना') ||
-         text.includes('AI') ||
-         text.includes('अंडा');
-}
-
-export default function DailyEvaluationTab({
-  firms,
-  selectedFirmId,
-  onFirmChange,
-  refreshKey,
-  autoOpenApprovals = false,
-  onApprovalsOpened,
-}) {
+export default function DailyEvaluationTab({ firms, selectedFirmId, onFirmChange, refreshKey }) {
   const { user } = useAuth();
-  const userRole = String(user?.role?.name || user?.role || '').toLowerCase();
-  const isAdmin = ['admin', 'developer', 'superadmin'].includes(userRole);
+  const isAdmin = ['admin', 'developer'].includes(user?.role);
 
-  // Default date is Yesterday so incharge evaluates finalized Day & Night shifts with zero manual clicks
-  const [date, setDate] = useState(getYesterdayIST());
+  const [date, setDate] = useState(getTodayIST());
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [showConfirmModal, setShowConfirmModal] = useState(false);
-
-  // Admin Initiate & Approve Modal state (only Auto-Attendance NO questions)
-  const [approvalModal, setApprovalModal] = useState({
-    isOpen: false,
-    loading: false,
-    saving: false,
-    list: [],
-    answers: {}, // { [evaluationId]: { [questionId]: 'YES' | 'NO' } }
-  });
 
   // Admin Baseline / Last Month Grade Setting Modal state
   const [gradeModal, setGradeModal] = useState({
@@ -200,7 +146,6 @@ export default function DailyEvaluationTab({
       const allWorkers = [
         ...(res.workers?.present || []),
         ...(res.workers?.halfDay || []),     
-        ...(res.workers?.absent || []),
       ];
 
       for (const w of allWorkers) {
@@ -248,155 +193,9 @@ export default function DailyEvaluationTab({
     }
   };
 
-  const fetchPendingApprovals = async () => {
-    if (!isAdmin || !selectedFirmId || selectedFirmId === 'all') return;
-    try {
-      const res = await getPendingApprovals({ firmId: selectedFirmId });
-      const list = res.approvals || [];
-      const ansMap = {};
-      for (const item of list) {
-        ansMap[item.evaluationId] = {};
-        for (const q of item.autoQuestions || []) {
-          ansMap[item.evaluationId][q.questionId] = q.answer || 'NO';
-        }
-      }
-      setApprovalModal((prev) => ({ ...prev, list, answers: ansMap, loading: false }));
-    } catch {
-      // Non-blocking
-    }
-  };
-
   useEffect(() => {
     fetchMatrix();
-    fetchPendingApprovals();
   }, [selectedFirmId, date, refreshKey]);
-
-  useEffect(() => {
-    if (autoOpenApprovals && isAdmin && selectedFirmId && selectedFirmId !== 'all') {
-      fetchPendingApprovals();
-      setApprovalModal((prev) => ({ ...prev, isOpen: true }));
-      onApprovalsOpened?.();
-    }
-  }, [autoOpenApprovals, isAdmin, selectedFirmId]);
-
-  const handleToggleApprovalAnswer = (evaluationId, questionId, value) => {
-    setApprovalModal((prev) => ({
-      ...prev,
-      answers: {
-        ...prev.answers,
-        [evaluationId]: {
-          ...(prev.answers[evaluationId] || {}),
-          [questionId]: value,
-        },
-      },
-    }));
-  };
-
-  const handleApproveSingle = async (item) => {
-    setApprovalModal((prev) => ({ ...prev, saving: true }));
-    setError('');
-    setSuccess('');
-    try {
-      const ansObj = approvalModal.answers[item.evaluationId] || {};
-      const payload = [
-        {
-          evaluationId: item.evaluationId,
-          answers: Object.entries(ansObj).map(([questionId, answer]) => ({ questionId, answer })),
-        },
-      ];
-      const res = await approvePendingEvaluations({ approvals: payload });
-      setSuccess(res.message || `Approved rating for ${item.workerName}!`);
-      await fetchPendingApprovals();
-      await fetchMatrix();
-      window.dispatchEvent(new Event('notifications-refresh'));
-    } catch (err) {
-      setError(err.message || 'Failed to approve rating.');
-    } finally {
-      setApprovalModal((prev) => ({ ...prev, saving: false }));
-    }
-  };
-
-  const handleSetGroupAllYes = (items) => {
-    setApprovalModal((prev) => {
-      const nextAnswers = { ...prev.answers };
-      for (const item of items) {
-        const current = { ...(nextAnswers[item.evaluationId] || {}) };
-        for (const q of item.autoQuestions || []) {
-          current[q.questionId] = 'YES';
-        }
-        nextAnswers[item.evaluationId] = current;
-      }
-      return { ...prev, answers: nextAnswers };
-    });
-  };
-
-  const handleApproveGroup = async (items) => {
-    if (!items || items.length === 0) return;
-    setApprovalModal((prev) => ({ ...prev, saving: true }));
-    setError('');
-    setSuccess('');
-    try {
-      const payload = items.map((item) => {
-        const ansObj = approvalModal.answers[item.evaluationId] || {};
-        return {
-          evaluationId: item.evaluationId,
-          answers: Object.entries(ansObj).map(([questionId, answer]) => ({ questionId, answer })),
-        };
-      });
-      const res = await approvePendingEvaluations({ approvals: payload });
-      setSuccess(res.message || 'Ratings approved and saved!');
-      await fetchPendingApprovals();
-      await fetchMatrix();
-      window.dispatchEvent(new Event('notifications-refresh'));
-    } catch (err) {
-      setError(err.message || 'Failed to approve ratings.');
-    } finally {
-      setApprovalModal((prev) => ({ ...prev, saving: false }));
-    }
-  };
-
-  const groupedApprovals = useMemo(() => {
-    const groups = new Map();
-    for (const item of approvalModal.list) {
-      const key = `${item.evaluationDate}__${item.submittedByName || 'Incharge'}`;
-      if (!groups.has(key)) {
-        groups.set(key, {
-          key,
-          evaluationDate: item.evaluationDate,
-          submittedByName: item.submittedByName || 'Incharge',
-          submittedByRole: item.submittedByRole || 'Supervisor',
-          items: [],
-        });
-      }
-      groups.get(key).items.push(item);
-    }
-    return Array.from(groups.values());
-  }, [approvalModal.list]);
-
-  const handleApproveAll = async () => {
-    if (approvalModal.list.length === 0) return;
-    setApprovalModal((prev) => ({ ...prev, saving: true }));
-    setError('');
-    setSuccess('');
-    try {
-      const payload = approvalModal.list.map((item) => {
-        const ansObj = approvalModal.answers[item.evaluationId] || {};
-        return {
-          evaluationId: item.evaluationId,
-          answers: Object.entries(ansObj).map(([questionId, answer]) => ({ questionId, answer })),
-        };
-      });
-      const res = await approvePendingEvaluations({ approvals: payload });
-      setSuccess(res.message || 'All pending ratings approved!');
-      setApprovalModal((prev) => ({ ...prev, isOpen: false, saving: false }));
-      await fetchPendingApprovals();
-      await fetchMatrix();
-      window.dispatchEvent(new Event('notifications-refresh'));
-    } catch (err) {
-      setError(err.message || 'Failed to approve all ratings.');
-      setApprovalModal((prev) => ({ ...prev, saving: false }));
-    }
-  };
 
   // Handle single question toggle for a worker
   const handleAnswerToggle = (workerId, questionId, value) => {
@@ -417,20 +216,12 @@ export default function DailyEvaluationTab({
       ...(data.workers?.halfDay || []),
     ].find((w) => String(w.workerId) === String(workerId));
 
-    const isDriverOrNight = isDriverOrNightGuard(workerObj?.designationName);
-
     setEvalAnswers((prev) => {
       const workerAns = { ...(prev[workerId] || {}) };
       for (const q of data.questions) {
         const isDutyInQ = q.automatedType === 'DUTY_IN' || q.displayOrder === 1;
         const isLunchInQ = q.automatedType === 'LUNCH_IN' || q.displayOrder === 3;
         const isAutoQ = isDutyInQ || isLunchInQ;
-        const isNonApplicable = isNonApplicableForDriverOrNight(q);
-
-        if (isDriverOrNight && isNonApplicable) {
-          workerAns[q._id] = 'N/A';
-          continue;
-        }
 
         if (isAutoQ && !isAdmin) {
           // Keep automatic attendance calculation for non-admin
@@ -454,35 +245,7 @@ export default function DailyEvaluationTab({
     ];
   }, [data]);
 
-  const evaluableWorkersCount = (data?.workers?.present?.length || 0) + (data?.workers?.halfDay?.length || 0 ) + (data?.workers?.absent?.length || 0);
-
-  // Export Worker Name & Last Month Grade to Excel (.xlsx)
-  const handleExportLastMonthGrades = () => {
-    const allWorkers = [
-      ...(data?.workers?.present || []),
-      ...(data?.workers?.halfDay || []),
-      ...(data?.workers?.absent || []),
-    ];
-    if (allWorkers.length === 0) return;
-
-    const firmObj = firms.find((f) => f._id === selectedFirmId);
-    const firmName = (firmObj?.name || 'Firm').replace(/\s+/g, '_');
-
-    const rows = allWorkers.map((w, idx) => {
-      const grade = String(w.lastMonthGrade || '').replace(/^Grade\s+/i, '').trim();
-      return {
-        'S.No': idx + 1,
-        'Worker Name': w.workerName || '',
-        'Last Month Grade': grade || '—',
-      };
-    });
-
-    const ws = XLSX.utils.json_to_sheet(rows);
-    ws['!cols'] = [{ wch: 6 }, { wch: 24 }, { wch: 18 }];
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Last Month Grades');
-    XLSX.writeFile(wb, `Last_Month_Grades_${firmName}_${date}.xlsx`);
-  };
+  const evaluableWorkersCount = (data?.workers?.present?.length || 0) + (data?.workers?.halfDay?.length || 0);
 
   // Submit Handler
   const handleSubmit = async () => {
@@ -495,7 +258,6 @@ export default function DailyEvaluationTab({
       const allEvaluableWorkers = [
         ...(data.workers?.present || []),
         ...(data.workers?.halfDay || []),
-        ...(data.workers?.absent|| []),
       ];
 
       const payload = allEvaluableWorkers.map((w) => {
@@ -519,15 +281,8 @@ export default function DailyEvaluationTab({
         evaluations: payload,
       });
 
-      if (res.pendingApprovalCount > 0) {
-        setSuccess(
-          `Saved ${res.count} workers! (${res.approvedCount} approved, ${res.pendingApprovalCount} sent to Admin for Auto-Attendance approval)`
-        );
-      } else {
-        setSuccess(`Daily evaluation successfully saved for ${res.count} workers!`);
-      }
+      setSuccess(`Daily evaluation successfully saved for ${res.count} workers!`);
       await fetchMatrix();
-      await fetchPendingApprovals();
     } catch (err) {
       setError(err.message || 'Failed to submit daily evaluations.');
     } finally {
@@ -558,8 +313,8 @@ export default function DailyEvaluationTab({
             </select>
           </div> 
 
-          {/* Date Picker (Default: Yesterday) */}
-          <div className="flex items-center gap-1.5">
+          {/* Date Picker */}
+          <div className="flex items-center gap-1">
             <span className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase">
               Date:
             </span>
@@ -573,42 +328,12 @@ export default function DailyEvaluationTab({
           </div>
         </div>
 
-        {/* Export & Submit / Update Actions */}
-        <div className="flex items-center gap-1.5 sm:gap-2">
-          {isAdmin && (
-            <button
-              type="button"
-              onClick={() => {
-                fetchPendingApprovals();
-                setApprovalModal((prev) => ({ ...prev, isOpen: true }));
-              }}
-              title="Review & approve Incharge submissions with Auto-Attendance NO"
-              className={`inline-flex h-7 sm:h-8 items-center gap-1 rounded-md sm:rounded-lg border px-2 sm:px-3 text-[11px] sm:text-xs font-bold shadow-2xs transition cursor-pointer ${
-                approvalModal.list.length > 0
-                  ? 'border-amber-400 bg-amber-50 text-amber-900 hover:bg-amber-100'
-                  : 'border-slate-200 bg-slate-50 text-slate-500 hover:bg-slate-100'
-              }`}
-            >
-              <span>🔔</span>
-              <span>Approvals ({approvalModal.list.length})</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={handleExportLastMonthGrades}
-            disabled={loading || evaluableWorkersCount === 0}
-            title="Export Worker Name & Last Month Grade to Excel (.xlsx)"
-            className="inline-flex h-7 sm:h-8 items-center gap-1 rounded-md sm:rounded-lg border border-slate-300 bg-white px-2 sm:px-3 text-[11px] sm:text-xs font-bold text-slate-700 shadow-2xs transition hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
-          >
-            <span>📥</span>
-            <span>Export Excel</span>
-          </button>
-
+        {/* Submit Button */}
+        <div>
           {!isAdmin && data?.isAlreadySubmitted ? (
             <span
               className="inline-flex h-7 sm:h-8 items-center rounded-md sm:rounded-lg bg-slate-100 border border-slate-300 px-2.5 sm:px-3 text-[11px] sm:text-xs font-bold text-slate-600 shadow-2xs"
-              title="Ratings have already been submitted. Ratings cannot be re-submitted."
+              title="Ratings have already been submitted. Only Admin can edit."
             >
               🔒 Submitted (Locked)
             </span>
@@ -620,7 +345,7 @@ export default function DailyEvaluationTab({
             >
               {submitting
                 ? 'Saving…'
-                : data?.evaluatedCount > 0 && isAdmin
+                : isAdmin && data?.isAlreadySubmitted
                 ? `Update Ratings (${evaluableWorkersCount})`
                 : `Submit (${evaluableWorkersCount})`}
             </button>
@@ -632,12 +357,10 @@ export default function DailyEvaluationTab({
         <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs font-medium text-amber-800 flex items-center gap-2">
           <span>🔒</span>
           <span>
-            <strong>Ratings Already Submitted:</strong> Daily ratings for this date have already been submitted. Ratings are locked and cannot be re-submitted.
+            <strong>Ratings Already Submitted:</strong> Daily ratings for this date have already been submitted. Standard evaluators cannot change or re-submit ratings. Only an <strong>Administrator</strong> can edit submitted ratings.
           </span>
         </div>
       )}
-
-
 
     
 
@@ -705,14 +428,14 @@ export default function DailyEvaluationTab({
                   )}
                 </tr>
 
-                {/* ROW 3: Last Month Rating */}
+                {/* ROW 3: Last Month Grade */}
                 <tr className="bg-slate-50/80 border-b border-slate-200 text-[11px]">
                   <th className="sticky left-0 z-30 bg-slate-50/90 p-2 sm:p-3 font-semibold text-slate-600 border-r border-slate-300 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.1)] text-[10px] sm:text-[11px]">
-                    Last Month
+                    Last Month Grade
                   </th>
                   {workerGroups.map((group) =>
                     group.list.map((w) => {
-                      const grade = String(w.lastMonthGrade || '').replace(/^Grade\s+/i, '').trim();
+                      const grade = w.lastMonthGrade;
 
                       return (
                         <td key={w.workerId} className="p-1 sm:p-2 text-center border-r border-slate-200 align-middle">
@@ -736,9 +459,9 @@ export default function DailyEvaluationTab({
                                     ? 'hover:scale-105 cursor-pointer hover:ring-2 hover:ring-emerald-400'
                                     : 'cursor-default'
                                 }`}
-                                title={isAdmin ? `${grade} (Click to change)` : `Last Month: ${grade}`}
+                                title={isAdmin ? `Grade ${grade} (Click to change)` : `Last Month Grade: ${grade}`}
                               >
-                                {grade}
+                                {grade === 'D' ? 'D' : `Grade ${grade}`}
                                 {isAdmin && <span className="ml-1 text-[8px] opacity-75">✏️</span>}
                               </button>
                             ) : isAdmin ? (
@@ -748,7 +471,7 @@ export default function DailyEvaluationTab({
                                 className="inline-flex items-center rounded border border-dashed border-emerald-500 bg-emerald-50 px-1.5 py-0.5 text-[9px] font-bold text-emerald-700 hover:bg-emerald-100 transition shadow-2xs cursor-pointer"
                                 title="Click to set initial/last month grade"
                               >
-                                + Set
+                                + Set Grade
                               </button>
                             ) : (
                               <span className="text-[10px] font-bold text-slate-400">—</span>
@@ -756,7 +479,7 @@ export default function DailyEvaluationTab({
 
                             {/* All Yes action button */}
                             {group.key !== 'absent' && (
-                              (w.isEvaluated || data?.isAlreadySubmitted) ? (
+                              !isAdmin && (w.isEvaluated || data?.isAlreadySubmitted) ? (
                                 <span className="block mt-0.5 text-[8px] font-semibold text-slate-400">
                                   Locked
                                 </span>
@@ -814,10 +537,6 @@ export default function DailyEvaluationTab({
                     {workerGroups.map((group) =>
                       group.list.map((w) => {
                         const isAbsent = group.key === 'absent';
-                        const isLeaveQ = q.displayOrder === 4 || q.questionText?.includes('छुट्टी');
-                        const isDriverOrNight = isDriverOrNightGuard(w.designationName);
-                        const isNonApplicable = isNonApplicableForDriverOrNight(q);
-                        const isApplicable = isAbsent ? isLeaveQ : (!isLeaveQ && !(isDriverOrNight && isNonApplicable));
                         const currentAnswer = evalAnswers[w.workerId]?.[q._id] || 'YES';
                         const isDutyInQ = q.automatedType === 'DUTY_IN' || q.displayOrder === 1;
                         const isLunchInQ = q.automatedType === 'LUNCH_IN' || q.displayOrder === 3;
@@ -827,12 +546,12 @@ export default function DailyEvaluationTab({
                           <td
                             key={w.workerId}
                             className={`p-1 sm:p-2 text-center border-r border-slate-200 align-middle ${
-                              isAbsent ? 'bg-slate-50/60' : ''
+                              isAbsent ? 'bg-slate-50 opacity-50' : ''
                             }`}
                           >
-                            {!isApplicable ? (
-                              <span className="inline-block rounded bg-slate-200 px-1 py-0.5 text-[9px] font-semibold text-slate-400">
-                                N/A
+                            {isAbsent ? (
+                              <span className="inline-block rounded bg-slate-200 px-1 py-0.5 text-[9px] font-semibold text-slate-500">
+                                Disabled 
                               </span>
                             ) : isAutoQ && !isAdmin ? (
                               <div className="inline-flex flex-col items-center">
@@ -851,7 +570,7 @@ export default function DailyEvaluationTab({
                                   {currentAnswer === 'YES' ? 'हाँ (Auto)' : 'ना (Auto)'}
                                 </span>
                               </div>
-                            ) : (!isAdmin && (w.isEvaluated || data?.isAlreadySubmitted)) ? (
+                            ) : !isAdmin && (w.isEvaluated || data?.isAlreadySubmitted) ? (
                               <div className="inline-flex rounded-md border border-slate-200 p-0.5 bg-slate-100 opacity-75">
                                 <span
                                   className={`rounded px-1.5 sm:px-3 py-0.5 sm:py-1 text-[10px] sm:text-xs font-bold ${
@@ -859,7 +578,7 @@ export default function DailyEvaluationTab({
                                       ? 'bg-emerald-600 text-white shadow-xs'
                                       : 'bg-red-600 text-white shadow-xs'
                                   }`}
-                                  title="Submitted rating (Locked)"
+                                  title="Submitted rating (Locked - Only Admin can edit)"
                                 >
                                   {currentAnswer === 'YES' ? 'हाँ' : 'ना'}
                                 </span>
@@ -918,12 +637,8 @@ export default function DailyEvaluationTab({
               <button onClick={() => setShowConfirmModal(false)} className={secondaryButton}>
                 Cancel
               </button>
-              <button
-                onClick={handleSubmit}
-                disabled={submitting}
-                className={`${primaryButton} disabled:opacity-50 disabled:cursor-not-allowed`}
-              >
-                {submitting ? 'Submitting…' : 'Confirm & Submit'}
+              <button onClick={handleSubmit} className={primaryButton}>
+                Confirm & Submit
               </button>
             </div>
           </div>
@@ -936,21 +651,21 @@ export default function DailyEvaluationTab({
           <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl space-y-4 animate-in fade-in zoom-in duration-150">
             <div>
               <h3 className="text-base font-bold text-slate-900">
-                Set Worker Rating
+                Set Worker Grade
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                Set initial / last month rating (A/B/C/D) for <strong>{gradeModal.worker.workerName}</strong> ({gradeModal.worker.workerCode})
+                Set initial / last month grade for <strong>{gradeModal.worker.workerName}</strong> ({gradeModal.worker.workerCode})
               </p>
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-700">Select Rating:</label>
+              <label className="text-xs font-semibold text-slate-700">Select Grade:</label>
               <div className="grid grid-cols-4 gap-2">
                 {[
-                  { id: 'A', label: 'A', color: 'bg-emerald-600 text-white border-emerald-700' },
-                  { id: 'B', label: 'B', color: 'bg-amber-400 text-slate-900 border-amber-500' },
-                  { id: 'C', label: 'C', color: 'bg-red-600 text-white border-red-700' },
-                  { id: 'D', label: 'D', color: 'bg-slate-950 text-rose-300 border-slate-800' },
+                  { id: 'A', label: 'Grade A', color: 'bg-emerald-600 text-white border-emerald-700' },
+                  { id: 'B', label: 'Grade B', color: 'bg-amber-400 text-slate-900 border-amber-500' },
+                  { id: 'C', label: 'Grade C', color: 'bg-red-600 text-white border-red-700' },
+                  { id: 'D', label: 'Grade D', color: 'bg-slate-950 text-rose-300 border-slate-800' },
                 ].map((g) => (
                   <button
                     key={g.id}
@@ -985,186 +700,6 @@ export default function DailyEvaluationTab({
               >
                 {gradeModal.saving ? 'Saving…' : 'Save Grade'}
               </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Admin Initiate & Approve Modal (Medicine-Audit Style Compact Table) */}
-      {isAdmin && approvalModal.isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-3 sm:p-4 backdrop-blur-xs">
-          <div className="w-full max-w-2xl max-h-[88vh] flex flex-col rounded-2xl bg-white shadow-2xl overflow-hidden">
-            <div className="flex items-center justify-between border-b border-slate-200 px-4 py-2.5 bg-slate-900 text-white shrink-0">
-              <div>
-                <h3 className="text-xs sm:text-sm font-black tracking-tight">
-                  Auto-Attendance Approvals ({approvalModal.list.length})
-                </h3>
-                <p className="text-[10px] text-slate-300">
-                  Only workers with Auto = <strong>ना</strong> are listed. Flip to <strong>हाँ</strong> if needed and approve.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setApprovalModal((prev) => ({ ...prev, isOpen: false }))}
-                className="rounded-lg p-1 text-slate-300 hover:bg-slate-800 hover:text-white cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="overflow-y-auto p-3 space-y-3">
-              {groupedApprovals.length === 0 ? (
-                <div className="text-center py-8 text-slate-400 space-y-1">
-                  <span className="text-2xl block">📋</span>
-                  <p className="font-bold text-xs text-slate-700">No pending Auto-Attendance approvals</p>
-                  <p className="text-[10px]">
-                    When an incharge submits daily ratings with Auto = ना, they will appear here for Admin approval.
-                  </p>
-                </div>
-              ) : (
-                groupedApprovals.map((grp) => (
-                  <div
-                    key={grp.key}
-                    className="p-2.5 bg-slate-50 border border-amber-200/90 rounded-xl space-y-2"
-                  >
-                    {/* Group Header (Medicine Audit Style) */}
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="font-mono text-[11px] font-bold text-purple-800 bg-white px-1.5 py-0.5 rounded border border-slate-200">
-                            📅 {grp.evaluationDate}
-                          </span>
-                          <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
-                            ⏳ Pending Approval
-                          </span>
-                        </div>
-                        <div className="text-[10px] text-slate-500 mt-1">
-                          Submitted by: <strong className="text-slate-700">{grp.submittedByName}</strong> •{' '}
-                          <span>{grp.items.length} worker(s) with Auto ना</span>
-                        </div>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => handleSetGroupAllYes(grp.items)}
-                        disabled={approvalModal.saving}
-                        className="rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[10px] font-bold text-emerald-800 hover:bg-emerald-100 transition cursor-pointer"
-                      >
-                        ✓ All हाँ
-                      </button>
-                    </div>
-
-                    {/* Compact Comparison Table */}
-                    <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
-                      <div className="max-h-60 overflow-y-auto">
-                        <table className="w-full text-[11px] text-left">
-                          <thead className="bg-slate-100 text-slate-600 font-bold sticky top-0 z-10">
-                            <tr>
-                              <th className="py-1.5 px-2">Worker</th>
-                              <th className="py-1.5 px-2 text-center">Duty-In (Q1)</th>
-                              <th className="py-1.5 px-2 text-center">Lunch-In (Q3)</th>
-                              <th className="py-1.5 px-2 text-right">Action</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-slate-100">
-                            {grp.items.map((item) => {
-                              const q1 = (item.autoQuestions || []).find((q) => q.displayOrder === 1);
-                              const q3 = (item.autoQuestions || []).find((q) => q.displayOrder === 3);
-
-                              const renderAutoCell = (q) => {
-                                if (!q) return <span className="text-slate-400 text-[10px]">N/A</span>;
-                                const ans = approvalModal.answers[item.evaluationId]?.[q.questionId] || q.answer;
-                                return (
-                                  <div className="inline-flex flex-col items-center gap-0.5">
-                                    <span className="text-[9px] font-mono text-slate-500">{q.timeText}</span>
-                                    <div className="inline-flex rounded border border-slate-200 p-0.5 bg-slate-50">
-                                      <button
-                                        type="button"
-                                        onClick={() => handleToggleApprovalAnswer(item.evaluationId, q.questionId, 'YES')}
-                                        className={`rounded px-1.5 py-0.5 text-[10px] font-bold transition cursor-pointer ${
-                                          ans === 'YES'
-                                            ? 'bg-emerald-600 text-white'
-                                            : 'text-slate-500 hover:text-emerald-700'
-                                        }`}
-                                      >
-                                        हाँ
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => handleToggleApprovalAnswer(item.evaluationId, q.questionId, 'NO')}
-                                        className={`rounded px-1.5 py-0.5 text-[10px] font-bold transition cursor-pointer ${
-                                          ans === 'NO'
-                                            ? 'bg-red-600 text-white'
-                                            : 'text-slate-500 hover:text-red-700'
-                                        }`}
-                                      >
-                                        ना
-                                      </button>
-                                    </div>
-                                  </div>
-                                );
-                              };
-
-                              return (
-                                <tr key={item.evaluationId} className="hover:bg-slate-50/70">
-                                  <td className="py-1.5 px-2">
-                                    <p className="font-bold text-slate-800 leading-tight">{item.workerName}</p>
-                                    <span className="text-[9px] font-mono text-slate-400">{item.workerCode}</span>
-                                  </td>
-                                  <td className="py-1.5 px-2 text-center">{renderAutoCell(q1)}</td>
-                                  <td className="py-1.5 px-2 text-center">{renderAutoCell(q3)}</td>
-                                  <td className="py-1.5 px-2 text-right whitespace-nowrap">
-                                    <button
-                                      type="button"
-                                      disabled={approvalModal.saving}
-                                      onClick={() => handleApproveSingle(item)}
-                                      className="rounded bg-emerald-600 px-2 py-1 text-[10px] font-bold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
-                                    >
-                                      ✓ Approve
-                                    </button>
-                                  </td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-
-                    {/* Group Footer Action */}
-                    <div className="flex justify-end pt-1">
-                      <button
-                        type="button"
-                        disabled={approvalModal.saving}
-                        onClick={() => handleApproveGroup(grp.items)}
-                        className="rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-xs hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
-                      >
-                        {approvalModal.saving ? 'Saving…' : `✓ Approve & Save (${grp.items.length})`}
-                      </button>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-
-            <div className="flex items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-4 py-2.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => setApprovalModal((prev) => ({ ...prev, isOpen: false }))}
-                className={secondaryButton + ' !h-8 !px-3 text-xs'}
-              >
-                Close
-              </button>
-              {approvalModal.list.length > 0 && (
-                <button
-                  type="button"
-                  disabled={approvalModal.saving}
-                  onClick={handleApproveAll}
-                  className={primaryButton + ' !h-8 !px-4 text-xs font-bold'}
-                >
-                  {approvalModal.saving ? 'Approving…' : `✓ Approve All (${approvalModal.list.length})`}
-                </button>
-              )}
             </div>
           </div>
         </div>

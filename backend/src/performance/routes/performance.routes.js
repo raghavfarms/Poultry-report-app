@@ -10,39 +10,27 @@ import {
   updateGradeSalaryConfig,
 } from '../controllers/master.controller.js';
 import {
-  getDailyEvaluationMatrix,
-  submitDailyEvaluation,
-  setWorkerBaselineGrade,
-  getPendingApprovals,
-  approvePendingEvaluations,
-} from '../controllers/evaluation.controller.js';
-import { getRatingComparison } from '../controllers/comparison.controller.js';
+  getDailyWorkerRegister,
+  saveDailyWorkerRegister,
+  toggleLateDutyRecords,
+} from '../controllers/register.controller.js';
 import {
   getMonthlySalarySummary,
-  updateSalaryRevision,
+  reviewPenaltyTransaction,
   recordSalaryPayment,
-  updateWorkerGrade,
 } from '../controllers/salary.controller.js';
 
 const router = express.Router();
 
-// Middleware: Verify performance Tab 1 (Daily Evaluation) access - blocked for office view-only accounts
+// Middleware: Verify performance Tab 1 access - blocked for office view-only accounts
 function dailyAccessOnly(req, res, next) {
   if (['admin', 'developer'].includes(req.user?.role) || req.user?.role !== 'office') {
     return next();
   }
-  return res.status(403).json({ message: 'Daily Evaluation access is not enabled for this account.' });
+  return res.status(403).json({ message: 'Daily Worker Register access is not enabled for this account.' });
 }
 
-// Middleware: Verify performance Tab 2 (Rating Comparison) view permission
-function comparisonAccessOnly(req, res, next) {
-  if (['admin', 'developer'].includes(req.user?.role) || req.user?.permissions?.performance_comparison === true) {
-    return next();
-  }
-  return res.status(403).json({ message: 'Performance Rating Comparison access required.' });
-}
-
-// Middleware: Verify performance Tab 3 (Workers & Salary) view permission
+// Middleware: Verify performance Tab 2 (Workers & Salary) view permission
 function salaryViewAccessOnly(req, res, next) {
   if (
     ['admin', 'developer'].includes(req.user?.role) ||
@@ -54,12 +42,12 @@ function salaryViewAccessOnly(req, res, next) {
   return res.status(403).json({ message: 'Performance Salary view access required.' });
 }
 
-// Middleware: Verify performance Tab 3 edit permission (strictly excludes view-only accounts)
+// Middleware: Verify performance salary management permission
 function salaryAccessOnly(req, res, next) {
   if (['admin', 'developer'].includes(req.user?.role) || req.user?.permissions?.performance_salary === true) {
     return next();
   }
-  return res.status(403).json({ message: 'Performance Salary edit access required.' });
+  return res.status(403).json({ message: 'Performance Salary access required.' });
 }
 
 // Middleware: Verify performance master configuration permission
@@ -84,38 +72,22 @@ router.post('/questions/translate', masterAccessOnly, translateQuestionText);
 router.put('/questions/:id', masterAccessOnly, updateQuestion);
 router.delete('/questions/:id', masterAccessOnly, deleteQuestion);
 
-// Grade & Salary Master (Strictly Admin / Developer only)
-router.get('/config', adminOnly, getGradeSalaryConfig);
-router.put('/config', adminOnly, updateGradeSalaryConfig);
+// Grade & Salary Master
+router.get('/config', getGradeSalaryConfig);
+router.put('/config', masterAccessOnly, updateGradeSalaryConfig);
 
 // ==========================================
-// 2. TAB 1: DAILY EVALUATION (Authorized accounts, excluding office view-only)
+// 2. TAB 1: DAILY WORKER REGISTER
 // ==========================================
-// Get Excel-style matrix data with read-only attendance status
-router.get('/evaluations/daily', dailyAccessOnly, getDailyEvaluationMatrix);
-// Submit evaluation snapshots & auto-calculate daily grades
-router.post('/evaluations/daily', dailyAccessOnly, submitDailyEvaluation);
-// Admin sets worker baseline/last month grade (First-time setup or override)
-router.post('/worker-grade/baseline', adminOnly, setWorkerBaselineGrade);
-// Admin Initiate & Approve workflow for Auto-Attendance NO questions
-router.get('/evaluations/pending-approvals', adminOnly, getPendingApprovals);
-router.post('/evaluations/approve', adminOnly, approvePendingEvaluations);
+router.get('/register/daily', dailyAccessOnly, getDailyWorkerRegister);
+router.post('/register/daily', dailyAccessOnly, saveDailyWorkerRegister);
+router.post('/register/late-duty', dailyAccessOnly, toggleLateDutyRecords);
 
 // ==========================================
-// 3. TAB 2: RATING COMPARISON & BIAS AUDIT (Admin / Developer or performance_comparison)
+// 3. TAB 2: WORKERS & FIXED SALARY
 // ==========================================
-router.get('/evaluations/comparison', comparisonAccessOnly, getRatingComparison);
-
-// ==========================================
-// 4. TAB 3: WORKERS & SALARY (View: performance_salary_view; Edit: Admin or performance_salary)
-// ==========================================
-// Direct table of all workers with monthly grades & salary increments (Read-only allowed)
 router.get('/salary/summary', salaryViewAccessOnly, getMonthlySalarySummary);
-// Override / Edit worker grade
-router.post('/grade/edit', salaryAccessOnly, updateWorkerGrade);
-// Approve or Reject proposed salary increment
-router.post('/salary/revision', salaryAccessOnly, updateSalaryRevision);
-// Record monthly salary payment (around 22nd)
+router.post('/penalties/:id/review', salaryAccessOnly, reviewPenaltyTransaction);
 router.post('/salary/payment', salaryAccessOnly, recordSalaryPayment);
 
 export default router;

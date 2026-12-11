@@ -1,53 +1,33 @@
 import { useState, useEffect } from 'react';
-import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { api } from '../../api/client.js';
-import DailyEvaluationTab from '../components/DailyEvaluationTab.jsx';
-import RatingComparisonTab from '../components/RatingComparisonTab.jsx';
+import DailyWorkerRegisterTab from '../components/DailyWorkerRegisterTab.jsx';
 import WorkersSalaryTab from '../components/WorkersSalaryTab.jsx';
-import QuestionsMasterModal from '../components/QuestionsMasterModal.jsx';
 import GradeSalaryMasterModal from '../components/GradeSalaryMasterModal.jsx';
 import PerformanceIcon from '../../components/PerformanceIcon.jsx';
 import { Spinner } from '../../components/Ui.jsx';
 
 export default function PerformanceHubPage() {
   const { user } = useAuth();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const openApprovalsParam = searchParams.get('openApprovals') === '1';
-  const firmIdParam = searchParams.get('firmId') || '';
   const isAdminOrDev = ['admin', 'developer'].includes(user?.role);
   const canViewDaily = isAdminOrDev || user?.role !== 'office';
-  const canViewComparison = isAdminOrDev || user?.permissions?.performance_comparison === true;
-  const canViewSalary =
-    isAdminOrDev ||
-    user?.permissions?.performance_salary === true ||
-    user?.permissions?.performance_salary_view === true;
-  const canEditSalary = isAdminOrDev || user?.permissions?.performance_salary === true;
-  const canManageMasters = isAdminOrDev || user?.permissions?.performance_master === true;
+  const canViewSalary = isAdminOrDev;
+  const canEditSalary = isAdminOrDev;
 
-  const firstAllowedTab = canViewDaily
-    ? 'daily'
-    : canViewComparison
-    ? 'comparison'
-    : canViewSalary
-    ? 'salary'
-    : 'daily';
+  const firstAllowedTab = canViewDaily ? 'daily' : canViewSalary ? 'salary' : 'daily';
 
-  // Tabs: 'daily' | 'comparison' | 'salary'
+  // Tabs: 'daily' | 'salary'
   const [activeTab, setActiveTab] = useState(firstAllowedTab);
 
   useEffect(() => {
-    if (activeTab === 'daily' && !canViewDaily) {
-      setActiveTab(canViewComparison ? 'comparison' : canViewSalary ? 'salary' : 'daily');
-    } else if (activeTab === 'comparison' && !canViewComparison) {
-      setActiveTab(firstAllowedTab);
+    if (activeTab === 'daily' && !canViewDaily && canViewSalary) {
+      setActiveTab('salary');
     } else if (activeTab === 'salary' && !canViewSalary) {
-      setActiveTab(firstAllowedTab);
+      setActiveTab('daily');
     }
-  }, [canViewDaily, canViewComparison, canViewSalary, activeTab, firstAllowedTab]);
+  }, [canViewDaily, canViewSalary, activeTab]);
 
-  // Master Modals for Admin
-  const [showQuestionsMaster, setShowQuestionsMaster] = useState(false);
+  // Master Modal for Admin
   const [showGradeSalaryMaster, setShowGradeSalaryMaster] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
 
@@ -64,8 +44,8 @@ export default function PerformanceHubPage() {
         const list = res.firms || [];
         setFirms(list);
         if (list.length > 0) {
-          const fromParam = firmIdParam ? list.find((f) => f._id === firmIdParam) : null;
-          const preferred = fromParam || list.find((f) => f.code === 'RAGHAV') || list[0];
+          // Default to first active firm or user's assigned firm
+          const preferred = list.find((f) => f.code === 'RAGHAV') || list[0];
           setSelectedFirmId(preferred._id);
         }
       } catch (err) {
@@ -76,15 +56,6 @@ export default function PerformanceHubPage() {
     }
     loadFirms();
   }, []);
-
-  useEffect(() => {
-    if (openApprovalsParam && canViewDaily) {
-      setActiveTab('daily');
-      if (firmIdParam && firms.some((f) => f._id === firmIdParam)) {
-        setSelectedFirmId(firmIdParam);
-      }
-    }
-  }, [openApprovalsParam, firmIdParam, canViewDaily, firms]);
 
   return (
     <div className="space-y-2 sm:space-y-4 pb-6">
@@ -106,34 +77,25 @@ export default function PerformanceHubPage() {
           </div>
         </div>
 
-        {/* Master Management Buttons */}
-        {canManageMasters && (
+        {/* Master Management Button - Admin / Developer Only */}
+        {isAdminOrDev && (
           <div className="flex items-center gap-1.5 sm:gap-2">
             <span className="hidden sm:inline text-[10px] font-bold text-slate-400 uppercase tracking-wider mr-0.5">
-              Masters:
+              Master:
             </span>
             <button
-              onClick={() => setShowQuestionsMaster(true)}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] sm:px-3 sm:py-1.5 sm:text-xs font-bold text-slate-700 shadow-xs hover:bg-slate-50 hover:text-slate-900 transition"
+              onClick={() => setShowGradeSalaryMaster(true)}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] sm:px-3 sm:py-1.5 sm:text-xs font-bold text-slate-700 shadow-xs hover:bg-slate-50 hover:text-slate-900 transition cursor-pointer"
             >
-              <span>📝</span>
-              Questions
+              <span>⚖️</span>
+              Salary & Policy
             </button>
-            {isAdminOrDev && (
-              <button
-                onClick={() => setShowGradeSalaryMaster(true)}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] sm:px-3 sm:py-1.5 sm:text-xs font-bold text-slate-700 shadow-xs hover:bg-slate-50 hover:text-slate-900 transition"
-              >
-                <span>⚖️</span>
-                Grade & Salary
-              </button>
-            )}
           </div>
         )}
       </div>
 
-      {/* Main Tab Switcher - Shown whenever user has access to more than 1 tab or non-daily view */}
-      {(canViewComparison || canViewSalary) && (
+      {/* Main Tab Switcher */}
+      {canViewSalary && (
         <div className="flex border-b border-slate-200">
           {canViewDaily && (
             <button
@@ -145,22 +107,7 @@ export default function PerformanceHubPage() {
               }`}
             >
               <span>📋</span>
-              1. Daily Evaluation
-            </button>
-          )}
-
-          {/* Rating Comparison: Admin / Developer or performance_comparison */}
-          {canViewComparison && (
-            <button
-              onClick={() => setActiveTab('comparison')}
-              className={`flex items-center gap-1.5 border-b-2 px-3 py-1.5 sm:px-5 sm:py-2 text-xs sm:text-sm font-bold transition cursor-pointer ${
-                activeTab === 'comparison'
-                  ? 'border-emerald-600 text-emerald-700 bg-emerald-50/40'
-                  : 'border-transparent text-slate-500 hover:text-slate-800'
-              }`}
-            >
-              <span>🔍</span>
-              2. Rating Comparison
+              1. Daily Worker Register
             </button>
           )}
 
@@ -174,7 +121,7 @@ export default function PerformanceHubPage() {
               }`}
             >
               <span>💰</span>
-              3. Workers & Salary
+              2. Workers & Salary
             </button>
           )}
         </div>
@@ -186,18 +133,7 @@ export default function PerformanceHubPage() {
       ) : (
         <div>
           {activeTab === 'daily' && canViewDaily && (
-            <DailyEvaluationTab
-              firms={firms}
-              selectedFirmId={selectedFirmId}
-              onFirmChange={setSelectedFirmId}
-              refreshKey={refreshKey}
-              autoOpenApprovals={openApprovalsParam}
-              onApprovalsOpened={() => setSearchParams({}, { replace: true })}
-            />
-          )}
-
-          {activeTab === 'comparison' && canViewComparison && (
-            <RatingComparisonTab
+            <DailyWorkerRegisterTab
               firms={firms}
               selectedFirmId={selectedFirmId}
               onFirmChange={setSelectedFirmId}
@@ -217,24 +153,15 @@ export default function PerformanceHubPage() {
         </div>
       )}
 
-      {/* Admin Master Modals */}
+      {/* Admin Master Modal */}
       {isAdminOrDev && (
-        <>
-          <QuestionsMasterModal
-            isOpen={showQuestionsMaster}
-            onClose={() => {
-              setShowQuestionsMaster(false);
-              setRefreshKey((k) => k + 1);
-            }}
-          />
-          <GradeSalaryMasterModal
-            isOpen={showGradeSalaryMaster}
-            onClose={() => {
-              setShowGradeSalaryMaster(false);
-              setRefreshKey((k) => k + 1);
-            }}
-          />
-        </>
+        <GradeSalaryMasterModal
+          isOpen={showGradeSalaryMaster}
+          onClose={() => {
+            setShowGradeSalaryMaster(false);
+            setRefreshKey((k) => k + 1);
+          }}
+        />
       )}
     </div>
   );

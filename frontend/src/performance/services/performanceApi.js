@@ -73,13 +73,23 @@ export async function setWorkerBaselineGrade(data) {
   });
 }
 
-export async function getPendingApprovals(params = {}) {
+// ==========================================
+// 3B. DAILY WORKER REGISTER & LATE DUTY
+// ==========================================
+export async function getDailyWorkerRegister(params = {}) {
   const query = new URLSearchParams(params).toString();
-  return api(`/performance/evaluations/pending-approvals?${query}`);
+  return api(`/performance/register/daily?${query}`);
 }
 
-export async function approvePendingEvaluations(data) {
-  return api('/performance/evaluations/approve', {
+export async function saveDailyWorkerRegister(data) {
+  return api('/performance/register/daily', {
+    method: 'POST',
+    body: data,
+  });
+}
+
+export async function toggleLateDutyRecords(data) {
+  return api('/performance/register/late-duty', {
     method: 'POST',
     body: data,
   });
@@ -99,6 +109,13 @@ export async function getRatingComparison(params = {}) {
 export async function getMonthlySalarySummary(params = {}) {
   const query = new URLSearchParams(params).toString();
   return api(`/performance/salary/summary?${query}`);
+}
+
+export async function reviewPenaltyTransaction(id, data) {
+  return api(`/performance/penalties/${id}/review`, {
+    method: 'POST',
+    body: data,
+  });
 }
 
 export async function updateWorkerGrade(data) {
