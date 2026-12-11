@@ -361,16 +361,6 @@ export async function updateWorker(user, id, body) {
       } else {
         throw badRequest('Date of joining cannot be after the worker’s initial deployment date.');
       }
-  if (data.dateOfJoining !== undefined && data.dateOfJoining !== worker.dateOfJoining && data.dateOfJoining !== null) {
-    const newJoiningDate = new Date(`${data.dateOfJoining}T00:00:00+05:30`);
-    const firstDep = await WorkerDeployment.findOne({ worker: worker._id }).sort({ effectiveFrom: 1 });
-    if (firstDep && newJoiningDate > firstDep.effectiveFrom) {
-      if (firstDep.allocationType === 'INITIAL' && (!firstDep.effectiveTo || newJoiningDate <= firstDep.effectiveTo)) {
-        firstDep.effectiveFrom = newJoiningDate;
-        await firstDep.save();
-      } else {
-        throw badRequest('Date of joining cannot be after the worker’s initial deployment date.');
-      }
     }
   }
 
@@ -521,7 +511,6 @@ export async function deleteWorker(user, id) {
   await WorkLocation.updateMany({ supervisor: worker._id }, { $set: { supervisor: null } });
   await WorkerDeployment.updateMany({ supervisor: worker._id }, { $set: { supervisor: null } });
 
-  // 2. Cascade delete all related worker records: deployments, face profiles, attendance sessions/events, and performance records
   // 2. Cascade delete all related worker records: deployments, face profiles, attendance sessions/events, and performance records
   await WorkerDeployment.deleteMany({ worker: worker._id });
   await WorkerFaceProfile.deleteOne({ worker: worker._id });

@@ -10,15 +10,11 @@ const answerSnapshotSchema = new mongoose.Schema({
     type: String, 
     required: true 
   }, // Saved text so edits in Master don't alter history
-  displayOrderSnapshot: {
-    type: Number,
-    default: 0
-  },
   answer: { 
     type: String, 
     enum: ['YES', 'NO'], 
     required: true 
-  }, // Only applicable questions are saved with 'YES' or 'NO' (N/A questions are excluded)
+  }, // 'YES' = positive / no problem, 'NO' = issue found
   weightSnapshot: { 
     type: Number, 
     default: 1 
@@ -84,11 +80,6 @@ const schema = new mongoose.Schema({
     default: false 
   },
 
-  isApprovedLeave: {
-    type: Boolean,
-    default: false,
-  },
-
   // If attendance is later corrected in Attendance module, flag for Admin review
   flaggedForReview: { 
     type: Boolean, 
@@ -97,27 +88,6 @@ const schema = new mongoose.Schema({
   reviewReason: { 
     type: String, 
     default: '' 
-  },
-
-  // Initiate & Approve workflow for Auto-Attendance NO questions
-  approvalStatus: {
-    type: String,
-    enum: ['APPROVED', 'PENDING_APPROVAL'],
-    default: 'APPROVED',
-    index: true,
-  },
-  approvedBy: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: 'User',
-    default: null,
-  },
-  approvedByNameSnapshot: {
-    type: String,
-    default: '',
-  },
-  approvedAt: {
-    type: Date,
-    default: null,
   },
 
   submittedBy: { 

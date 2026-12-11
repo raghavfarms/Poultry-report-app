@@ -43,7 +43,7 @@ async function resolveFarmId(farmQuery) {
   // Fallback: return a dummy ObjectId to avoid crashing with CastError while matching 0 results
   return new mongoose.Types.ObjectId();
 }
-    
+      
 /**
  * Resolves the effective farm filter for a user.
  * - If user is admin/developer:
@@ -158,17 +158,6 @@ export async function getDashboardStats(req, res) {
           (b.auditAdjustmentQuantity || 0)
       ).toFixed(3)
     );
-    const correctQty = Number(
-      Math.max(
-        0,
-        (b.initialQuantity || 0) -
-          batchIssuedSum -
-          (b.disposedQuantity || 0) -
-          (b.transferredOutQuantity || 0) -
-          (b.quantityOnHold || 0) +
-          (b.auditAdjustmentQuantity || 0)
-      ).toFixed(3)
-    );
     if (b.quantityAvailable !== correctQty) {
       reconciliationUpdates.push(
         MedicineBatch.updateOne(
@@ -179,7 +168,6 @@ export async function getDashboardStats(req, res) {
       b.quantityAvailable = correctQty;
     }
 
-    totalAvailableUnits = Number((totalAvailableUnits + b.quantityAvailable).toFixed(3));
     totalAvailableUnits = Number((totalAvailableUnits + b.quantityAvailable).toFixed(3));
     // Days until expiry
     const expDate = new Date(b.expiryDate);
@@ -221,7 +209,6 @@ export async function getDashboardStats(req, res) {
     // Accumulate total stock per medicine
     const medId = b.medicine?._id?.toString();
     if (medId) {
-      medicineStockMap[medId] = Number(((medicineStockMap[medId] || 0) + b.quantityAvailable).toFixed(3));
       medicineStockMap[medId] = Number(((medicineStockMap[medId] || 0) + b.quantityAvailable).toFixed(3));
     }
   }
@@ -673,8 +660,6 @@ export async function getBatchTraceability(req, res) {
   const finalOnHold = Math.max(batch.quantityOnHold || 0, totalPendingHold);
   const finalDisposed = batch.disposedQuantity || 0;
 
-  // Self-heal: ensure batch.quantityAvailable matches initialQuantity - totalIssuedQty - disposed - transferred - onHold + auditAdjustment
-  const correctAvailable = Number(Math.max(0, (batch.initialQuantity || 0) - totalIssuedQty - finalDisposed - finalTransferredOut - finalOnHold + (batch.auditAdjustmentQuantity || 0)).toFixed(3));
   // Self-heal: ensure batch.quantityAvailable matches initialQuantity - totalIssuedQty - disposed - transferred - onHold + auditAdjustment
   const correctAvailable = Number(Math.max(0, (batch.initialQuantity || 0) - totalIssuedQty - finalDisposed - finalTransferredOut - finalOnHold + (batch.auditAdjustmentQuantity || 0)).toFixed(3));
   if (batch.quantityAvailable !== correctAvailable) {

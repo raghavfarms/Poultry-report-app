@@ -73,18 +73,6 @@ export async function setWorkerBaselineGrade(data) {
   });
 }
 
-export async function getPendingApprovals(params = {}) {
-  const query = new URLSearchParams(params).toString();
-  return api(`/performance/evaluations/pending-approvals?${query}`);
-}
-
-export async function approvePendingEvaluations(data) {
-  return api('/performance/evaluations/approve', {
-    method: 'POST',
-    body: data,
-  });
-}
-
 // ==========================================
 // 3B. DAILY WORKER REGISTER & LATE DUTY
 // ==========================================

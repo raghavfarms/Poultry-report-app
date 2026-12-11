@@ -1,5 +1,4 @@
 import { useState, useEffect } from 'react';
-import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { api } from '../../api/client.js';
 import DailyWorkerRegisterTab from '../components/DailyWorkerRegisterTab.jsx';
@@ -10,9 +9,6 @@ import { Spinner } from '../../components/Ui.jsx';
 
 export default function PerformanceHubPage() {
   const { user } = useAuth();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const openApprovalsParam = searchParams.get('openApprovals') === '1';
-  const firmIdParam = searchParams.get('firmId') || '';
   const isAdminOrDev = ['admin', 'developer'].includes(user?.role);
   const canViewDaily = isAdminOrDev || user?.role !== 'office';
   const canViewSalary = isAdminOrDev;
@@ -48,8 +44,8 @@ export default function PerformanceHubPage() {
         const list = res.firms || [];
         setFirms(list);
         if (list.length > 0) {
-          const fromParam = firmIdParam ? list.find((f) => f._id === firmIdParam) : null;
-          const preferred = fromParam || list.find((f) => f.code === 'RAGHAV') || list[0];
+          // Default to first active firm or user's assigned firm
+          const preferred = list.find((f) => f.code === 'RAGHAV') || list[0];
           setSelectedFirmId(preferred._id);
         }
       } catch (err) {
@@ -60,15 +56,6 @@ export default function PerformanceHubPage() {
     }
     loadFirms();
   }, []);
-
-  useEffect(() => {
-    if (openApprovalsParam && canViewDaily) {
-      setActiveTab('daily');
-      if (firmIdParam && firms.some((f) => f._id === firmIdParam)) {
-        setSelectedFirmId(firmIdParam);
-      }
-    }
-  }, [openApprovalsParam, firmIdParam, canViewDaily, firms]);
 
   return (
     <div className="space-y-2 sm:space-y-4 pb-6">
@@ -125,7 +112,6 @@ export default function PerformanceHubPage() {
           )}
 
           {canViewSalary && (
-          {canViewSalary && (
             <button
               onClick={() => setActiveTab('salary')}
               className={`flex items-center gap-1.5 border-b-2 px-3 py-1.5 sm:px-5 sm:py-2 text-xs sm:text-sm font-bold transition cursor-pointer ${
@@ -152,8 +138,6 @@ export default function PerformanceHubPage() {
               selectedFirmId={selectedFirmId}
               onFirmChange={setSelectedFirmId}
               refreshKey={refreshKey}
-              autoOpenApprovals={openApprovalsParam}
-              onApprovalsOpened={() => setSearchParams({}, { replace: true })}
             />
           )}
 
@@ -163,7 +147,6 @@ export default function PerformanceHubPage() {
               selectedFirmId={selectedFirmId}
               onFirmChange={setSelectedFirmId}
               refreshKey={refreshKey}
-              canEdit={canEditSalary}
               canEdit={canEditSalary}
             />
           )}
