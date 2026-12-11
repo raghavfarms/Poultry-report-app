@@ -1,5 +1,6 @@
 import PerformanceQuestion from '../models/PerformanceQuestion.js';
 import GradeSalaryConfig from '../models/GradeSalaryConfig.js';
+import Designation from '../../attendance/models/Designation.js';
 import { badRequest, notFoundError } from '../../utils/http.js';
 import { convertToHindi } from '../utils/hindiTranslator.js';
 

@@ -8,7 +8,7 @@ import {
   cancelTransfer,
   getAvailableStockForTransfer,
 } from '../controllers/transfer.controller.js';
-import { protect, medicineTransferOnly } from '../../middleware/auth.js';
+import { protect, medicineTransferOnly, adminOnly } from '../../middleware/auth.js';
 
 const router = express.Router();
 
@@ -28,11 +28,11 @@ router.get('/available-stock', getAvailableStockForTransfer);
 // 4. GET /api/medicine/transfers/pending (Pending badge / list)
 router.get('/pending', getPendingTransfers);
 
-// 4. PATCH /api/medicine/transfers/:id/accept
-router.patch('/:id/accept', acceptTransfer);
+// 4. PATCH /api/medicine/transfers/:id/accept (Admin / Developer only)
+router.patch('/:id/accept', adminOnly, acceptTransfer);
 
-// 5. PATCH /api/medicine/transfers/:id/reject
-router.patch('/:id/reject', rejectTransfer);
+// 5. PATCH /api/medicine/transfers/:id/reject (Admin / Developer only)
+router.patch('/:id/reject', adminOnly, rejectTransfer);
 
 // 6. PATCH /api/medicine/transfers/:id/cancel
 router.patch('/:id/cancel', cancelTransfer);

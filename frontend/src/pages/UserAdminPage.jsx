@@ -23,6 +23,7 @@ const DEFAULT_ROLES = [
       attendance_report: true,
       worker_master: true,
       attendance_edit: true,
+      attendance_face_proof: true,
       asset_master: true,
       transport_master: true,
       medicine_master: true,
@@ -45,6 +46,7 @@ const DEFAULT_ROLES = [
       attendance_report: true,
       worker_master: true,
       attendance_edit: true,
+      attendance_face_proof: true,
       asset_master: true,
       transport_master: true,
       medicine_master: true,
@@ -67,6 +69,7 @@ const DEFAULT_ROLES = [
       attendance_report: true,
       worker_master: true,
       attendance_edit: false,
+      attendance_face_proof: false,
       asset_master: false,
       transport_master: false,
       medicine_master: false,
@@ -89,6 +92,7 @@ const DEFAULT_ROLES = [
       attendance_report: true,
       worker_master: true,
       attendance_edit: false,
+      attendance_face_proof: false,
       asset_master: false,
       transport_master: false,
       medicine_master: false,
@@ -111,6 +115,7 @@ const DEFAULT_ROLES = [
       attendance_report: true,
       worker_master: true,
       attendance_edit: false,
+      attendance_face_proof: false,
       asset_master: false,
       transport_master: false,
       medicine_master: false,
@@ -133,6 +138,7 @@ const DEFAULT_ROLES = [
       attendance_report: false,
       worker_master: false,
       attendance_edit: false,
+      attendance_face_proof: false,
       asset_master: false,
       transport_master: false,
       medicine_master: false,
@@ -155,6 +161,7 @@ const DEFAULT_ROLES = [
       attendance_report: false,
       worker_master: false,
       attendance_edit: false,
+      attendance_face_proof: false,
       asset_master: false,
       transport_master: false,
       medicine_master: false,
@@ -183,6 +190,7 @@ const INITIAL_USER_FORM = {
     worker_master: true,
     attendance_edit: false,
     attendance_autocut: false,
+    attendance_face_proof: false,
     asset_master: false,
     transport_master: false,
     medicine_master: false,
@@ -206,6 +214,7 @@ const INITIAL_ROLE_FORM = {
     worker_master: true,
     attendance_edit: false,
     attendance_autocut: false,
+    attendance_face_proof: false,
     asset_master: false,
     transport_master: false,
     medicine_master: false,
@@ -226,13 +235,17 @@ function renderAllowedMasters(permissions = {}, role, allowedModules = []) {
   permissions = permissions || {};
   const allowed = [];
   const hasTemp = Array.isArray(allowedModules) && allowedModules.includes("temperature");
+  const hasPerf = Array.isArray(allowedModules) && allowedModules.includes("performance");
 
   if (unrestricted || permissions.attendance_edit) allowed.push("Edit Attendance");
   if (unrestricted || permissions.attendance_autocut) allowed.push("Auto Cut Attendance");
+  if (unrestricted || permissions.attendance_face_proof) allowed.push("Face Piracy Access");
   if (unrestricted || permissions.asset_master) allowed.push("Asset Management");
   if (unrestricted || permissions.transport_master) allowed.push("Transport Vehicles & Stations");
   if (unrestricted || permissions.medicine_master) allowed.push("Medicine Master");
   if (unrestricted || permissions.medicine_transfer) allowed.push("Medicine Transfer");
+  if (unrestricted || permissions.medicine_stock_report) allowed.push("Med Stock Report (View)");
+  if (unrestricted || permissions.medicine_movement_report) allowed.push("Med Movement Report (View)");
   if (unrestricted || permissions.attendance_scan) allowed.push("Camera Scan");
   if (unrestricted || permissions.worker_master) allowed.push("Worker Master");
   if (unrestricted || permissions.attendance_admin_master) allowed.push("Attendance Master");
@@ -244,6 +257,11 @@ function renderAllowedMasters(permissions = {}, role, allowedModules = []) {
     if (unrestricted || permissions.temperature_entry) allowed.push("Temp Entry");
     if (unrestricted || permissions.temperature_report) allowed.push("Temp Daily");
     if (unrestricted || permissions.temperature_weekly) allowed.push("Temp Weekly");
+  }
+
+  if (hasPerf) {
+    if (unrestricted || permissions.performance_comparison) allowed.push("Perf Tab 2 (Comparison)");
+    if (unrestricted || permissions.performance_salary_view) allowed.push("Perf Tab 3 (Salary View)");
   }
 
   if (allowed.length === 0) {
@@ -524,10 +542,13 @@ export default function UserAdminPage() {
         worker_master: true,
         attendance_edit: false,
         attendance_autocut: false,
+        attendance_face_proof: false,
         asset_master: false,
         transport_master: false,
         medicine_master: false,
         medicine_transfer: false,
+        medicine_stock_report: false,
+        medicine_movement_report: false,
         attendance_admin_master: false,
         temperature_entry: false,
         temperature_report: false,
@@ -572,10 +593,13 @@ export default function UserAdminPage() {
         worker_master: u.permissions?.worker_master ?? true,
         attendance_edit: u.permissions?.attendance_edit ?? false,
         attendance_autocut: u.permissions?.attendance_autocut ?? false,
+        attendance_face_proof: u.permissions?.attendance_face_proof ?? (["admin", "developer"].includes(u.role) ? true : false),
         asset_master: u.permissions?.asset_master ?? false,
         transport_master: u.permissions?.transport_master ?? false,
         medicine_master: u.permissions?.medicine_master ?? (["admin", "developer"].includes(u.role) ? true : false),
         medicine_transfer: u.permissions?.medicine_transfer ?? (["admin", "developer"].includes(u.role) ? true : false),
+        medicine_stock_report: u.permissions?.medicine_stock_report ?? (["admin", "developer"].includes(u.role) ? true : false),
+        medicine_movement_report: u.permissions?.medicine_movement_report ?? (["admin", "developer"].includes(u.role) ? true : false),
         attendance_admin_master: u.permissions?.attendance_admin_master ?? false,
         temperature_entry: u.permissions?.temperature_entry ?? false,
         temperature_report: u.permissions?.temperature_report ?? false,
@@ -814,10 +838,13 @@ export default function UserAdminPage() {
         worker_master: role.permissions?.worker_master ?? true,
         attendance_edit: role.permissions?.attendance_edit ?? false,
         attendance_autocut: role.permissions?.attendance_autocut ?? false,
+        attendance_face_proof: role.permissions?.attendance_face_proof ?? (["admin", "developer"].includes(role.code) ? true : false),
         asset_master: role.permissions?.asset_master ?? false,
         transport_master: role.permissions?.transport_master ?? false,
         medicine_master: role.permissions?.medicine_master ?? (["admin", "developer"].includes(role.code) ? true : false),
         medicine_transfer: role.permissions?.medicine_transfer ?? (["admin", "developer"].includes(role.code) ? true : false),
+        medicine_stock_report: role.permissions?.medicine_stock_report ?? (["admin", "developer"].includes(role.code) ? true : false),
+        medicine_movement_report: role.permissions?.medicine_movement_report ?? (["admin", "developer"].includes(role.code) ? true : false),
         attendance_admin_master: role.permissions?.attendance_admin_master ?? false,
         temperature_entry: role.permissions?.temperature_entry ?? false,
         temperature_report: role.permissions?.temperature_report ?? false,
@@ -1653,10 +1680,13 @@ export default function UserAdminPage() {
                   {[
                     ["attendance_edit", "Edit Attendance"],
                     ["attendance_autocut", "Auto Cut Attendance"],
+                    ["attendance_face_proof", "Face Piracy Access"],
                     ["asset_master", "Asset Management"],
                     ["transport_master", "Transport Vehicles & Stations"],
                     ["medicine_master", "Medicine Master"],
                     ["medicine_transfer", "Medicine Transfer"],
+                    ["medicine_stock_report", "Med: Stock Report (View Only)"],
+                    ["medicine_movement_report", "Med: Stock Movement (View Only)"],
                     ...(userForm.allowedModules?.includes("temperature")
                       ? [["temperature_master", "Temperature Master"]]
                       : []),
@@ -1729,6 +1759,42 @@ export default function UserAdminPage() {
                     />
                     <span className="truncate text-xs">Monthly Attendance Report</span>
                   </label>
+
+                  {userForm.allowedModules?.includes("performance") && (
+                    <>
+                      <label
+                        className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 cursor-pointer transition select-none ${
+                          userForm.permissions.performance_comparison
+                            ? "border-emerald-300 bg-emerald-50 text-emerald-900 font-semibold"
+                            : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={Boolean(userForm.permissions.performance_comparison)}
+                          onChange={() => toggleUserPermission("performance_comparison")}
+                          className="h-3.5 w-3.5 rounded text-emerald-700 focus:ring-emerald-500 shrink-0"
+                        />
+                        <span className="truncate text-xs">Perf: Tab 2 (Comparison View)</span>
+                      </label>
+
+                      <label
+                        className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 cursor-pointer transition select-none ${
+                          userForm.permissions.performance_salary_view
+                            ? "border-emerald-300 bg-emerald-50 text-emerald-900 font-semibold"
+                            : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={Boolean(userForm.permissions.performance_salary_view)}
+                          onChange={() => toggleUserPermission("performance_salary_view")}
+                          className="h-3.5 w-3.5 rounded text-emerald-700 focus:ring-emerald-500 shrink-0"
+                        />
+                        <span className="truncate text-xs">Perf: Tab 3 (Salary View Only)</span>
+                      </label>
+                    </>
+                  )}
 
                   {userForm.allowedModules?.includes("temperature") && (
                     <>
@@ -1898,10 +1964,13 @@ export default function UserAdminPage() {
                   {[
                     ["attendance_edit", "Edit Attendance"],
                     ["attendance_autocut", "Auto Cut Attendance"],
+                    ["attendance_face_proof", "Face Piracy Access"],
                     ["asset_master", "Asset Management"],
                     ["transport_master", "Transport Vehicles & Stations"],
                     ["medicine_master", "Medicine Master"],
                     ["medicine_transfer", "Medicine Transfer"],
+                    ["medicine_stock_report", "Med: Stock Report (View Only)"],
+                    ["medicine_movement_report", "Med: Stock Movement (View Only)"],
                     ...(roleForm.allowedModules?.includes("temperature")
                       ? [["temperature_master", "Temperature Master"]]
                       : []),

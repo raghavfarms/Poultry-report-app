@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
 import DailyRegisterView from '../components/DailyRegisterView.jsx';
 import MonthlySummaryView from '../components/MonthlySummaryView.jsx';
@@ -7,7 +7,9 @@ import { inputClass, Spinner } from '../../components/Ui.jsx';
 import { api } from '../../api/client.js';
 import { attendancePath, sortFirmsOrder, getStoredAttendanceFirm, setStoredAttendanceFirm } from '../services/adminApi.js';
 import LiveDashboardView from '../components/LiveDashboardView.jsx';
+import AttendanceApprovalModal from '../components/AttendanceApprovalModal.jsx';
 import { exportReportToPdf } from '../../utils/exportPdf.js';
+import { canApproveAttendance } from '../../utils/moduleAccess.js';
 
 function getTodayString() {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
@@ -19,8 +21,10 @@ function getCurrentMonthString() {
 
 export default function AttendanceReportPage() {
   const { user } = useAuth();
+  const location = useLocation();
   const isAdminOrDev = ['admin', 'developer'].includes(user?.role);
   const canViewMonthlyReport = isAdminOrDev || user?.permissions?.attendance_report === true;
+  const canApprove = canApproveAttendance(user);
 
   const [activeTab, setActiveTab] = useState('live');
   const [firms, setFirms] = useState([]);
@@ -29,6 +33,13 @@ export default function AttendanceReportPage() {
   const [date, setDate] = useState(getTodayString());
   const [month, setMonth] = useState(getCurrentMonthString());
   const [exportingPdf, setExportingPdf] = useState(false);
+  const [showApprovalModal, setShowApprovalModal] = useState(false);
+  const [pendingApprovalCount, setPendingApprovalCount] = useState(0);
+  const [approvalRefreshKey, setApprovalRefreshKey] = useState(0);
+  const [morningAlertEnabled, setMorningAlertEnabled] = useState(
+    Boolean(user?.attendanceMorningAlert)
+  );
+  const [morningAlertBusy, setMorningAlertBusy] = useState(false);
   const dailyReportRef = useRef(null);
 
   const handleExportPdf = async () => {
@@ -66,6 +77,59 @@ export default function AttendanceReportPage() {
       setActiveTab('live');
     }
   }, [canViewMonthlyReport, activeTab]);
+
+  const loadPendingApprovalCount = async () => {
+    if (!canApprove) {
+      setPendingApprovalCount(0);
+      return;
+    }
+    try {
+      const filters = firmId && firmId !== 'all' ? { firmId } : {};
+      const res = await api(attendancePath('exceptions/pending', filters));
+      setPendingApprovalCount(res?.pendingCount ?? (Array.isArray(res?.items) ? res.items.length : 0));
+    } catch {
+      // Non-blocking badge refresh
+    }
+  };
+
+  useEffect(() => {
+    loadPendingApprovalCount();
+  }, [canApprove, firmId]);
+
+  useEffect(() => {
+    if (!canApprove) return;
+    api('/notifications?limit=1')
+      .then((res) => {
+        if (typeof res?.attendanceMorningAlert === 'boolean') {
+          setMorningAlertEnabled(res.attendanceMorningAlert);
+        }
+      })
+      .catch(() => {});
+  }, [canApprove]);
+
+  const handleToggleMorningAlert = async () => {
+    if (!canApprove || morningAlertBusy) return;
+    setMorningAlertBusy(true);
+    try {
+      const res = await api('/notifications/attendance-morning-alert', {
+        method: 'PATCH',
+        body: { enabled: !morningAlertEnabled },
+      });
+      setMorningAlertEnabled(Boolean(res?.attendanceMorningAlert));
+    } catch {
+      // Ignore toggle error
+    } finally {
+      setMorningAlertBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!canApprove) return;
+    const params = new URLSearchParams(location.search);
+    if (params.get('openApproval') === '1') {
+      setShowApprovalModal(true);
+    }
+  }, [canApprove, location.search]);
 
   // Load accessible firms once at the report page level
   useEffect(() => {
@@ -111,17 +175,64 @@ export default function AttendanceReportPage() {
     setDate(d.toISOString().slice(0, 10));
   };
 
+  const approvalControls = canApprove ? (
+    <div className="flex items-center gap-1 sm:gap-1.5">
+      <button
+        type="button"
+        role="switch"
+        aria-checked={morningAlertEnabled}
+        disabled={morningAlertBusy}
+        onClick={handleToggleMorningAlert}
+        title="Morning Alert (10:30 AM – 12:30 PM)"
+        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-1.5 sm:px-2 py-1 text-[10px] sm:text-[11px] font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+      >
+        <span>Alert</span>
+        <span
+          className={`relative inline-flex h-3.5 w-6 sm:h-4 sm:w-7 items-center rounded-full transition-colors ${
+            morningAlertEnabled ? 'bg-emerald-600' : 'bg-slate-300'
+          }`}
+        >
+          <span
+            className={`inline-block h-2.5 w-2.5 sm:h-3 sm:w-3 transform rounded-full bg-white shadow transition-transform ${
+              morningAlertEnabled ? 'translate-x-3 sm:translate-x-3.5' : 'translate-x-0.5'
+            }`}
+          />
+        </span>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => setShowApprovalModal(true)}
+        className={`inline-flex items-center justify-center gap-1 rounded-lg border px-2 sm:px-2.5 py-1 text-[11px] sm:text-xs font-bold transition cursor-pointer whitespace-nowrap ${
+          pendingApprovalCount > 0
+            ? 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+            : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+        }`}
+        title="Review attendance exceptions"
+      >
+        <span>✅</span>
+        <span>Approval</span>
+        {pendingApprovalCount > 0 && (
+          <span className="inline-flex items-center justify-center min-w-[16px] h-[16px] sm:min-w-[18px] sm:h-[18px] px-1 rounded-full bg-amber-600 text-white text-[10px] font-black">
+            {pendingApprovalCount}
+          </span>
+        )}
+      </button>
+    </div>
+  ) : null;
+
   return (
     <div className="attendance-page space-y-1.5 sm:space-y-2">
       {/* Consolidated Header with Responsive Layout */}
       <div className="rounded-xl border border-slate-200 bg-white p-2 sm:p-2.5 shadow-2xs space-y-2 no-print">
         {/* Row 1: Title + Segmented Tabs (Directly Adjacent on Desktop, Cleanly Stacked on Mobile) */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-start gap-2 sm:gap-3.5">
-          <div className="flex items-center">
+          <div className="flex items-center justify-between gap-2">
             <h1 className="text-sm sm:text-base font-black text-slate-900 tracking-tight flex items-center gap-1.5 whitespace-nowrap">
               <span className="text-cyan-700">📋</span>
               <span>Attendance Register</span>
             </h1>
+            <div className="sm:hidden">{approvalControls}</div>
           </div>
 
           {/* Segmented Tabs: 2 or 3 buttons depending on permission */}
@@ -171,6 +282,8 @@ export default function AttendanceReportPage() {
               </button>
             )}
           </div>
+
+          <div className="hidden sm:flex sm:ml-auto">{approvalControls}</div>
         </div>
 
         {/* Row 2: Left Half (Firm & Date/Month) | Right Half (Take Attendance & Just Below Refresh) */}
@@ -338,6 +451,7 @@ export default function AttendanceReportPage() {
                   </h2>
                 </div>
                 <DailyRegisterView
+                  key={`daily-${f._id}-${approvalRefreshKey}`}
                   firmId={f._id}
                   firms={firms}
                   date={date}
@@ -373,6 +487,7 @@ export default function AttendanceReportPage() {
             </div>
           </div>
           <LiveDashboardView
+            key={`live-${approvalRefreshKey}`}
             firmId={firmId}
             date={date}
             firms={firms}
@@ -399,6 +514,7 @@ export default function AttendanceReportPage() {
                   </h2>
                 </div>
                 <MonthlySummaryView
+                  key={`monthly-${f._id}-${approvalRefreshKey}`}
                   firmId={f._id}
                   firms={firms}
                   month={month}
@@ -413,6 +529,16 @@ export default function AttendanceReportPage() {
           )}
         </div>
       )}
+      <AttendanceApprovalModal
+        open={showApprovalModal}
+        onClose={() => setShowApprovalModal(false)}
+        firmId={firmId}
+        firms={firms}
+        onResolved={() => {
+          loadPendingApprovalCount();
+          setApprovalRefreshKey((k) => k + 1);
+        }}
+      />
     </div>
   );
 }

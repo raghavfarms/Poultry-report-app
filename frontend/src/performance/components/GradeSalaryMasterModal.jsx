@@ -115,6 +115,35 @@ export default function GradeSalaryMasterModal({ isOpen, onClose }) {
     setError('');
     setSuccess('');
     try {
+      // 1. Build category salaries payload
+      const formattedCategorySalaries = categories.map((c) => {
+        const s = categorySalaries[c.categoryKey] || {};
+        return {
+          categoryKey: c.categoryKey,
+          categoryName: c.categoryName,
+          gradeA: Number(s.gradeA ?? salaries.gradeA),
+          gradeB: Number(s.gradeB ?? salaries.gradeB),
+          gradeC: Number(s.gradeC ?? salaries.gradeC),
+          gradeD: Number(s.gradeD ?? 0),
+        };
+      });
+
+      // 2. Map to underlying designation IDs across Raghav & Sanjana for complete backward compatibility
+      const formattedDesignationSalaries = [];
+      categories.forEach((c) => {
+        const s = categorySalaries[c.categoryKey] || {};
+        (c.designationIds || []).forEach((dId) => {
+          formattedDesignationSalaries.push({
+            designation: dId,
+            designationName: c.categoryName,
+            gradeA: Number(s.gradeA ?? salaries.gradeA),
+            gradeB: Number(s.gradeB ?? salaries.gradeB),
+            gradeC: Number(s.gradeC ?? salaries.gradeC),
+            gradeD: Number(s.gradeD ?? 0),
+          });
+        });
+      });
+
       await updateGradeSalaryConfig({
         fixedSalaryScale: {
           dutyDayThreshold: Number(salaryScale.dutyDayThreshold) || 25,
@@ -520,3 +549,4 @@ export default function GradeSalaryMasterModal({ isOpen, onClose }) {
     </div>
   );
 }
+

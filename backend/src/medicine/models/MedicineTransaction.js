@@ -57,7 +57,7 @@ const medicineTransactionSchema = new mongoose.Schema(
     quantity: {
       type: Number,
       required: [true, 'Quantity is required'],
-      min: [0.01, 'Quantity must be greater than zero'],
+      min: [0.001, 'Quantity must be greater than zero'],
     },
 
     // Snapshot of the batch's available stock immediately AFTER this transaction
@@ -75,7 +75,7 @@ const medicineTransactionSchema = new mongoose.Schema(
     // Dynamic reference: What document caused this transaction?
     referenceModel: {
       type: String,
-      enum: ['MedicineReceipt', 'MedicineIssue', 'PurchaseOrder', 'ManualAdjustment', 'MedicineTransfer'],
+      enum: ['MedicineReceipt', 'MedicineIssue', 'PurchaseOrder', 'ManualAdjustment', 'MedicineTransfer', 'MedicineStockAudit'],
       required: true,
     },
 

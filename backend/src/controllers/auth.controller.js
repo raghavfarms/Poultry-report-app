@@ -31,6 +31,8 @@ const publicUser = (user) => {
       transport_master: user.permissions?.transport_master ?? (isAdminOrDev ? true : false),
       medicine_master: user.permissions?.medicine_master ?? (isAdminOrDev ? true : false),
       medicine_transfer: user.permissions?.medicine_transfer ?? (isAdminOrDev ? true : false),
+      medicine_stock_report: user.permissions?.medicine_stock_report ?? (isAdminOrDev ? true : false),
+      medicine_movement_report: user.permissions?.medicine_movement_report ?? (isAdminOrDev ? true : false),
       attendance_admin_master: user.permissions?.attendance_admin_master ?? (isAdminOrDev ? true : false),
       performance_comparison: user.permissions?.performance_comparison ?? (isAdminOrDev ? true : false),
       performance_salary_view: user.permissions?.performance_salary_view ?? (isAdminOrDev ? true : false),

@@ -17,8 +17,8 @@ const medicineBatchSchema = new mongoose.Schema(
       uppercase: true,
       trim: true,
     },
-
-    // Which farm owns this stock? (Raghav / Sanjana)
+     
+    // Which farm owns this stock? (Raghav / Sanjana) 
     farm: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Firm',
@@ -72,6 +72,7 @@ const medicineBatchSchema = new mongoose.Schema(
     },
     transferredOutQuantity: { type: Number, default: 0, min: 0 },
     disposedQuantity: { type: Number, default: 0, min: 0 },
+    auditAdjustmentQuantity: { type: Number, default: 0 },
     disposals: [{
       quantity: { type: Number, required: true },
       performedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
@@ -86,10 +87,10 @@ const medicineBatchSchema = new mongoose.Schema(
 
     // Batch Status:
     // AVAILABLE: Ready to be issued
-    // HOLD: Temporarily blocked by management for quality checks
+    // HOLD: Temporarily blocked by management for quality checks  
     // DEPLETED: Quantity reached 0
     // EXPIRED: Passed expiry date
-    status: {
+    status: { 
       type: String,
       enum: {
         values: ['AVAILABLE', 'HOLD', 'DEPLETED', 'EXPIRED'],

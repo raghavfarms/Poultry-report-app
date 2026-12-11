@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import * as XLSX from 'xlsx';
 import { exportReportToPdf } from '../../utils/exportPdf.js';
+import { useAuth } from '../../context/AuthContext.jsx';
 import { fetchStockRegister, saveStockAuditApi } from '../api/reportApi.js';
 
 function formatUnit(unit = '') {
@@ -17,7 +18,29 @@ function formatUnit(unit = '') {
   return trimmed;
 }
 
-export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
+function calcPacksAndLoose(qty, packSize) {
+  const size = Number(packSize) > 0 ? Number(packSize) : 1;
+  const q = Number(qty) || 0;
+  const exactPacks = q / size;
+  const rounded = Math.round(exactPacks);
+  if (Math.abs(exactPacks - rounded) < 0.0001) {
+    return { packs: rounded, loose: 0 };
+  }
+  const packs = Math.floor(exactPacks + 0.00001);
+  const loose = Number(Math.max(0, q - packs * size).toFixed(3));
+  return { packs, loose };
+}
+
+export default function MedicineStockRegister({
+  selectedFarm,
+  firms = [],
+  onAuditSubmitted,
+  refreshTrigger = 0,
+  readOnly = false,
+}) {
+  const { user } = useAuth();
+  const isAdminUser = ['admin', 'developer'].includes(user?.role);
+
   const [farm, setFarm] = useState(selectedFarm || '');
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [search, setSearch] = useState('');
@@ -28,6 +51,11 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
   const [savingAudit, setSavingAudit] = useState(false);
   const [saveSuccessMsg, setSaveSuccessMsg] = useState('');
   const printRef = useRef(null);
+
+  const isAlreadySubmitted = ['PENDING_APPROVAL', 'APPROVED', 'SUBMITTED', 'RECONCILED', 'REJECTED'].includes(
+    data.auditStatus
+  );
+  const isLockedForUser = readOnly || (isAlreadySubmitted && !isAdminUser);
 
   // Sync selectedFarm prop if changed from parent
   useEffect(() => {
@@ -66,7 +94,7 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
 
   useEffect(() => {
     loadRegister();
-  }, [farm, date]);
+  }, [farm, date, refreshTrigger]);
 
   // Handle physical count change
   const handlePhysicalChange = (medicineId, val) => {
@@ -74,6 +102,32 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
       ...prev,
       [medicineId]: val === '' ? '' : Number(val),
     }));
+  };
+
+  // Handle physical packs change -> syncs Physical total (preserving any existing loose qty)
+  const handlePhysicalPacksChange = (medicineId, packsVal, packSize) => {
+    const size = Number(packSize) > 0 ? Number(packSize) : 1;
+    if (packsVal === '') {
+      setPhysicalCounts((prev) => ({
+        ...prev,
+        [medicineId]: '',
+      }));
+      return;
+    }
+    const numPacks = Math.max(0, Number(packsVal) || 0);
+    setPhysicalCounts((prev) => {
+      const existingTotal = prev[medicineId];
+      const hasExisting = existingTotal !== undefined && existingTotal !== '';
+      const existingLoose =
+        hasExisting && size > 0
+          ? calcPacksAndLoose(Number(existingTotal), size).loose
+          : 0;
+      const newTotal = Number((numPacks * size + existingLoose).toFixed(3));
+      return {
+        ...prev,
+        [medicineId]: newTotal,
+      };
+    });
   };
 
   // Filter items by search and sort: moved items (Received > 0 or Issued > 0) on top, then alphabetical
@@ -150,31 +204,40 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
     };
   }, [filteredItems, physicalCounts]);
 
-  // Save audit counts to backend
+  // Submit physical audit counts to Admin for approval
   const handleSaveAudit = async () => {
     try {
       setSavingAudit(true);
       setError('');
       setSaveSuccessMsg('');
 
-      const auditItems = (data.items || []).map((it) => {
-        const pVal = physicalCounts[it._id];
-        const hasPhys = pVal !== undefined && pVal !== '';
-        const physical = hasPhys ? Number(pVal) : null;
-        const diff = hasPhys ? Number((physical - (it.closing?.total || 0)).toFixed(3)) : 0;
-        return {
-          medicine: it._id,
-          name: it.name,
-          packSize: it.packSize,
-          unit: it.unit,
-          openingQuantity: it.opening?.total || 0,
-          receivedQuantity: it.received?.total || 0,
-          issuedQuantity: it.issued?.total || 0,
-          closingQuantity: it.closing?.total || 0,
-          physicalQuantity: physical !== null ? physical : it.closing?.total || 0,
-          difference: diff,
-        };
-      });
+      const auditItems = (data.items || [])
+        .filter((it) => {
+          const pVal = physicalCounts[it._id];
+          return pVal !== undefined && pVal !== '';
+        })
+        .map((it) => {
+          const physical = Number(physicalCounts[it._id]);
+          const diff = Number((physical - (it.closing?.total || 0)).toFixed(3));
+          return {
+            medicine: it._id,
+            name: it.name,
+            packSize: it.packSize,
+            unit: it.unit,
+            openingQuantity: it.opening?.total || 0,
+            receivedQuantity: it.received?.total || 0,
+            issuedQuantity: it.issued?.total || 0,
+            closingQuantity: it.closing?.total || 0,
+            physicalQuantity: physical,
+            difference: diff,
+          };
+        });
+
+      if (auditItems.length === 0) {
+        setError('Please enter physical count for at least one medicine before submitting.');
+        setSavingAudit(false);
+        return;
+      }
 
       const res = await saveStockAuditApi({
         farm,
@@ -183,14 +246,19 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
       });
 
       if (res && res.success) {
-        setSaveSuccessMsg(`✓ Saved audit for ${date}`);
-        setData((prev) => ({ ...prev, auditStatus: 'SUBMITTED' }));
-        setTimeout(() => setSaveSuccessMsg(''), 4000);
+        setSaveSuccessMsg(`✓ Submitted ${auditItems.length} medicine(s) to Admin for approval (${date})`);
+        setData((prev) => ({
+          ...prev,
+          auditStatus: 'PENDING_APPROVAL',
+          rejectionReason: '',
+        }));
+        if (onAuditSubmitted) onAuditSubmitted();
+        setTimeout(() => setSaveSuccessMsg(''), 5000);
       } else {
-        setError(res?.message || 'Failed to save stock audit');
+        setError(res?.message || 'Failed to submit stock audit');
       }
     } catch (err) {
-      setError(err?.message || 'Error saving stock audit');
+      setError(err?.message || 'Error submitting stock audit');
     } finally {
       setSavingAudit(false);
     }
@@ -224,6 +292,8 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
       '',
       'Physical Audit',
       '',
+      '',
+      '',
     ];
 
     const headerRow2 = [
@@ -243,14 +313,19 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
       'No of Packs',
       'Loose Qty',
       'Clg Qty',
+      'No of Packs',
       'Physical',
+      'Pack Diff',
       'Difference',
     ];
 
     const dataRows = filteredItems.map((it) => {
       const pVal = physicalCounts[it._id];
       const hasPhys = pVal !== undefined && pVal !== '';
+      const packSize = Number(it.packSize) > 0 ? Number(it.packSize) : 1;
+      const physPacks = hasPhys ? calcPacksAndLoose(Number(pVal), packSize).packs : '';
       const diff = hasPhys ? Number((Number(pVal) - (it.closing?.total || 0)).toFixed(3)) : '';
+      const packDiff = hasPhys ? Number((diff / packSize).toFixed(2)) : '';
 
       return [
         it.name || '',
@@ -269,7 +344,9 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
         it.closing?.packs ?? 0,
         it.closing?.loose ?? 0,
         it.closing?.total ?? 0,
+        physPacks,
         hasPhys ? Number(pVal) : '',
+        packDiff,
         diff,
       ];
     });
@@ -293,6 +370,8 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
       summary.totalClosing,
       '',
       '',
+      '',
+      '',
     ];
 
     const wsData = [headerRow1, headerRow2, ...dataRows, totalsRow];
@@ -308,7 +387,7 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
       { s: { r: 0, c: 10 }, e: { r: 1, c: 10 } },
       { s: { r: 0, c: 11 }, e: { r: 0, c: 12 } },
       { s: { r: 0, c: 13 }, e: { r: 0, c: 15 } },
-      { s: { r: 0, c: 16 }, e: { r: 0, c: 17 } },
+      { s: { r: 0, c: 16 }, e: { r: 0, c: 19 } },
     ];
 
     ws['!cols'] = [
@@ -328,6 +407,8 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
       { wch: 10 },
       { wch: 10 },
       { wch: 10 },
+      { wch: 11 },
+      { wch: 11 },
       { wch: 11 },
       { wch: 11 },
     ];
@@ -351,11 +432,11 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
   };
 
   return (
-    <div className="space-y-2.5">
-      {/* Clean Compact Top Filter & Toolbar (Mobile Optimized Layout) */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-2xs p-2.5 space-y-2 sm:space-y-0 sm:flex sm:items-center sm:justify-between sm:gap-2 text-xs">
+    <div className="space-y-2.5 w-full min-w-0">
+      {/* Clean Compact Top Filter & Toolbar (Mobile & Tablet Optimized Layout) */}
+      <div className="bg-white rounded-xl border border-slate-200 shadow-2xs p-2.5 space-y-2 sm:space-y-0 sm:flex sm:flex-wrap lg:flex-nowrap sm:items-center sm:justify-between sm:gap-2 text-xs">
         {/* Left Section (On Desktop: Date + Search | On Mobile: Row 1 = Date & Save Audit, Row 3 = Search) */}
-        <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto min-w-0">
           {/* Row 1 on Mobile: Date (50%) + Save Audit (50%) */}
           <div className="grid grid-cols-2 gap-1.5 w-full sm:w-auto sm:flex sm:items-center">
             {/* Date Picker with Quick Nav */}
@@ -392,16 +473,26 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
               </button>
             </div>
 
-            {/* Save Audit on Mobile: Half-width directly after Date */}
-            <button
-              type="button"
-              onClick={handleSaveAudit}
-              disabled={savingAudit}
-              className="sm:hidden w-full h-9 inline-flex items-center justify-center gap-1 px-2.5 bg-emerald-600 text-white hover:bg-emerald-700 text-xs font-bold rounded-lg shadow-2xs transition cursor-pointer disabled:opacity-50"
-              title="Save physical stock counts to database"
-            >
-              <span>💾</span> {savingAudit ? 'Saving...' : 'Save Audit'}
-            </button>
+            {/* Submit Audit on Mobile: Half-width directly after Date (hidden in readOnly mode) */}
+            {readOnly ? (
+              <div className="sm:hidden w-full h-9 inline-flex items-center justify-center gap-1 px-2.5 bg-slate-100 text-slate-600 border border-slate-200 text-xs font-bold rounded-lg">
+                <span>👁️</span> View Only
+              </div>
+            ) : isLockedForUser ? (
+              <div className="sm:hidden w-full h-9 inline-flex items-center justify-center gap-1 px-2.5 bg-slate-100 text-slate-600 border border-slate-200 text-xs font-bold rounded-lg">
+                <span>🔒</span> Submitted
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={handleSaveAudit}
+                disabled={savingAudit}
+                className="sm:hidden w-full h-9 inline-flex items-center justify-center gap-1 px-2.5 bg-emerald-600 text-white hover:bg-emerald-700 text-xs font-bold rounded-lg shadow-2xs transition cursor-pointer disabled:opacity-50"
+                title={isAlreadySubmitted ? 'Re-submit physical stock counts to Admin' : 'Submit physical stock counts to Admin for approval'}
+              >
+                <span>📤</span> {savingAudit ? 'Submitting...' : isAlreadySubmitted ? 'Re-submit Audit' : 'Submit Audit'}
+              </button>
+            )}
           </div>
 
           {/* Row 2 on Mobile: CSV (50%) + PDF (50%) */}
@@ -442,7 +533,7 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
         </div>
 
         {/* Right Action Buttons (Desktop only: Export Excel, Export PDF, Save Audit) */}
-        <div className="hidden sm:flex sm:items-center gap-1.5">
+        <div className="hidden sm:flex sm:items-center gap-1.5 shrink-0 whitespace-nowrap">
           <button
             type="button"
             onClick={handleExportExcel}
@@ -461,15 +552,24 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
             <span>📄</span>
             <span>Export PDF</span>
           </button>
-          <button
-            type="button"
-            onClick={handleSaveAudit}
-            disabled={savingAudit}
-            className="inline-flex items-center justify-center gap-1 px-3 py-1 bg-emerald-600 text-white hover:bg-emerald-700 text-xs font-bold rounded-lg shadow-2xs transition cursor-pointer disabled:opacity-50"
-            title="Save physical stock counts to database"
-          >
-            <span>💾</span> {savingAudit ? 'Saving...' : 'Save Audit'}
-          </button>
+          {readOnly ? null : isLockedForUser ? (
+            <span
+              className="inline-flex items-center justify-center gap-1 px-3 py-1 bg-slate-100 text-slate-600 border border-slate-200 text-xs font-bold rounded-lg"
+              title="Already submitted. Only Admin can edit or re-submit."
+            >
+              <span>🔒</span> Submitted (Read Only)
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={handleSaveAudit}
+              disabled={savingAudit}
+              className="inline-flex items-center justify-center gap-1 px-3 py-1 bg-emerald-600 text-white hover:bg-emerald-700 text-xs font-bold rounded-lg shadow-2xs transition cursor-pointer disabled:opacity-50"
+              title={isAlreadySubmitted ? 'Re-submit physical stock counts to Admin' : 'Submit physical stock counts to Admin for approval'}
+            >
+              <span>📤</span> {savingAudit ? 'Submitting...' : isAlreadySubmitted ? 'Re-submit Audit' : 'Submit Audit'}
+            </button>
+          )}
         </div>
       </div>
 
@@ -477,7 +577,13 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
       {saveSuccessMsg && (
         <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold px-3 py-1.5 rounded-lg flex items-center justify-between">
           <span>{saveSuccessMsg}</span>
-          <span className="text-[10px] text-emerald-600 uppercase font-bold">Status: Saved</span>
+          <span className="text-[10px] text-amber-700 uppercase font-bold">Pending Admin Approval</span>
+        </div>
+      )}
+      {data.auditStatus === 'REJECTED' && data.rejectionReason && (
+        <div className="bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold px-3 py-1.5 rounded-lg flex items-center justify-between">
+          <span>❌ Audit Rejected by Admin ({data.approvedByName || 'Admin'}): <strong>{data.rejectionReason}</strong></span>
+          <span className="text-[10px] text-rose-600 font-bold">Edit & re-submit</span>
         </div>
       )}
       {error && (
@@ -497,6 +603,21 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
             <span className="font-bold text-slate-800 flex items-center gap-1.5">
               <span>📑</span> Stock Register: <span className="font-mono text-emerald-700">{date}</span>
             </span>
+            {data.auditStatus === 'PENDING_APPROVAL' && (
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200">
+                ⏳ Pending Admin Approval
+              </span>
+            )}
+            {(data.auditStatus === 'APPROVED' || data.auditStatus === 'RECONCILED') && (
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
+                ✅ Approved{data.approvedByName ? ` by ${data.approvedByName}` : ''}
+              </span>
+            )}
+            {data.auditStatus === 'REJECTED' && (
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-200">
+                ❌ Rejected
+              </span>
+            )}
             {data.auditStatus === 'SUBMITTED' && (
               <span className="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
                 Audited
@@ -549,7 +670,7 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
                 <th colSpan="3" className="py-1.5 px-2 bg-teal-100/70 text-teal-800 border-r border-slate-200">
                   Balance (Closing)
                 </th>
-                <th colSpan="2" className="py-1.5 px-2 bg-purple-100/70 text-purple-900">
+                <th colSpan="4" className="py-1.5 px-2 bg-purple-100/70 text-purple-900">
                   Physical Audit ⭐
                 </th>
               </tr>
@@ -595,8 +716,14 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
                 </th>
 
                 {/* Physical Audit */}
+                <th className="py-1.5 px-1.5 border-r border-slate-200 min-w-[65px] bg-purple-50/70 font-bold text-purple-900">
+                  No of Packs
+                </th>
                 <th className="py-1.5 px-2 border-r border-slate-200 min-w-[80px] bg-purple-50 font-black text-purple-900">
                   Physical
+                </th>
+                <th className="py-1.5 px-1.5 border-r border-slate-200 min-w-[75px] bg-purple-50/70 font-bold text-purple-900">
+                  Pack Diff
                 </th>
                 <th className="py-1.5 px-2 min-w-[90px] bg-purple-50 font-black text-purple-900">
                   Difference
@@ -607,13 +734,13 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan="19" className="py-8 text-center text-slate-400">
+                  <td colSpan="21" className="py-8 text-center text-slate-400">
                     <span className="inline-block animate-spin mr-1">⏳</span> Loading stock register data...
                   </td>
                 </tr>
               ) : filteredItems.length === 0 ? (
                 <tr>
-                  <td colSpan="19" className="py-8 text-center text-slate-400">
+                  <td colSpan="21" className="py-8 text-center text-slate-400">
                     No medicine records found.
                   </td>
                 </tr>
@@ -621,7 +748,10 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
                 filteredItems.map((it, idx) => {
                   const physicalVal = physicalCounts[it._id];
                   const hasPhysical = physicalVal !== undefined && physicalVal !== '';
+                  const packSize = Number(it.packSize) > 0 ? Number(it.packSize) : 1;
+                  const physicalPacksVal = hasPhysical ? calcPacksAndLoose(Number(physicalVal), packSize).packs : '';
                   const diff = hasPhysical ? Number((Number(physicalVal) - (it.closing?.total || 0)).toFixed(3)) : null;
+                  const packDiff = diff !== null ? Number((diff / packSize).toFixed(2)) : null;
                   const hasMovement = (Number(it.received?.total) || 0) > 0 || (Number(it.issued?.total) || 0) > 0;
 
                   return (
@@ -697,7 +827,7 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
 
                       {/* Issued */}
                       <td className="py-1.5 px-1.5 border-r border-slate-100 text-slate-600 bg-amber-50/20 text-[10px]">
-                        <span className="truncate max-w-[100px] inline-block font-medium" title={it.issued?.shedNo}>
+                        <span className="whitespace-normal break-words inline-block min-w-[110px] leading-tight font-medium" title={it.issued?.shedNo}>
                           {it.issued?.shedNo || '-'}
                         </span>
                       </td>
@@ -721,17 +851,62 @@ export default function MedicineStockRegister({ selectedFarm, firms = [] }) {
                         {it.closing?.total ?? 0}
                       </td>
 
-                      {/* Physical Audit (Input) */}
-                      <td className="py-1 px-1.5 border-r border-slate-100 bg-purple-50/30">
-                        <input
-                          type="number"
-                          step="any"
-                          min="0"
-                          value={physicalVal !== undefined ? physicalVal : ''}
-                          onChange={(e) => handlePhysicalChange(it._id, e.target.value)}
-                          placeholder={String(it.closing?.total ?? 0)}
-                          className="w-16 h-6 text-center font-bold text-purple-900 px-1 py-0.5 bg-white border border-purple-200 rounded shadow-2xs focus:outline-none focus:ring-1 focus:ring-purple-400 font-mono text-xs"
-                        />
+                      {/* Physical Audit - No of Packs (Input or Read-only Text) */}
+                      <td className="py-1 px-1.5 border-r border-slate-100 bg-purple-50/20 font-mono text-xs">
+                        {isLockedForUser ? (
+                          <span className="font-bold text-purple-900">
+                            {hasPhysical ? physicalPacksVal : '-'}
+                          </span>
+                        ) : (
+                          <input
+                            type="number"
+                            step="1"
+                            min="0"
+                            value={physicalPacksVal}
+                            onChange={(e) => handlePhysicalPacksChange(it._id, e.target.value, packSize)}
+                            placeholder={String(it.closing?.packs ?? 0)}
+                            title={`Enter No of Packs (1 pack = ${packSize} ${formatUnit(it.unit)})`}
+                            className="w-14 h-6 text-center font-bold text-purple-900 px-1 py-0.5 bg-white border border-purple-200 rounded shadow-2xs focus:outline-none focus:ring-1 focus:ring-purple-400 font-mono text-xs [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                          />
+                        )}
+                      </td>
+
+                      {/* Physical Audit (Input or Read-only Text) */}
+                      <td className="py-1 px-1.5 border-r border-slate-100 bg-purple-50/30 font-mono text-xs">
+                        {isLockedForUser ? (
+                          <span className="font-bold text-purple-900">
+                            {hasPhysical ? physicalVal : '-'}
+                          </span>
+                        ) : (
+                          <input
+                            type="number"
+                            step="any"
+                            min="0"
+                            value={physicalVal !== undefined ? physicalVal : ''}
+                            onChange={(e) => handlePhysicalChange(it._id, e.target.value)}
+                            placeholder={String(it.closing?.total ?? 0)}
+                            className="w-16 h-6 text-center font-bold text-purple-900 px-1 py-0.5 bg-white border border-purple-200 rounded shadow-2xs focus:outline-none focus:ring-1 focus:ring-purple-400 font-mono text-xs [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                          />
+                        )}
+                      </td>
+
+                      {/* Pack Difference */}
+                      <td className="py-1 px-1.5 border-r border-slate-100 bg-purple-50/20 font-mono text-xs">
+                        {packDiff === null ? (
+                          <span className="text-slate-400">-</span>
+                        ) : Math.abs(diff) < 0.001 ? (
+                          <span className="inline-flex items-center px-1.5 py-0.2 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                            ✓ 0
+                          </span>
+                        ) : packDiff < 0 ? (
+                          <span className="inline-flex items-center px-1.5 py-0.2 rounded-full text-[10px] font-extrabold bg-rose-100 text-rose-800 border border-rose-200">
+                            {packDiff}
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center px-1.5 py-0.2 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-900 border border-amber-300">
+                            +{packDiff}
+                          </span>
+                        )}
                       </td>
 
                       {/* Difference */}

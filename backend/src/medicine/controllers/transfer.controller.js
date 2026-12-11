@@ -4,6 +4,7 @@ import MedicineBatch from '../models/MedicineBatch.js';
 import MedicineTransaction from '../models/MedicineTransaction.js';
 import Firm from '../../models/Firm.js';
 import { badRequest, notFoundError as notFound, forbiddenError as forbidden } from '../../utils/http.js';
+import { notifyApprovers, notifyUsers, clearRequestNotifications } from '../../services/pushNotification.service.js';
 
 // Helper to generate unique human-readable transfer number (e.g. TRF-20261009-001)
 async function generateTransferNumber() {
@@ -93,6 +94,24 @@ export async function createTransfer(req, res) {
     });
 
     createdTransfers.push(transfer);
+  }
+
+  if (createdTransfers.length > 0) {
+    notifyApprovers({
+      module: 'medicine',
+      permissionKey: 'medicine_transfer',
+      firmId: toFarm,
+      excludeUserId: req.user?._id,
+      title: 'Medicine Transfer Request',
+      body: `${req.user?.name || 'Staff'} initiated ${createdTransfers.length} medicine transfer(s) from ${sourceFirm.name} to ${destFirm.name}.`,
+      type: 'REQUEST',
+      url: '/reports/medicine?openApprovals=1',
+      referenceModel: 'MedicineTransfer',
+      referenceId: createdTransfers[0]._id,
+      createdBy: req.user?._id,
+      createdByName: req.user?.name || 'Staff',
+      tag: `transfer-${createdTransfers[0]._id}`,
+    }).catch(() => {});
   }
 
   res.status(201).json({
@@ -289,6 +308,30 @@ export async function acceptTransfer(req, res) {
   transfer.actionedAt = new Date();
   await transfer.save();
 
+  clearRequestNotifications({
+    referenceModel: 'MedicineTransfer',
+    referenceId: transfer._id,
+  }).catch(() => {});
+  MedicineTransfer.countDocuments({ status: 'PENDING' })
+    .then((cnt) => (cnt === 0 ? clearRequestNotifications({ referenceModel: 'MedicineTransfer' }) : null))
+    .catch(() => {});
+
+  if (transfer.requestedBy) {
+    notifyUsers({
+      userIds: [transfer.requestedBy],
+      title: 'Medicine Transfer Accepted',
+      body: `${transfer.transferNumber} (${holdQty} ${transfer.unit} ${transfer.medicine?.name || ''}) was accepted by ${transfer.actionedByName}.`,
+      module: 'medicine',
+      type: 'APPROVED',
+      url: '/reports/medicine',
+      referenceModel: 'MedicineTransfer',
+      referenceId: transfer._id,
+      createdBy: req.user?._id,
+      createdByName: transfer.actionedByName,
+      tag: `transfer-res-${transfer._id}`,
+    }).catch(() => {});
+  }
+
   res.json({
     success: true,
     message: `Transfer accepted successfully. ${holdQty} ${transfer.unit} added to destination stock.`,
@@ -331,6 +374,30 @@ export async function rejectTransfer(req, res) {
   transfer.actionedAt = new Date();
   await transfer.save();
 
+  clearRequestNotifications({
+    referenceModel: 'MedicineTransfer',
+    referenceId: transfer._id,
+  }).catch(() => {});
+  MedicineTransfer.countDocuments({ status: 'PENDING' })
+    .then((cnt) => (cnt === 0 ? clearRequestNotifications({ referenceModel: 'MedicineTransfer' }) : null))
+    .catch(() => {});
+
+  if (transfer.requestedBy) {
+    notifyUsers({
+      userIds: [transfer.requestedBy],
+      title: 'Medicine Transfer Rejected',
+      body: `${transfer.transferNumber} was rejected by ${transfer.actionedByName}: ${transfer.rejectionReason}`,
+      module: 'medicine',
+      type: 'REJECTED',
+      url: '/reports/medicine',
+      referenceModel: 'MedicineTransfer',
+      referenceId: transfer._id,
+      createdBy: req.user?._id,
+      createdByName: transfer.actionedByName,
+      tag: `transfer-res-${transfer._id}`,
+    }).catch(() => {});
+  }
+
   res.json({
     success: true,
     message: `Transfer rejected. ${transfer.quantity} ${transfer.unit} has been restored to source stock.`,
@@ -369,6 +436,14 @@ export async function cancelTransfer(req, res) {
   transfer.actionedByName = req.user.name || 'Admin';
   transfer.actionedAt = new Date();
   await transfer.save();
+
+  clearRequestNotifications({
+    referenceModel: 'MedicineTransfer',
+    referenceId: transfer._id,
+  }).catch(() => {});
+  MedicineTransfer.countDocuments({ status: 'PENDING' })
+    .then((cnt) => (cnt === 0 ? clearRequestNotifications({ referenceModel: 'MedicineTransfer' }) : null))
+    .catch(() => {});
 
   res.json({
     success: true,

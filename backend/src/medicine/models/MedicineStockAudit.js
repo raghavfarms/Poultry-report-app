@@ -26,8 +26,32 @@ const medicineStockAuditSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ['DRAFT', 'SUBMITTED', 'RECONCILED'],
-      default: 'SUBMITTED',
+      enum: ['DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'SUBMITTED', 'RECONCILED'],
+      default: 'PENDING_APPROVAL',
+      index: true,
+    },
+    submittedAt: {
+      type: Date,
+      default: Date.now,
+    },
+    approvedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    approvedByName: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    approvedAt: {
+      type: Date,
+      default: null,
+    },
+    rejectionReason: {
+      type: String,
+      trim: true,
+      default: '',
     },
     items: [
       {

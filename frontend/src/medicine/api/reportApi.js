@@ -109,3 +109,23 @@ export async function saveStockAuditApi(payload) {
     body: payload,
   });
 }
+
+export async function fetchPendingAuditsApi(params = {}) {
+  const query = new URLSearchParams();
+  if (params.farm) query.append('farm', params.farm);
+  const queryString = query.toString() ? `?${query.toString()}` : '';
+  return await api(`/medicine/reports/stock-register/audits/pending${queryString}`);
+}
+
+export async function approveStockAuditApi(id) {
+  return await api(`/medicine/reports/stock-register/audits/${id}/approve`, {
+    method: 'PATCH',
+  });
+}
+
+export async function rejectStockAuditApi(id, reason = '') {
+  return await api(`/medicine/reports/stock-register/audits/${id}/reject`, {
+    method: 'PATCH',
+    body: { reason },
+  });
+}

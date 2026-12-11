@@ -12,6 +12,9 @@ import {
 import {
   getStockRegister,
   saveStockAudit,
+  getPendingAudits,
+  approveStockAudit,
+  rejectStockAudit,
 } from '../controllers/stockRegister.controller.js';
 
 const router = express.Router();
@@ -37,5 +40,8 @@ router.get('/flock-costing', getFlockCostingReport);
 // 5. Daily Medicine Stock Register (Excel Layout + Physical Count & Variance)
 router.get('/stock-register', getStockRegister);
 router.post('/stock-register/audit', saveStockAudit);
+router.get('/stock-register/audits/pending', getPendingAudits);
+router.patch('/stock-register/audits/:id/approve', adminOnly, approveStockAudit);
+router.patch('/stock-register/audits/:id/reject', adminOnly, rejectStockAudit);
 
 export default router;

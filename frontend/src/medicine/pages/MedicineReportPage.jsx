@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import { exportReportToPdf } from '../../utils/exportPdf.js';
 import { formatStockDisplay, formatUnit, getPackagingPlural, formatPackAndLoose } from '../utils/packagingHelper.js';
-import { fetchDashboardStats, fetchBatchTraceability, updateBatchApi, deleteBatchApi } from '../api/reportApi.js';
+import { fetchDashboardStats, fetchBatchTraceability, updateBatchApi, deleteBatchApi, fetchPendingAuditsApi } from '../api/reportApi.js';
 import { fetchMedicines } from '../api/medicineApi.js';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
@@ -176,7 +176,34 @@ export default function MedicineReportPage() {
 
   // Active Tab: 1. Daily In/Out (Default) | 2. Current Stock | 3. Consumption Register | 4. Traceability
   const isAdminUser = ['admin', 'developer'].includes(user?.role);
-  const [activeTab, setActiveTab] = useState(() => (isAdminUser ? 'register' : 'daily'));
+  const canViewStockReport = Boolean(user?.permissions?.medicine_stock_report);
+  const canViewMovementReport = Boolean(user?.permissions?.medicine_movement_report);
+  const canTransferPerm = isAdminUser || user?.permissions?.medicine_transfer === true;
+  const isReportViewOnlyUser =
+    !isAdminUser &&
+    !canTransferPerm &&
+    !user?.permissions?.medicine_master &&
+    (canViewStockReport || canViewMovementReport);
+
+  const visibleTabKeys = React.useMemo(() => {
+    if (isReportViewOnlyUser) {
+      const tabs = [];
+      if (canViewMovementReport) tabs.push('register');
+      if (canViewStockReport) tabs.push('stock');
+      return tabs;
+    }
+    return isAdminUser
+      ? ['register', 'consumption', 'stock', 'daily']
+      : ['daily', 'stock', 'consumption', 'register'];
+  }, [isAdminUser, isReportViewOnlyUser, canViewMovementReport, canViewStockReport]);
+
+  const [activeTab, setActiveTab] = useState(() =>
+    isAdminUser
+      ? 'register'
+      : isReportViewOnlyUser
+      ? (canViewMovementReport ? 'register' : 'stock')
+      : 'daily'
+  );
   const initialTabSetRef = useRef(false);
 
   useEffect(() => {
@@ -184,9 +211,17 @@ export default function MedicineReportPage() {
       initialTabSetRef.current = true;
       if (['admin', 'developer'].includes(user.role)) {
         setActiveTab('register');
+      } else if (isReportViewOnlyUser && visibleTabKeys.length > 0) {
+        setActiveTab(visibleTabKeys[0]);
       }
     }
-  }, [user?.role]);
+  }, [user?.role, isReportViewOnlyUser, visibleTabKeys]);
+
+  useEffect(() => {
+    if (visibleTabKeys.length > 0 && !visibleTabKeys.includes(activeTab)) {
+      setActiveTab(visibleTabKeys[0]);
+    }
+  }, [visibleTabKeys, activeTab]);
 
   // Farm Store Filter with instant localStorage cache
   const [firms, setFirms] = useState(() => {
@@ -235,12 +270,24 @@ export default function MedicineReportPage() {
   const canDispose = ['admin', 'developer'].includes(user?.role);
   const canEditBatch = ['admin', 'developer'].includes(user?.role);
   const canAccessTraceAndAction = ['admin', 'developer'].includes(user?.role);
+  const [searchParams, setSearchParams] = useSearchParams();
   const canTransferStock = ['admin', 'developer'].includes(user?.role) || user?.permissions?.medicine_transfer === true;
 
-  // Transfer Modals & Notification State
+  // Transfer & Audit Modals & Notification State
   const [isTransferModalOpen, setIsTransferModalOpen] = useState(false);
   const [isInboxModalOpen, setIsInboxModalOpen] = useState(false);
+
+  useEffect(() => {
+    if (searchParams.get('openApprovals') === '1') {
+      loadPendingTransfers();
+      loadPendingAudits();
+      setIsInboxModalOpen(true);
+      setSearchParams({}, { replace: true });
+    }
+  }, [searchParams]);
   const [pendingTransfers, setPendingTransfers] = useState([]);
+  const [pendingAudits, setPendingAudits] = useState([]);
+  const [stockRegisterRefreshKey, setStockRegisterRefreshKey] = useState(0);
 
   const loadPendingTransfers = async () => {
     if (!canTransferStock) return;
@@ -250,7 +297,16 @@ export default function MedicineReportPage() {
     } catch (err) {
       console.error('Failed to load pending transfers:', err);
     }
-  };    
+  };
+
+  const loadPendingAudits = async () => {
+    try {
+      const res = await fetchPendingAuditsApi(selectedFarm ? { farm: selectedFarm } : {});
+      setPendingAudits(res.audits || []);
+    } catch (err) {
+      console.error('Failed to load pending audits:', err);
+    }
+  };
 
   const incomingTransferCount = React.useMemo(() => {
     if (!selectedFarm) return pendingTransfers.length;
@@ -268,10 +324,14 @@ export default function MedicineReportPage() {
 
   useEffect(() => {
     loadPendingTransfers();
-    // Poll pending transfers every 30 seconds
-    const interval = setInterval(loadPendingTransfers, 30000);
+    loadPendingAudits();
+    // Poll pending transfers & audits every 30 seconds
+    const interval = setInterval(() => {
+      loadPendingTransfers();
+      loadPendingAudits();
+    }, 30000);
     return () => clearInterval(interval);
-  }, [canTransferStock]);
+  }, [canTransferStock, selectedFarm]);
 
   useEffect(() => {
     if (!canAccessTraceAndAction && activeTab === 'traceability') {
@@ -368,7 +428,7 @@ export default function MedicineReportPage() {
           'Code': m.medicineCode || '—',
           'Farm': m.farm?.name || firms.find((f) => f._id === selectedFarm)?.name || 'Raghav',
           'Packaging': packagingStr,
-          'Total In Stock': m.totalStock,
+          'Total In Stock': Number(Number(m.totalStock || 0).toFixed(3)),
           'Unit': formatUnit(m.unit),
           'Batch Count': m.batches.length,
           'Batch No(s)': batchNumbers || '—',
@@ -946,14 +1006,14 @@ export default function MedicineReportPage() {
   const isAdmin = ['admin', 'developer', 'office', 'supervisor', 'farm_incharge'].includes(user?.role);
 
   return (
-    <div className="space-y-1.5 sm:space-y-2.5 w-full max-w-7xl mx-auto px-1 sm:px-2 pb-2">
+    <div className="space-y-1.5 sm:space-y-2.5 w-full max-w-7xl mx-auto px-1 sm:px-2 pb-2 min-w-0 overflow-x-hidden">
       {/* 1. Header & Navigation Tabs */}
       <div className="bg-white p-2 sm:p-3 rounded-xl sm:rounded-2xl border border-slate-200 shadow-2xs space-y-1.5 sm:space-y-2">
-        <div className="flex flex-row items-center justify-between gap-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <span className="text-base sm:text-lg">💊</span>
-              <h1 className="text-sm sm:text-base font-black text-slate-900 tracking-tight">
+              <span className="text-base sm:text-lg shrink-0">💊</span>
+              <h1 className="text-sm sm:text-base font-black text-slate-900 tracking-tight truncate">
                 General Med Movement
               </h1>
             </div>
@@ -983,40 +1043,53 @@ export default function MedicineReportPage() {
               </select>
             ) : null}
 
-            {/* Quick Link to Medicine Master & Suppliers for Admin / Supervisor */}
-            {isAdmin && (
+            {/* Quick Link to Medicine Master & Suppliers for Admin / Supervisor (hidden for view-only report users) */}
+            {isAdmin && !isReportViewOnlyUser && (
               <div className="flex items-center gap-1 shrink-0">
                 {/* Transfer Notification Bell / Chat Icon */}
-                {canTransferStock && (
+                {(canTransferStock || isAdminUser || pendingAudits.length > 0) && (
                   <button
                     type="button"
                     onClick={() => setIsInboxModalOpen(true)}
                     className="relative h-7 sm:h-8 px-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 font-bold text-[10px] sm:text-[11px] rounded-lg transition flex items-center gap-1 shrink-0 cursor-pointer"
-                    title="Incoming & Pending Transfer Requests"
+                    title="Transfer & Physical Audit Requests"
                   >
                     <span>💬</span>
                     <span className="hidden sm:inline">Requests</span>
-                    {selectedFarm ? (
-                      incomingTransferCount > 0 ? (
-                        <span
-                          className="px-1.5 py-0.5 bg-rose-600 text-white rounded-full text-[9px] font-black animate-pulse leading-none"
-                          title={`${incomingTransferCount} incoming transfers waiting for acceptance`}
-                        >
-                          {incomingTransferCount}
-                        </span>
-                      ) : outgoingTransferCount > 0 ? (
-                        <span
-                          className="px-1.5 py-0.5 bg-blue-600 text-white rounded-full text-[9px] font-black leading-none"
-                          title={`${outgoingTransferCount} outgoing transfers on hold`}
-                        >
-                          {outgoingTransferCount}
-                        </span>
-                      ) : null
-                    ) : pendingTransfers.length > 0 ? (
-                      <span className="px-1.5 py-0.5 bg-rose-600 text-white rounded-full text-[9px] font-black animate-pulse leading-none">
-                        {pendingTransfers.length}
-                      </span>
-                    ) : null}
+                    {(() => {
+                      if (!isAdminUser) {
+                        return selectedFarm && outgoingTransferCount > 0 ? (
+                          <span
+                            className="px-1.5 py-0.5 bg-blue-600 text-white rounded-full text-[9px] font-black leading-none"
+                            title={`${outgoingTransferCount} outgoing transfer(s) pending Admin approval`}
+                          >
+                            {outgoingTransferCount}
+                          </span>
+                        ) : null;
+                      }
+                      const urgentCount = (selectedFarm ? incomingTransferCount : pendingTransfers.length) + pendingAudits.length;
+                      if (urgentCount > 0) {
+                        return (
+                          <span
+                            className="px-1.5 py-0.5 bg-rose-600 text-white rounded-full text-[9px] font-black animate-pulse leading-none"
+                            title={`${urgentCount} pending request(s)`}
+                          >
+                            {urgentCount}
+                          </span>
+                        );
+                      }
+                      if (selectedFarm && outgoingTransferCount > 0) {
+                        return (
+                          <span
+                            className="px-1.5 py-0.5 bg-blue-600 text-white rounded-full text-[9px] font-black leading-none"
+                            title={`${outgoingTransferCount} outgoing transfers on hold`}
+                          >
+                            {outgoingTransferCount}
+                          </span>
+                        );
+                      }
+                      return null;
+                    })()}
                   </button>
                 )}
 
@@ -1037,12 +1110,19 @@ export default function MedicineReportPage() {
           </div>
         </div>
 
-        {/* Clean 4-Column Responsive Grid on Mobile & Desktop */}
-        <div className="grid grid-cols-4 gap-1 p-1 bg-slate-100/90 rounded-xl">
-          {(isAdminUser
-            ? ['register', 'consumption', 'stock', 'daily']
-            : ['daily', 'stock', 'consumption', 'register']
-          ).map((tabKey) => {
+        {/* Clean Responsive Grid on Mobile & Desktop */}
+        <div
+          className={`grid gap-1 p-1 bg-slate-100/90 rounded-xl ${
+            visibleTabKeys.length === 1
+              ? 'grid-cols-1'
+              : visibleTabKeys.length === 2
+              ? 'grid-cols-2'
+              : visibleTabKeys.length === 3
+              ? 'grid-cols-3'
+              : 'grid-cols-4'
+          }`}
+        >
+          {visibleTabKeys.map((tabKey) => {
             if (tabKey === 'register') {
               return (
                 <button
@@ -1159,10 +1239,10 @@ export default function MedicineReportPage() {
           )}
 
           {/* Quick Filter Strip */}
-          <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-2xs flex flex-col sm:flex-row justify-between gap-2.5 items-stretch sm:items-center">
-            {/* Search Input (expanded width to fill blank space) + Category Selector Button */}
-            <div className="flex items-center gap-2 flex-1 min-w-0 sm:max-w-xl md:max-w-2xl">
-              <div className="relative flex-1 min-w-[200px]">
+          <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-2xs flex flex-col xl:flex-row xl:items-center justify-between gap-2.5">
+            {/* Search Input + Category Selector Button */}
+            <div className="flex items-center gap-2 w-full xl:flex-1 xl:min-w-0">
+              <div className="relative flex-1 min-w-0">
                 <input
                   type="text"
                   autoComplete="off"
@@ -1232,7 +1312,7 @@ export default function MedicineReportPage() {
             </div>
 
             {/* Shelf Status Filter Pills & Expand Toggle */}
-            <div className="flex items-center justify-between gap-1.5 overflow-x-auto no-scrollbar py-0.5 shrink-0">
+            <div className="flex items-center justify-between gap-1.5 overflow-x-auto no-scrollbar py-0.5 w-full xl:w-auto xl:shrink-0">
               <div className="flex gap-1 overflow-x-auto no-scrollbar whitespace-nowrap py-0.5 items-center">
                 <button
                   type="button"
@@ -1332,8 +1412,8 @@ export default function MedicineReportPage() {
 
           {/* Low Stock Warning Banner if any */}
           {lowStock.length > 0 && stockFilter === 'ALL' && (
-            <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-900 flex items-center justify-between">
-              <div className="flex items-center gap-2">
+            <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-900 flex flex-wrap items-center justify-between gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                 <span className="text-base">🚨</span>
                 <span className="font-semibold text-rose-800">
                   {lowStock.length} medicine(s) are at or below reorder level:
@@ -1559,7 +1639,7 @@ export default function MedicineReportPage() {
                                       : 'text-slate-900'
                                   }`}
                                 >
-                                  {m.totalStock}
+                                  {Number(Number(m.totalStock || 0).toFixed(3))}
                                 </span>{' '}
                                 <span className="text-[10px] text-slate-500 font-semibold">{formatUnit(m.unit)}</span>
                               </div>
@@ -1761,7 +1841,7 @@ export default function MedicineReportPage() {
                                                 </span>
                                               )}
                                               <span className="font-black text-xs text-slate-900">
-                                                {b.quantityAvailable}
+                                                {Number(Number(b.quantityAvailable || 0).toFixed(3))}
                                               </span>{' '}
                                               <span className="text-[10px] text-slate-500 font-semibold">
                                                 {formatUnit(b.unit)}
@@ -1908,6 +1988,9 @@ export default function MedicineReportPage() {
         <MedicineStockRegister
           selectedFarm={selectedFarm}
           firms={firms}
+          onAuditSubmitted={loadPendingAudits}
+          refreshTrigger={stockRegisterRefreshKey}
+          readOnly={isReportViewOnlyUser}
         />
       )}
 
@@ -2169,17 +2252,26 @@ export default function MedicineReportPage() {
         />
       )}
 
-      {/* Pending Transfers Inbox Modal */}
-      {canTransferStock && (
+      {/* Pending Transfers & Physical Audits Inbox Modal */}
+      {(canTransferStock || isAdminUser || pendingAudits.length > 0) && (
         <MedicineTransferInboxModal
           isOpen={isInboxModalOpen}
           onClose={() => setIsInboxModalOpen(false)}
           pendingTransfers={pendingTransfers}
+          pendingAudits={pendingAudits}
+          isAdmin={isAdminUser}
           currentFarmId={selectedFarm}
           firms={firms}
           onActionComplete={() => {
             loadStats();
             loadPendingTransfers();
+            window.dispatchEvent(new Event('notifications-refresh'));
+          }}
+          onAuditActionComplete={() => {
+            loadStats();
+            loadPendingAudits();
+            setStockRegisterRefreshKey((k) => k + 1);
+            window.dispatchEvent(new Event('notifications-refresh'));
           }}
         />
       )}
