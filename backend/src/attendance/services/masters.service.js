@@ -13,8 +13,9 @@ import AttendanceSession from '../models/AttendanceSession.js';
 import AttendanceEvent from '../models/AttendanceEvent.js';
 import WorkerFaceProfile from '../models/WorkerFaceProfile.js';
 import DailyEvaluation from '../../performance/models/DailyEvaluation.js';
-import MonthlyWorkerGrade from '../../performance/models/MonthlyWorkerGrade.js';
-import WorkerSalary from '../../performance/models/WorkerSalary.js';
+import DailyWorkerRegister from '../../performance/models/DailyWorkerRegister.js';
+import PenaltyTransaction from '../../performance/models/PenaltyTransaction.js';
+import LateDutyRecord from '../../performance/models/LateDutyRecord.js';
 import SalaryPayment from '../../performance/models/SalaryPayment.js';
 import { unlink } from 'node:fs/promises';
 import path from 'node:path';
@@ -516,8 +517,9 @@ export async function deleteWorker(user, id) {
   await AttendanceSession.deleteMany({ worker: worker._id });
   await AttendanceEvent.deleteMany({ worker: worker._id });
   await DailyEvaluation.deleteMany({ worker: worker._id });
-  await MonthlyWorkerGrade.deleteMany({ worker: worker._id });
-  await WorkerSalary.deleteMany({ worker: worker._id });
+  await DailyWorkerRegister.deleteMany({ worker: worker._id });
+  await PenaltyTransaction.deleteMany({ worker: worker._id });
+  await LateDutyRecord.deleteMany({ worker: worker._id });
   await SalaryPayment.deleteMany({ worker: worker._id });
 
   // 3. Cleanup stored photo file if exists

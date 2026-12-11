@@ -10,16 +10,10 @@ import {
   updateGradeSalaryConfig,
 } from '../controllers/master.controller.js';
 import {
-  getDailyEvaluationMatrix,
-  submitDailyEvaluation,
-  setWorkerBaselineGrade,
-} from '../controllers/evaluation.controller.js';
-import {
   getDailyWorkerRegister,
   saveDailyWorkerRegister,
   toggleLateDutyRecords,
 } from '../controllers/register.controller.js';
-import { getRatingComparison } from '../controllers/comparison.controller.js';
 import {
   getMonthlySalarySummary,
   reviewPenaltyTransaction,
@@ -83,26 +77,14 @@ router.get('/config', getGradeSalaryConfig);
 router.put('/config', masterAccessOnly, updateGradeSalaryConfig);
 
 // ==========================================
-// 2. TAB 1: DAILY WORKER REGISTER & LEGACY DAILY EVALUATION
+// 2. TAB 1: DAILY WORKER REGISTER
 // ==========================================
 router.get('/register/daily', dailyAccessOnly, getDailyWorkerRegister);
 router.post('/register/daily', dailyAccessOnly, saveDailyWorkerRegister);
 router.post('/register/late-duty', dailyAccessOnly, toggleLateDutyRecords);
 
-// Get Excel-style matrix data with read-only attendance status
-router.get('/evaluations/daily', getDailyEvaluationMatrix);
-// Submit evaluation snapshots & auto-calculate daily grades
-router.post('/evaluations/daily', submitDailyEvaluation);
-// Admin sets worker baseline/last month grade (First-time setup or override)
-router.post('/worker-grade/baseline', adminOnly, setWorkerBaselineGrade);
-
 // ==========================================
-// 3. TAB 2: RATING COMPARISON & BIAS AUDIT (Strictly Admin / Developer Only)
-// ==========================================
-router.get('/evaluations/comparison', adminOnly, getRatingComparison);
-
-// ==========================================
-// 4. TAB 2: WORKERS & FIXED SALARY
+// 3. TAB 2: WORKERS & FIXED SALARY
 // ==========================================
 router.get('/salary/summary', salaryViewAccessOnly, getMonthlySalarySummary);
 router.post('/penalties/:id/review', salaryAccessOnly, reviewPenaltyTransaction);
