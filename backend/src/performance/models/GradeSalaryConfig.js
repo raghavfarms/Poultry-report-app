@@ -35,6 +35,18 @@ const schema = new mongoose.Schema({
     lateDutyRelaxationMinutes: { type: Number, default: 60, min: 0 }, // Configurable morning relaxation
   },
 
+  // Dynamic Hindi Issue Questions for Daily Worker Register
+  issueQuestions: [
+    {
+      key: { type: String, required: true, trim: true },
+      questionText: { type: String, required: true, trim: true },
+      penaltyDays: { type: Number, default: 0, min: 0 },
+      penaltyAmount: { type: Number, default: 0, min: 0 },
+      forAbsent: { type: Boolean, default: false },
+      active: { type: Boolean, default: true },
+    },
+  ],
+
   active: { type: Boolean, default: true },
   updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
 }, {

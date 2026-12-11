@@ -2,6 +2,7 @@ import SalaryPayment from '../models/SalaryPayment.js';
 import GradeSalaryConfig from '../models/GradeSalaryConfig.js';
 import PenaltyTransaction from '../models/PenaltyTransaction.js';
 import DailyWorkerRegister from '../models/DailyWorkerRegister.js';
+import LateDutyRecord from '../models/LateDutyRecord.js';
 import Worker from '../../attendance/models/Worker.js';
 import AttendanceSession from '../../attendance/models/AttendanceSession.js';
 import Firm from '../../models/Firm.js';
@@ -14,6 +15,47 @@ const DEFAULT_FIXED_SALARY_SCALE = {
   femaleWorker: { fullSalary: 9000, belowThresholdSalary: 7500 },
   aiSupervisor: { fullSalary: 15000, belowThresholdSalary: 14000 },
 };
+
+function parseTimeToMinutes(hhmm = '08:15') {
+  const [h, m] = String(hhmm || '08:15').split(':').map(Number);
+  return (Number.isFinite(h) ? h : 8) * 60 + (Number.isFinite(m) ? m : 15);
+}
+
+function getISTMinutesFromDate(dateVal) {
+  if (!dateVal) return null;
+  const d = new Date(dateVal);
+  if (Number.isNaN(d.getTime())) return null;
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(d);
+  const h = parseInt(parts.find((p) => p.type === 'hour')?.value || '0', 10);
+  const m = parseInt(parts.find((p) => p.type === 'minute')?.value || '0', 10);
+  return h * 60 + m;
+}
+
+function formatISTTime(dateVal) {
+  if (!dateVal) return null;
+  const d = new Date(dateVal);
+  if (Number.isNaN(d.getTime())) return null;
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  }).format(d);
+}
+
+function minutesToDisplayTime(totalMins) {
+  const normalized = ((totalMins % 1440) + 1440) % 1440;
+  const h24 = Math.floor(normalized / 60);
+  const m = normalized % 60;
+  const ampm = h24 >= 12 ? 'PM' : 'AM';
+  const h12 = h24 % 12 || 12;
+  return `${String(h12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${ampm}`;
+}
 
 // ==========================================
 // 1. GET MONTHLY WORKERS & FIXED SALARY SUMMARY
@@ -43,6 +85,7 @@ export async function getMonthlySalarySummary(req, res) {
     femaleWorker: { ...DEFAULT_FIXED_SALARY_SCALE.femaleWorker, ...(config.fixedSalaryScale?.femaleWorker || {}) },
     aiSupervisor: { ...DEFAULT_FIXED_SALARY_SCALE.aiSupervisor, ...(config.fixedSalaryScale?.aiSupervisor || {}) },
   };
+  const questionMap = new Map((config.issueQuestions || []).map((q) => [q.key, q]));
 
   const todayDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
   const [yearStr, monthStr] = month.split('-');
@@ -51,17 +94,26 @@ export async function getMonthlySalarySummary(req, res) {
   const daysInMonth = new Date(year, m, 0).getDate();
   const monthRegex = new RegExp(`^${month}`);
 
-  const [sessions, penalties, payments] = await Promise.all([
-    AttendanceSession.find({ firm: firmId, date: monthRegex }).select('worker date workedMinutes status').lean(),
+  const [sessions, penalties, lateRelaxations, payments] = await Promise.all([
+    AttendanceSession.find({ firm: firmId, date: monthRegex }).select('worker date dutyIn workedMinutes status').lean(),
     PenaltyTransaction.find({
       firm: firmId,
       payrollMonth: month,
-      approvalStatus: { $in: ['PENDING', 'APPROVED'] },
     })
       .sort({ incidentDate: 1, createdAt: 1 })
       .lean(),
+    LateDutyRecord.find({ firm: firmId, relaxationDate: monthRegex }).lean(),
     SalaryPayment.find({ firm: firmId, month }).lean(),
   ]);
+
+  const reportingDeadline = config.issuePolicy?.reportingDeadline || '08:15';
+  const baseDeadlineMins = parseTimeToMinutes(reportingDeadline);
+  const autoLatePenaltyAmount = config.issuePolicy?.latePenaltyAmount ?? 50;
+
+  const relaxMap = new Map();
+  for (const r of lateRelaxations) {
+    relaxMap.set(`${String(r.worker)}_${r.relaxationDate}`, r);
+  }
 
   // Group attendance sessions by worker and unique date
   const sessionsByWorker = new Map();
@@ -73,7 +125,7 @@ export async function getMonthlySalarySummary(req, res) {
     dateMap.get(s.date).push(s);
   }
 
-  // Group active penalty transactions by worker
+  // Group penalty transactions by worker (track all statuses so waived/rejected late days aren't re-added)
   const penaltiesByWorker = new Map();
   for (const p of penalties) {
     const wId = String(p.worker);
@@ -112,6 +164,14 @@ export async function getMonthlySalarySummary(req, res) {
     let presentDays = 0;
     let halfDays = 0;
     let absentDays = 0;
+    const autoLateIncidents = [];
+
+    const allWorkerPenalties = penaltiesByWorker.get(wId) || [];
+    const lateHandledDates = new Set(
+      allWorkerPenalties
+        .filter((p) => p.issueType === 'LATE_ARRIVAL')
+        .map((p) => p.incidentDate)
+    );
 
     for (let day = 1; day <= daysInMonth; day++) {
       const dayStr = String(day).padStart(2, '0');
@@ -124,10 +184,14 @@ export async function getMonthlySalarySummary(req, res) {
         const daySessions = sessionsForWorker.get(fullDateStr);
         let dayMinutes = 0;
         let isOpen = false;
+        let earliestDutyIn = null;
 
         for (const sess of daySessions) {
           if (sess.status === 'PRESENT') isOpen = true;
           dayMinutes += sess.workedMinutes || 0;
+          if (sess.dutyIn && (!earliestDutyIn || new Date(sess.dutyIn) < new Date(earliestDutyIn))) {
+            earliestDutyIn = sess.dutyIn;
+          }
         }
 
         if (isOpen && fullDateStr === todayDate) {
@@ -140,6 +204,33 @@ export async function getMonthlySalarySummary(req, res) {
           absentDays += 0.5;
         } else {
           absentDays += 1;
+        }
+
+        // Automatic daily late arrival check from Attendance check-in
+        if (!lateHandledDates.has(fullDateStr) && earliestDutyIn) {
+          const checkInMins = getISTMinutesFromDate(earliestDutyIn);
+          const relaxRec = relaxMap.get(`${wId}_${fullDateStr}`);
+          const effectiveDeadlineMins = relaxRec
+            ? baseDeadlineMins + (relaxRec.configuredRelaxationMinutes || 0)
+            : baseDeadlineMins;
+
+          if (checkInMins !== null && checkInMins > effectiveDeadlineMins) {
+            autoLateIncidents.push({
+              _id: `auto_late_${wId}_${fullDateStr}`,
+              incidentDate: fullDateStr,
+              issueType: 'LATE_ARRIVAL',
+              issueLabel: 'देर से आना (08:15 AM के बाद)',
+              penaltyType: 'AMOUNT',
+              penaltyDays: 0,
+              penaltyAmount: autoLatePenaltyAmount,
+              description: `Auto Late: Check-in ${formatISTTime(earliestDutyIn)} (Deadline: ${minutesToDisplayTime(effectiveDeadlineMins)})`,
+              approvalStatus: 'AUTO',
+              disciplinaryDecision: '',
+              remarks: '',
+              createdByName: 'System (Attendance)',
+              isAuto: true,
+            });
+          }
         }
       } else {
         absentDays += 1;
@@ -157,13 +248,48 @@ export async function getMonthlySalarySummary(req, res) {
     const baseSalary =
       dutyDays >= fixedScale.dutyDayThreshold ? catScale.fullSalary : catScale.belowThresholdSalary;
 
-    const wPenalties = penaltiesByWorker.get(wId) || [];
+    const wPenalties = allWorkerPenalties
+      .filter((p) => ['PENDING', 'APPROVED'].includes(p.approvalStatus))
+      .map((p) => {
+        const qCfg = questionMap.get(p.issueType);
+        const syncedDays =
+          p.approvalStatus === 'PENDING' && qCfg && qCfg.penaltyDays !== undefined
+            ? Number(qCfg.penaltyDays) || 0
+            : Number(p.penaltyDays) || 0;
+        const syncedLabel = qCfg?.questionText || p.issueLabelSnapshot || '';
+        return {
+          ...p,
+          penaltyDays: syncedDays,
+          issueLabelSnapshot: syncedLabel,
+        };
+      });
     const penaltyDays = wPenalties.reduce((acc, p) => acc + (Number(p.penaltyDays) || 0), 0);
-    const penaltyAmount = wPenalties.reduce((acc, p) => acc + (Number(p.penaltyAmount) || 0), 0);
+    const manualPenaltyAmount = wPenalties.reduce((acc, p) => acc + (Number(p.penaltyAmount) || 0), 0);
+    const autoLateAmount = autoLateIncidents.reduce((acc, p) => acc + (Number(p.penaltyAmount) || 0), 0);
+    const penaltyAmount = manualPenaltyAmount + autoLateAmount;
     const penaltyDaysDeduction =
       penaltyDays > 0 ? Math.round((baseSalary / daysInMonth) * penaltyDays) : 0;
     const totalDeduction = penaltyAmount + penaltyDaysDeduction;
     const netSalary = Math.max(0, baseSalary - totalDeduction);
+
+    const combinedIncidents = [
+      ...wPenalties.map((p) => ({
+        _id: p._id,
+        incidentDate: p.incidentDate,
+        issueType: p.issueType,
+        issueLabel: p.issueLabelSnapshot || '',
+        penaltyType: p.penaltyType,
+        penaltyDays: p.penaltyDays,
+        penaltyAmount: p.penaltyAmount,
+        description: p.description,
+        approvalStatus: p.approvalStatus,
+        disciplinaryDecision: p.disciplinaryDecision || '',
+        remarks: p.remarks || '',
+        createdByName: p.createdByNameSnapshot || '',
+        isAuto: false,
+      })),
+      ...autoLateIncidents,
+    ].sort((a, b) => a.incidentDate.localeCompare(b.incidentDate));
 
     const paymentDoc = paymentMap.get(wId);
 
@@ -184,20 +310,8 @@ export async function getMonthlySalarySummary(req, res) {
       totalDeduction,
       baseSalary,
       netSalary,
-      issueCount: wPenalties.length,
-      incidents: wPenalties.map((p) => ({
-        _id: p._id,
-        incidentDate: p.incidentDate,
-        issueType: p.issueType,
-        penaltyType: p.penaltyType,
-        penaltyDays: p.penaltyDays,
-        penaltyAmount: p.penaltyAmount,
-        description: p.description,
-        approvalStatus: p.approvalStatus,
-        disciplinaryDecision: p.disciplinaryDecision || '',
-        remarks: p.remarks || '',
-        createdByName: p.createdByNameSnapshot || '',
-      })),
+      issueCount: combinedIncidents.length,
+      incidents: combinedIncidents,
       paymentStatus: paymentDoc?.status || 'PENDING',
       paymentDate: paymentDoc?.paymentDate || null,
     });
@@ -288,3 +402,5 @@ export async function recordSalaryPayment(req, res) {
 
   res.json({ success: true, payment });
 }
+
+

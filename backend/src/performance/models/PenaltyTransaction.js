@@ -41,15 +41,13 @@ const schema = new mongoose.Schema(
     },
     issueType: {
       type: String,
-      enum: [
-        'LEFT_AFTER_LUNCH',
-        'LATE_ARRIVAL',
-        'ALCOHOL_VIOLATION',
-        'MISBEHAVIOUR_SUPERVISOR',
-        'INCOMPLETE_WORK',
-        'OTHER',
-      ],
+      trim: true,
       required: true,
+    },
+    issueLabelSnapshot: {
+      type: String,
+      trim: true,
+      default: '',
     },
     penaltyType: {
       type: String,

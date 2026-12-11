@@ -5,9 +5,10 @@ import GradeSalaryConfig from '../models/GradeSalaryConfig.js';
 import Worker from '../../attendance/models/Worker.js';
 import AttendanceSession from '../../attendance/models/AttendanceSession.js';
 import Firm from '../../models/Firm.js';
+import { DEFAULT_ISSUE_QUESTIONS } from './master.controller.js';
 import { badRequest, notFoundError, forbiddenError } from '../../utils/http.js';
 
-const ISSUE_TYPES = [
+const LEGACY_ISSUE_TYPES = [
   'LEFT_AFTER_LUNCH',
   'LATE_ARRIVAL',
   'ALCOHOL_VIOLATION',
@@ -113,12 +114,17 @@ async function getPolicyConfig(firmId) {
     (await GradeSalaryConfig.findOne({ $or: [{ firm: firmId }, { firm: null }], active: true })
       .sort({ firm: -1 })
       .lean()) || {};
+  const issueQuestions =
+    Array.isArray(config.issueQuestions) && config.issueQuestions.length > 0
+      ? config.issueQuestions
+      : DEFAULT_ISSUE_QUESTIONS;
   return {
     reportingDeadline: config.issuePolicy?.reportingDeadline || '08:15',
     latePenaltyAmount: config.issuePolicy?.latePenaltyAmount ?? 50,
     lunchWithoutInformingPenaltyDays: config.issuePolicy?.lunchWithoutInformingPenaltyDays ?? 2,
     alcoholPenaltyDays: config.issuePolicy?.alcoholPenaltyDays ?? 3,
     lateDutyRelaxationMinutes: config.issuePolicy?.lateDutyRelaxationMinutes ?? 60,
+    issueQuestions,
   };
 }
 
@@ -238,6 +244,23 @@ export async function getDailyWorkerRegister(req, res) {
     });
   }
 
+  rows.sort((a, b) => {
+    const aAbsent = a.attendanceStatus === 'ABSENT' ? 1 : 0;
+    const bAbsent = b.attendanceStatus === 'ABSENT' ? 1 : 0;
+    if (aAbsent !== bAbsent) return aAbsent - bAbsent;
+    return String(a.workerCode || '').localeCompare(String(b.workerCode || ''));
+  });
+
+  const issueOptions = (policy.issueQuestions || [])
+    .filter((q) => q.active !== false)
+    .map((q) => ({
+      key: q.key,
+      label: q.questionText,
+      penaltyDays: q.penaltyDays || 0,
+      penaltyAmount: q.penaltyAmount || 0,
+      forAbsent: Boolean(q.forAbsent) || /छुट्टी|chhutti|chutti/i.test(q.questionText || ''),
+    }));
+
   res.json({
     success: true,
     firm,
@@ -246,6 +269,7 @@ export async function getDailyWorkerRegister(req, res) {
       ...policy,
       baseDeadlineText: minutesToDisplayTime(baseDeadlineMins),
     },
+    issueOptions,
     summary: {
       total: rows.length,
       pending: rows.filter((r) => r.dailyStatus === 'PENDING').length,
@@ -360,25 +384,27 @@ export async function saveDailyWorkerRegister(req, res) {
 
     const sanitizedIssues = [];
     const seenTypes = new Set();
+    const issueMap = new Map((policy.issueQuestions || []).map((q) => [q.key, q]));
 
     for (const iss of rawIssues) {
-      if (!ISSUE_TYPES.includes(iss.issueType)) {
+      const qConfig = issueMap.get(iss.issueType);
+      if (!qConfig && !LEGACY_ISSUE_TYPES.includes(iss.issueType)) {
         throw badRequest(`Invalid issue type: ${iss.issueType}`);
       }
       if (seenTypes.has(iss.issueType)) continue;
       seenTypes.add(iss.issueType);
 
       let answer = null;
-      let penaltyDays = 0;
-      let penaltyAmount = 0;
+      let penaltyDays = Number(qConfig?.penaltyDays) || 0;
+      let penaltyAmount = Number(qConfig?.penaltyAmount) || 0;
 
       if (iss.issueType === 'LEFT_AFTER_LUNCH') {
-        if (!['YES', 'NO'].includes(iss.answer)) {
-          throw badRequest(`Please select YES or NO for "${worker.fullName} - Left after lunch".`);
-        }
-        answer = iss.answer;
+        // Direct 1-tap checkbox ("लंच के बाद बिना बताए चला गया"): defaults to NO (did not inform -> penalty days from Question Master)
+        answer = iss.answer === 'YES' ? 'YES' : 'NO';
         if (answer === 'NO') {
-          penaltyDays = policy.lunchWithoutInformingPenaltyDays;
+          penaltyDays = qConfig?.penaltyDays ?? policy.lunchWithoutInformingPenaltyDays;
+        } else {
+          penaltyDays = 0;
         }
       } else if (iss.issueType === 'LATE_ARRIVAL') {
         const hasRelax = relaxMap.has(wId);
@@ -400,17 +426,16 @@ export async function saveDailyWorkerRegister(req, res) {
           penaltyAmount = policy.latePenaltyAmount;
         }
       } else if (iss.issueType === 'ALCOHOL_VIOLATION') {
-        penaltyDays = policy.alcoholPenaltyDays;
+        penaltyDays = qConfig?.penaltyDays ?? policy.alcoholPenaltyDays;
       }
 
       const existingPen = existingPenaltyMap.get(`${wId}_${iss.issueType}`);
-      const approvalStatus =
-        penaltyDays > 0 || penaltyAmount > 0 || ['MISBEHAVIOUR_SUPERVISOR', 'INCOMPLETE_WORK', 'OTHER'].includes(iss.issueType)
-          ? existingPen?.approvalStatus || 'PENDING'
-          : 'NONE';
+      const approvalStatus = existingPen?.approvalStatus || 'PENDING';
+      const issueLabelSnapshot = qConfig?.questionText || String(iss.issueLabelSnapshot || '').trim() || iss.issueType;
 
       sanitizedIssues.push({
         issueType: iss.issueType,
+        issueLabelSnapshot,
         answer,
         description: String(iss.description || '').trim(),
         penaltyDays,
@@ -489,6 +514,7 @@ export async function saveDailyWorkerRegister(req, res) {
             categorySnapshot: category,
             registerId: regDoc._id,
             payrollMonth,
+            issueLabelSnapshot: sIss.issueLabelSnapshot || '',
             penaltyType,
             penaltyDays: sIss.penaltyDays,
             penaltyAmount: sIss.penaltyAmount,

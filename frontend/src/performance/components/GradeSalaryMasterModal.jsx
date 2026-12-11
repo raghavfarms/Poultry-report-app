@@ -1,5 +1,9 @@
 import { useState, useEffect } from 'react';
-import { getGradeSalaryConfig, updateGradeSalaryConfig } from '../services/performanceApi.js';
+import {
+  getGradeSalaryConfig,
+  updateGradeSalaryConfig,
+  translateQuestion,
+} from '../services/performanceApi.js';
 import { Spinner, Alert, primaryButton, secondaryButton } from '../../components/Ui.jsx';
 
 export default function GradeSalaryMasterModal({ isOpen, onClose }) {
@@ -24,6 +28,12 @@ export default function GradeSalaryMasterModal({ isOpen, onClose }) {
     lateDutyRelaxationMinutes: 60,
   });
   const [relaxationHHMM, setRelaxationHHMM] = useState('01:00');
+  const [issueQuestions, setIssueQuestions] = useState([]);
+  const [newHinglish, setNewHinglish] = useState('');
+  const [newHindi, setNewHindi] = useState('');
+  const [newPenaltyDays, setNewPenaltyDays] = useState(0);
+  const [newForAbsent, setNewForAbsent] = useState(false);
+  const [translating, setTranslating] = useState(false);
 
   const formatMinutesToHHMM = (totalMins) => {
     const safe = Math.max(0, Number(totalMins) || 0);
@@ -76,6 +86,9 @@ export default function GradeSalaryMasterModal({ isOpen, onClose }) {
         });
         setRelaxationHHMM(formatMinutesToHHMM(relaxMins));
       }
+      if (Array.isArray(res.config?.issueQuestions)) {
+        setIssueQuestions(res.config.issueQuestions);
+      }
     } catch (err) {
       setError(err.message || 'Failed to load salary & policy configuration.');
     } finally {
@@ -125,6 +138,7 @@ export default function GradeSalaryMasterModal({ isOpen, onClose }) {
           alcoholPenaltyDays: Number(issuePolicy.alcoholPenaltyDays) || 0,
           lateDutyRelaxationMinutes: parsedRelaxMins,
         },
+        issueQuestions,
       });
       setSuccess('Fixed Salary & Policy settings saved successfully.');
     } catch (err) {
@@ -132,6 +146,64 @@ export default function GradeSalaryMasterModal({ isOpen, onClose }) {
     } finally {
       setSaving(false);
     }
+  };
+
+  useEffect(() => {
+    const text = newHinglish.trim();
+    if (!text) {
+      setNewHindi('');
+      setNewForAbsent(false);
+      return;
+    }
+    if (/छुट्टी|chhutti|chutti|absent/i.test(text)) {
+      setNewForAbsent(true);
+    }
+    const timer = setTimeout(async () => {
+      setTranslating(true);
+      try {
+        const res = await translateQuestion(text);
+        if (res?.text) {
+          setNewHindi(res.text);
+        }
+      } catch {
+        // Ignore transient translation errors; user can still edit Hindi text directly
+      } finally {
+        setTranslating(false);
+      }
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [newHinglish]);
+
+  const handleAddQuestion = async () => {
+    const hinglish = newHinglish.trim();
+    let hindi = newHindi.trim();
+    if (!hinglish && !hindi) return;
+    if (!hindi && hinglish) {
+      setTranslating(true);
+      try {
+        const res = await translateQuestion(hinglish);
+        hindi = res?.text || hinglish;
+      } catch {
+        hindi = hinglish;
+      } finally {
+        setTranslating(false);
+      }
+    }
+    setIssueQuestions((prev) => [
+      ...prev,
+      {
+        key: `CUSTOM_${Date.now()}`,
+        questionText: hindi,
+        penaltyDays: Number(newPenaltyDays) || 0,
+        penaltyAmount: 0,
+        forAbsent: Boolean(newForAbsent) || /छुट्टी|chhutti|chutti/i.test(hindi),
+        active: true,
+      },
+    ]);
+    setNewHinglish('');
+    setNewHindi('');
+    setNewPenaltyDays(0);
+    setNewForAbsent(false);
   };
 
   if (!isOpen) return null;
@@ -144,7 +216,7 @@ export default function GradeSalaryMasterModal({ isOpen, onClose }) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-md max-h-[90vh] flex flex-col rounded-2xl bg-white shadow-2xl overflow-hidden">
+      <div className="w-full max-w-lg max-h-[90vh] flex flex-col rounded-2xl bg-white shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5 shrink-0">
           <div>
             <h2 className="text-base font-bold text-slate-900">Fixed Salary & Policy Master</h2>
@@ -162,7 +234,7 @@ export default function GradeSalaryMasterModal({ isOpen, onClose }) {
         </div>
 
         {/* Sub-tabs */}
-        <div className="flex border-b border-slate-200 bg-slate-50/70 px-5 shrink-0">
+        <div className="flex overflow-x-auto whitespace-nowrap border-b border-slate-200 bg-slate-50/70 px-3 sm:px-5 shrink-0">
           <button
             type="button"
             onClick={() => setActiveTab('salary')}
@@ -184,6 +256,17 @@ export default function GradeSalaryMasterModal({ isOpen, onClose }) {
             }`}
           >
             ⚖️ Issue & Penalty Rules
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('questions')}
+            className={`border-b-2 px-3 py-2 text-xs font-bold transition cursor-pointer ${
+              activeTab === 'questions'
+                ? 'border-emerald-600 text-emerald-700'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            📝 Issue Questions
           </button>
         </div>
 
@@ -321,34 +404,103 @@ export default function GradeSalaryMasterModal({ isOpen, onClose }) {
                       className="h-8 w-20 rounded-lg border border-slate-300 bg-white px-2 text-center text-xs font-bold text-slate-900 shrink-0"
                     />
                   </div>
+                </div>
+              )}
 
-                  <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2">
-                    <span className="font-semibold text-slate-700">Left After Lunch Without Informing (Days)</span>
+              {activeTab === 'questions' && (
+                <div className="space-y-3 text-xs">
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 space-y-2">
+                    <div className="font-bold text-emerald-900">
+                      Add New Issue Question (Hinglish → Hindi)
+                    </div>
                     <input
-                      type="number"
-                      min="0"
-                      value={issuePolicy.lunchWithoutInformingPenaltyDays}
-                      onChange={(e) =>
-                        setIssuePolicy((prev) => ({
-                          ...prev,
-                          lunchWithoutInformingPenaltyDays: e.target.value,
-                        }))
-                      }
-                      className="h-8 w-20 rounded-lg border border-slate-300 bg-white px-2 text-right text-xs font-bold text-slate-900 shrink-0 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                      type="text"
+                      value={newHinglish}
+                      onChange={(e) => setNewHinglish(e.target.value)}
+                      placeholder="Type in Hinglish (e.g., Worker ne bina bataye chhutti li)"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
                     />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        type="text"
+                        value={newHindi}
+                        onChange={(e) => setNewHindi(e.target.value)}
+                        placeholder={translating ? 'Converting to Hindi…' : 'Hindi text (auto-converted)'}
+                        className="min-w-[160px] flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900"
+                      />
+                      <div className="flex items-center gap-1 shrink-0">
+                        <span className="text-[11px] font-semibold text-slate-500">Days:</span>
+                        <input
+                          type="number"
+                          min="0"
+                          value={newPenaltyDays}
+                          onChange={(e) => setNewPenaltyDays(e.target.value)}
+                          className="h-8 w-14 rounded-lg border border-slate-300 bg-white px-2 text-center text-xs font-bold text-slate-900 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                        />
+                      </div>
+                      <label className="flex items-center gap-1 text-[11px] font-semibold text-slate-600 cursor-pointer shrink-0">
+                        <input
+                          type="checkbox"
+                          checked={newForAbsent}
+                          onChange={(e) => setNewForAbsent(e.target.checked)}
+                          className="h-3.5 w-3.5 rounded text-emerald-600"
+                        />
+                        <span>Absent</span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={handleAddQuestion}
+                        disabled={translating || (!newHinglish.trim() && !newHindi.trim())}
+                        className="h-8 rounded-lg bg-emerald-600 px-3 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer shrink-0"
+                      >
+                        + Add
+                      </button>
+                    </div>
                   </div>
 
-                  <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2">
-                    <span className="font-semibold text-slate-700">Alcohol Violation Proposed Penalty (Days)</span>
-                    <input
-                      type="number"
-                      min="0"
-                      value={issuePolicy.alcoholPenaltyDays}
-                      onChange={(e) =>
-                        setIssuePolicy((prev) => ({ ...prev, alcoholPenaltyDays: e.target.value }))
-                      }
-                      className="h-8 w-20 rounded-lg border border-slate-300 bg-white px-2 text-right text-xs font-bold text-slate-900 shrink-0 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                    />
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      Active Register Questions ({issueQuestions.length})
+                    </div>
+                    {issueQuestions.map((q, idx) => (
+                      <div
+                        key={q.key || idx}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="font-semibold text-slate-900 truncate">{q.questionText}</div>
+                          {(q.forAbsent || /छुट्टी|chhutti|chutti/i.test(q.questionText || '')) && (
+                            <span className="inline-block rounded bg-rose-100 px-1.5 py-0.5 text-[9px] font-bold text-rose-700 mt-0.5">
+                              Absent Only
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <span className="text-[10px] font-semibold text-slate-500">Days:</span>
+                          <input
+                            type="number"
+                            min="0"
+                            value={q.penaltyDays ?? 0}
+                            onChange={(e) => {
+                              const val = Number(e.target.value) || 0;
+                              setIssueQuestions((prev) =>
+                                prev.map((item, i) => (i === idx ? { ...item, penaltyDays: val } : item))
+                              );
+                            }}
+                            className="h-7 w-12 rounded-md border border-slate-300 bg-white px-1.5 text-center text-xs font-bold text-slate-900 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setIssueQuestions((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          className="rounded-md px-2 py-1 text-[11px] font-bold text-rose-600 hover:bg-rose-50 cursor-pointer shrink-0"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    ))}
                   </div>
                 </div>
               )}

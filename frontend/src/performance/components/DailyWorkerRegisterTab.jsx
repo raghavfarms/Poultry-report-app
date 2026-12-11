@@ -10,37 +10,26 @@ function getTodayIST() {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
 }
 
-const ISSUE_OPTIONS = [
+const DEFAULT_ISSUE_OPTIONS = [
   {
-    type: 'LEFT_AFTER_LUNCH',
-    label: 'Left after lunch without informing',
-    hasYesNo: true,
-    question: 'Did the worker inform the In-Charge before leaving after lunch?',
+    key: 'LEFT_AFTER_LUNCH',
+    label: 'लंच के बाद बिना बताए चला गया',
   },
   {
-    type: 'LATE_ARRIVAL',
-    label: 'Came late after 8:15 AM',
-    hasAttendanceNote: true,
+    key: 'ALCOHOL_VIOLATION',
+    label: 'शराब पीकर ड्यूटी पर आया / ड्यूटी के दौरान शराब पी',
   },
   {
-    type: 'ALCOHOL_VIOLATION',
-    label: 'Alcohol-related violation',
-    descriptionPlaceholder: 'Optional note / evidence reference…',
+    key: 'MISBEHAVIOUR_SUPERVISOR',
+    label: 'सुपरवाइज़र के साथ बदतमीज़ी / गलत व्यवहार किया',
   },
   {
-    type: 'MISBEHAVIOUR_SUPERVISOR',
-    label: 'Misbehaviour with supervisor',
-    descriptionPlaceholder: 'Optional incident note…',
+    key: 'INCOMPLETE_WORK',
+    label: 'दिया गया काम पूरा किए बिना चला गया',
   },
   {
-    type: 'INCOMPLETE_WORK',
-    label: 'Left without completing work',
-    descriptionPlaceholder: 'Optional short description…',
-  },
-  {
-    type: 'OTHER',
-    label: 'Other',
-    descriptionPlaceholder: 'Optional description…',
+    key: 'OTHER',
+    label: 'अन्य समस्या',
   },
 ];
 
@@ -59,6 +48,17 @@ export default function DailyWorkerRegisterTab({ firms, selectedFirmId, onFirmCh
   const [lateDutyMode, setLateDutyMode] = useState(false);
   const [lateDutySelected, setLateDutySelected] = useState([]);
   const [savingLateDuty, setSavingLateDuty] = useState(false);
+
+  const issueOptions = useMemo(() => {
+    if (Array.isArray(data?.issueOptions) && data.issueOptions.length > 0) {
+      return data.issueOptions.map((o) => ({
+        key: o.key || o.type,
+        label: o.label || o.questionText,
+        forAbsent: Boolean(o.forAbsent) || /छुट्टी|chhutti|chutti/i.test(o.label || o.questionText || ''),
+      }));
+    }
+    return DEFAULT_ISSUE_OPTIONS;
+  }, [data?.issueOptions]);
 
   const initDraftsFromWorkers = (workersList) => {
     const next = {};
@@ -164,7 +164,7 @@ export default function DailyWorkerRegisterTab({ firms, selectedFirmId, onFirmCh
             ...cur.selectedIssues,
             {
               issueType,
-              answer: null,
+              answer: issueType === 'LEFT_AFTER_LUNCH' ? 'NO' : null,
               description: '',
             },
           ];
@@ -207,14 +207,6 @@ export default function DailyWorkerRegisterTab({ firms, selectedFirmId, onFirmCh
       if (d.dailyStatus === 'HAS_ISSUE') {
         if (!d.selectedIssues || d.selectedIssues.length === 0) {
           setError(`Please select at least one issue for ${w.workerName} (or mark No Issue).`);
-          setExpandedWorkerId(w.workerId);
-          return;
-        }
-        const lunchIssue = d.selectedIssues.find((i) => i.issueType === 'LEFT_AFTER_LUNCH');
-        if (lunchIssue && !['YES', 'NO'].includes(lunchIssue.answer)) {
-          setError(
-            `Please select YES or NO for "${w.workerName} - Did the worker inform before leaving after lunch?".`
-          );
           setExpandedWorkerId(w.workerId);
           return;
         }
@@ -282,11 +274,11 @@ export default function DailyWorkerRegisterTab({ firms, selectedFirmId, onFirmCh
             </h2>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             <select
               value={selectedFirmId}
               onChange={(e) => onFirmChange(e.target.value)}
-              className="h-8 rounded-lg bg-white/15 border border-white/25 px-2.5 text-xs font-bold text-white outline-none focus:bg-white focus:text-slate-900"
+              className="h-8 flex-1 sm:flex-none rounded-lg bg-white/15 border border-white/25 px-2.5 text-xs font-bold text-white outline-none focus:bg-white focus:text-slate-900"
             >
               {firms.map((f) => (
                 <option key={f._id} value={f._id} className="text-slate-900">
@@ -300,7 +292,7 @@ export default function DailyWorkerRegisterTab({ firms, selectedFirmId, onFirmCh
               value={date}
               max={getTodayIST()}
               onChange={(e) => setDate(e.target.value)}
-              className="h-8 rounded-lg bg-white/15 border border-white/25 px-2 text-xs font-bold text-white outline-none focus:bg-white focus:text-slate-900"
+              className="h-8 flex-1 sm:flex-none rounded-lg bg-white/15 border border-white/25 px-2 text-xs font-bold text-white outline-none focus:bg-white focus:text-slate-900"
             />
           </div>
         </div>
@@ -404,10 +396,10 @@ export default function DailyWorkerRegisterTab({ firms, selectedFirmId, onFirmCh
           </div>
         ) : (
           <div className="divide-y divide-slate-200">
-            <div className="grid grid-cols-12 items-center bg-slate-50 px-3 sm:px-4 py-2 text-[11px] font-bold uppercase tracking-wider text-slate-600 border-b border-slate-200">
-              <div className="col-span-5 sm:col-span-6">Worker Name</div>
-              <div className="col-span-3 sm:col-span-3 text-center">No Issue</div>
-              <div className="col-span-4 sm:col-span-3 text-center">Report Issue</div>
+            <div className="hidden sm:grid grid-cols-12 items-center bg-slate-50 px-4 py-2 text-[11px] font-bold uppercase tracking-wider text-slate-600 border-b border-slate-200">
+              <div className="col-span-6">Worker Name</div>
+              <div className="col-span-3 text-center">No Issue</div>
+              <div className="col-span-3 text-center">Report Issue</div>
             </div>
 
             {filteredWorkers.map((w) => {
@@ -420,11 +412,11 @@ export default function DailyWorkerRegisterTab({ firms, selectedFirmId, onFirmCh
               return (
                 <div key={w.workerId} className="bg-white">
                   <div
-                    className={`grid grid-cols-12 items-center gap-1.5 px-3 sm:px-4 py-2.5 transition ${
+                    className={`grid grid-cols-12 items-start sm:items-center gap-2 sm:gap-1.5 px-3 sm:px-4 py-3 sm:py-2.5 transition ${
                       isHasIssue ? 'bg-rose-50/30' : isNoIssue ? 'bg-emerald-50/20' : ''
                     }`}
                   >
-                    <div className="col-span-5 sm:col-span-6 min-w-0 pr-1">
+                    <div className="col-span-12 sm:col-span-6 min-w-0 pr-1">
                       <div className="flex items-center gap-1.5">
                         {lateDutyMode && (
                           <input
@@ -445,7 +437,22 @@ export default function DailyWorkerRegisterTab({ firms, selectedFirmId, onFirmCh
                             {w.workerName}
                           </p>
                           <div className="flex flex-wrap items-center gap-1 text-[10px] text-slate-500">
-                            <span>{w.categoryLabel}</span>
+                            <span
+                              className={`rounded px-1 text-[9px] font-bold ${
+                                w.attendanceStatus === 'ABSENT'
+                                  ? 'bg-rose-100 text-rose-700'
+                                  : w.attendanceStatus === 'HALF_DAY'
+                                  ? 'bg-sky-100 text-sky-700'
+                                  : 'bg-emerald-100 text-emerald-700'
+                              }`}
+                            >
+                              {w.attendanceStatus === 'ABSENT'
+                                ? 'Absent'
+                                : w.attendanceStatus === 'HALF_DAY'
+                                ? 'Half Day'
+                                : 'Present'}
+                            </span>
+                            <span>• {w.categoryLabel}</span>
                             {w.checkInTimeText && (
                               <span
                                 className={`font-semibold ${
@@ -453,6 +460,11 @@ export default function DailyWorkerRegisterTab({ firms, selectedFirmId, onFirmCh
                                 }`}
                               >
                                 • In: {w.checkInTimeText}
+                              </span>
+                            )}
+                            {w.isLateByAttendance && (
+                              <span className="rounded bg-rose-100 px-1 text-[9px] font-bold text-rose-700">
+                                ⚡ Auto Late (₹50)
                               </span>
                             )}
                             {w.hasLateDutyRelaxation && (
@@ -470,22 +482,22 @@ export default function DailyWorkerRegisterTab({ firms, selectedFirmId, onFirmCh
                       </div>
                     </div>
 
-                    <div className="col-span-3 sm:col-span-3 flex justify-center">
+                    <div className="col-span-6 sm:col-span-3 flex justify-center">
                       <button
                         type="button"
                         onClick={() => handleSelectStatus(w, 'NO_ISSUE')}
-                        className={`inline-flex items-center justify-center gap-1 rounded-lg border px-2 sm:px-3 py-2 text-[11px] sm:text-xs font-bold transition w-full max-w-[125px] cursor-pointer ${
+                        className={`inline-flex items-center justify-center gap-1 rounded-lg border px-2.5 sm:px-3 py-2 text-xs font-bold transition w-full sm:max-w-[130px] cursor-pointer whitespace-nowrap ${
                           isNoIssue
                             ? 'border-emerald-600 bg-emerald-600 text-white shadow-xs'
                             : 'border-emerald-300 bg-white text-emerald-700 hover:bg-emerald-50'
                         }`}
                       >
                         <span>✓</span>
-                        <span className="truncate">No Issue</span>
+                        <span>No Issue</span>
                       </button>
                     </div>
 
-                    <div className="col-span-4 sm:col-span-3 flex justify-center">
+                    <div className="col-span-6 sm:col-span-3 flex justify-center">
                       <button
                         type="button"
                         onClick={() => {
@@ -495,7 +507,7 @@ export default function DailyWorkerRegisterTab({ firms, selectedFirmId, onFirmCh
                             handleSelectStatus(w, 'HAS_ISSUE');
                           }
                         }}
-                        className={`inline-flex items-center justify-center gap-1 rounded-lg border px-2 sm:px-3 py-2 text-[11px] sm:text-xs font-bold transition w-full max-w-[140px] cursor-pointer ${
+                        className={`inline-flex items-center justify-center gap-1 rounded-lg border px-2.5 sm:px-3 py-2 text-xs font-bold transition w-full sm:max-w-[145px] cursor-pointer whitespace-nowrap ${
                           isHasIssue
                             ? 'border-red-600 bg-red-600 text-white shadow-xs'
                             : 'border-red-300 bg-white text-red-600 hover:bg-red-50'
@@ -532,93 +544,49 @@ export default function DailyWorkerRegisterTab({ firms, selectedFirmId, onFirmCh
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        {ISSUE_OPTIONS.map((opt) => {
-                          const selectedObj = draft.selectedIssues.find(
-                            (i) => i.issueType === opt.type
+                        {(() => {
+                          const visibleOptions = issueOptions.filter((opt) =>
+                            w.attendanceStatus === 'ABSENT' ? opt.forAbsent : !opt.forAbsent
                           );
-                          const isChecked = Boolean(selectedObj);
+                          if (visibleOptions.length === 0) {
+                            return (
+                              <div className="col-span-full rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                                {w.attendanceStatus === 'ABSENT'
+                                  ? 'No absent-leave question configured yet. Add "बिना बताए छुट्टी की" in Salary & Policy Master → Issue Questions.'
+                                  : 'No issue questions configured.'}
+                              </div>
+                            );
+                          }
+                          return visibleOptions.map((opt) => {
+                            const selectedObj = draft.selectedIssues.find(
+                              (i) => i.issueType === opt.key
+                            );
+                            const isChecked = Boolean(selectedObj);
 
-                          return (
-                            <div
-                              key={opt.type}
-                              className={`rounded-lg border p-2 text-xs transition ${
-                                isChecked
-                                  ? 'border-red-300 bg-white shadow-2xs'
-                                  : 'border-slate-200 bg-white/70'
-                              }`}
-                            >
-                              <label className="flex items-start gap-2 cursor-pointer select-none">
-                                <input
-                                  type="checkbox"
-                                  checked={isChecked}
-                                  onChange={() => handleToggleIssue(w.workerId, opt.type)}
-                                  className="mt-0.5 h-4 w-4 rounded text-red-600 shrink-0"
-                                />
-                                <span className="font-semibold text-slate-800 leading-snug">
-                                  {opt.label}
-                                </span>
-                              </label>
-
-                              {isChecked && opt.hasYesNo && (
-                                <div className="mt-2 pl-6 space-y-1.5">
-                                  <p className="text-[11px] text-slate-600">{opt.question}</p>
-                                  <div className="flex items-center gap-2">
-                                    {['YES', 'NO'].map((ans) => (
-                                      <button
-                                        key={ans}
-                                        type="button"
-                                        onClick={() =>
-                                          handleIssueFieldChange(w.workerId, opt.type, 'answer', ans)
-                                        }
-                                        className={`rounded-md border px-3 py-1 text-[11px] font-bold cursor-pointer ${
-                                          selectedObj.answer === ans
-                                            ? ans === 'YES'
-                                              ? 'border-emerald-600 bg-emerald-600 text-white'
-                                              : 'border-red-600 bg-red-600 text-white'
-                                            : 'border-slate-300 bg-white text-slate-700'
-                                        }`}
-                                      >
-                                        {ans}
-                                      </button>
-                                    ))}
-                                  </div>
-                                </div>
-                              )}
-
-                              {isChecked && opt.hasAttendanceNote && (
-                                <div className="mt-1.5 pl-6 text-[11px] text-slate-600">
-                                  Check-in:{' '}
-                                  <strong>{w.checkInTimeText || 'Not punched'}</strong> •
-                                  Deadline: <strong>{w.effectiveDeadlineText}</strong>
-                                  {w.hasLateDutyRelaxation && (
-                                    <span className="ml-1 text-indigo-700 font-semibold">
-                                      (Late-Duty Relaxation Applied)
-                                    </span>
-                                  )}
-                                </div>
-                              )}
-
-                              {isChecked && opt.descriptionPlaceholder && (
-                                <div className="mt-2 pl-6">
+                            return (
+                              <div
+                                key={opt.key}
+                                className={`rounded-lg border p-2 text-xs transition ${
+                                  isChecked
+                                    ? 'border-red-300 bg-white shadow-2xs'
+                                    : 'border-slate-200 bg-white/70'
+                                }`}
+                              >
+                                <label className="flex items-start gap-2 cursor-pointer select-none">
                                   <input
-                                    type="text"
-                                    value={selectedObj.description || ''}
-                                    onChange={(e) =>
-                                      handleIssueFieldChange(
-                                        w.workerId,
-                                        opt.type,
-                                        'description',
-                                        e.target.value
-                                      )
-                                    }
-                                    placeholder={opt.descriptionPlaceholder}
-                                    className="h-8 w-full rounded-md border border-slate-300 px-2 text-[11px] text-slate-800 outline-none focus:border-indigo-500"
+                                    type="checkbox"
+                                    checked={isChecked}
+                                    onChange={() => handleToggleIssue(w.workerId, opt.key)}
+                                    className="mt-0.5 h-4 w-4 rounded text-red-600 shrink-0"
                                   />
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
+                                  <span className="font-semibold text-slate-800 leading-snug">
+                                    {opt.label}
+                                  </span>
+                                </label>
+                              </div>
+                            );
+                          });
+                        })()}
                       </div>
                     </div>
                   )}

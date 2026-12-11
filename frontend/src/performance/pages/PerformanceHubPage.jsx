@@ -11,11 +11,8 @@ export default function PerformanceHubPage() {
   const { user } = useAuth();
   const isAdminOrDev = ['admin', 'developer'].includes(user?.role);
   const canViewDaily = isAdminOrDev || user?.role !== 'office';
-  const canViewSalary =
-    isAdminOrDev ||
-    user?.permissions?.performance_salary === true ||
-    user?.permissions?.performance_salary_view === true;
-  const canEditSalary = isAdminOrDev || user?.permissions?.performance_salary === true;
+  const canViewSalary = isAdminOrDev;
+  const canEditSalary = isAdminOrDev;
 
   const firstAllowedTab = canViewDaily ? 'daily' : canViewSalary ? 'salary' : 'daily';
 

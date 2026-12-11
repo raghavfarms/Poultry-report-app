@@ -110,6 +110,44 @@ const DEFAULT_ISSUE_POLICY = {
   lateDutyRelaxationMinutes: 60,
 };
 
+export const DEFAULT_ISSUE_QUESTIONS = [
+  {
+    key: 'LEFT_AFTER_LUNCH',
+    questionText: 'लंच के बाद बिना बताए चला गया',
+    penaltyDays: 2,
+    penaltyAmount: 0,
+    active: true,
+  },
+  {
+    key: 'ALCOHOL_VIOLATION',
+    questionText: 'शराब पीकर ड्यूटी पर आया / ड्यूटी के दौरान शराब पी',
+    penaltyDays: 3,
+    penaltyAmount: 0,
+    active: true,
+  },
+  {
+    key: 'MISBEHAVIOUR_SUPERVISOR',
+    questionText: 'सुपरवाइज़र के साथ बदतमीज़ी / गलत व्यवहार किया',
+    penaltyDays: 0,
+    penaltyAmount: 0,
+    active: true,
+  },
+  {
+    key: 'INCOMPLETE_WORK',
+    questionText: 'दिया गया काम पूरा किए बिना चला गया',
+    penaltyDays: 0,
+    penaltyAmount: 0,
+    active: true,
+  },
+  {
+    key: 'OTHER',
+    questionText: 'अन्य समस्या',
+    penaltyDays: 0,
+    penaltyAmount: 0,
+    active: true,
+  },
+];
+
 export async function getGradeSalaryConfig(req, res) {
   const { firmId } = req.query;
   const filter = firmId && firmId !== 'all' ? { firm: firmId, active: true } : { firm: null, active: true };
@@ -121,6 +159,7 @@ export async function getGradeSalaryConfig(req, res) {
       firm: firmId && firmId !== 'all' ? firmId : null,
       fixedSalaryScale: DEFAULT_FIXED_SALARY_SCALE,
       issuePolicy: DEFAULT_ISSUE_POLICY,
+      issueQuestions: DEFAULT_ISSUE_QUESTIONS,
       updatedBy: req.user._id,
     });
     config = config.toObject();
@@ -136,6 +175,10 @@ export async function getGradeSalaryConfig(req, res) {
     ...DEFAULT_ISSUE_POLICY,
     ...(config.issuePolicy || {}),
   };
+  config.issueQuestions =
+    Array.isArray(config.issueQuestions) && config.issueQuestions.length > 0
+      ? config.issueQuestions
+      : DEFAULT_ISSUE_QUESTIONS;
 
   res.json({
     success: true,

@@ -159,7 +159,7 @@ export default function WorkersSalaryTab({ firms, selectedFirmId, onFirmChange, 
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 sm:gap-3 ml-auto">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto sm:ml-auto">
             <div className="flex items-center gap-1.5">
               <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-500">
                 Firm:
@@ -329,7 +329,7 @@ export default function WorkersSalaryTab({ firms, selectedFirmId, onFirmChange, 
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-bold text-slate-900">
-                      {ISSUE_LABELS[inc.issueType] || inc.issueType}
+                      {inc.issueLabel || ISSUE_LABELS[inc.issueType] || inc.issueType}
                     </span>
                     <span className="font-mono text-[11px] font-bold text-slate-600 bg-white px-2 py-0.5 rounded border border-slate-200">
                       {inc.incidentDate}
@@ -355,7 +355,7 @@ export default function WorkersSalaryTab({ firms, selectedFirmId, onFirmChange, 
                     </p>
                   )}
 
-                  {canEdit && (
+                  {canEdit && !inc.isAuto && (
                     <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
                       <button
                         type="button"
