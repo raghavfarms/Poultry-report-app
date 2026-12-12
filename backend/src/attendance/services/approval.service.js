@@ -87,7 +87,8 @@ export function classifyAttendanceException({
     Array.isArray(crossFirm.firms) &&
     crossFirm.firms.length > 1 &&
     crossFirm.punchedFirmsCount >= 2 &&
-    mins > 0
+    mins > 0 &&
+    (mins < 235 || mins >= FULL_DAY_MIN)
   ) {
     return {
       reasonCode: 'CROSS_FIRM_BOTH_PUNCHED',
