@@ -54,19 +54,34 @@ test('classifyAttendanceException flags multi-firm workers and Drivers properly'
     null
   );
 
-  // When punched in BOTH firms (punchedFirmsCount >= 2), both sides get flagged with suggestedDecision 'HD'
+  // When punched in BOTH firms (punchedFirmsCount >= 2):
+  // - PRESENT (>= 475m) or ABSENT (1..234m) sides get flagged with suggestedDecision 'HD'
+  // - Already HALF_DAY (235..359m, e.g. 4h32m or 5h16m) is already correct -> NOT flagged
   const bothPunched = {
     firms: [
       { firmName: 'Raghav', workedMinutes: 495 },
-      { firmName: 'Sanjana', workedMinutes: 250 },
+      { firmName: 'Sanjana', workedMinutes: 272 },
     ],
-    combinedMinutes: 745,
+    combinedMinutes: 767,
     punchedFirmsCount: 2,
     isDriverRole: false,
   };
-  const bothRes = classifyAttendanceException({ workedMinutes: 495, crossFirm: bothPunched });
-  assert.equal(bothRes?.reasonCode, 'CROSS_FIRM_BOTH_PUNCHED');
-  assert.equal(bothRes?.suggestedDecision, 'HD');
+  const bothResFull = classifyAttendanceException({ workedMinutes: 495, crossFirm: bothPunched });
+  assert.equal(bothResFull?.reasonCode, 'CROSS_FIRM_BOTH_PUNCHED');
+  assert.equal(bothResFull?.suggestedDecision, 'HD');
+
+  const bothResAbsent = classifyAttendanceException({ workedMinutes: 130, crossFirm: bothPunched });
+  assert.equal(bothResAbsent?.reasonCode, 'CROSS_FIRM_BOTH_PUNCHED');
+  assert.equal(bothResAbsent?.suggestedDecision, 'HD');
+
+  assert.equal(
+    classifyAttendanceException({ workedMinutes: 272, crossFirm: bothPunched }),
+    null
+  );
+  assert.equal(
+    classifyAttendanceException({ workedMinutes: 316, crossFirm: bothPunched }),
+    null
+  );
 });
 
 test('yesterdayIndiaDateString returns YYYY-MM-DD in Asia/Kolkata', () => {
