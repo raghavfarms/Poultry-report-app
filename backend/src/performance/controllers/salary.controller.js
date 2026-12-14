@@ -185,7 +185,7 @@ export async function getMonthlySalarySummary(req, res) {
       if (effectiveJoining && fullDateStr < effectiveJoining) continue;
 
       if (sessionsForWorker.has(fullDateStr)) {
-        const daySessions = sessionsForWorker.get(fullDateStr);
+        const daySessions = sessionsForWorker.get(fullDateStr);``
         let dayMinutes = 0;
         let isOpen = false;
         let earliestDutyIn = null;
