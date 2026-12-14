@@ -325,6 +325,10 @@ export async function getMonthlySalarySummary(req, res) {
     });
   }
 
+  rows.sort((a, b) =>
+    (a.workerName || '').localeCompare(b.workerName || '', undefined, { sensitivity: 'base' })
+  );
+
   res.json({
     success: true,
     firm,

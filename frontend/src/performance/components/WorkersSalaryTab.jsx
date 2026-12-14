@@ -342,29 +342,29 @@ export default function WorkersSalaryTab({ firms, selectedFirmId, onFirmChange, 
 
       {/* Month-End Incidents & Penalty Check Modal */}
       {incidentModal.isOpen && incidentModal.worker && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-xl max-h-[88vh] flex flex-col rounded-2xl bg-white shadow-2xl overflow-hidden">
-            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5 shrink-0">
-              <div>
-                <h3 className="text-sm sm:text-base font-bold text-slate-900">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-2 sm:p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md sm:max-w-lg max-h-[90vh] sm:max-h-[85vh] flex flex-col rounded-2xl bg-white shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between border-b border-slate-200 px-3.5 sm:px-4 py-2.5 shrink-0">
+              <div className="min-w-0 pr-2">
+                <h3 className="text-xs sm:text-sm font-bold text-slate-900 truncate">
                   Reported Issues — {incidentModal.worker.workerName}
                 </h3>
-                <p className="text-[11px] text-slate-500">
-                  {incidentModal.worker.categoryLabel} • Month: {month} • Penalty Days:{' '}
-                  <strong>{incidentModal.worker.penaltyDays}</strong> • Total Deduction:{' '}
+                <p className="text-[10px] sm:text-[11px] text-slate-500 truncate">
+                  {incidentModal.worker.categoryLabel} • {month} • Penalty Days:{' '}
+                  <strong>{incidentModal.worker.penaltyDays}</strong> • Total:{' '}
                   <strong>₹{incidentModal.worker.totalDeduction}</strong>
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setIncidentModal({ isOpen: false, worker: null, savingId: null })}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 cursor-pointer"
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 cursor-pointer shrink-0"
               >
                 ✕
               </button>
             </div>
 
-            <div className="overflow-y-auto p-4 space-y-2.5">
+            <div className="overflow-y-auto p-2.5 sm:p-3 space-y-2">
               {(() => {
                 const [yr, mo] = String(month || '').split('-').map(Number);
                 const daysInSelectedMonth = yr && mo ? new Date(yr, mo, 0).getDate() : 30;
@@ -379,18 +379,18 @@ export default function WorkersSalaryTab({ firms, selectedFirmId, onFirmChange, 
                   return (
                     <div
                       key={inc._id}
-                      className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs space-y-1.5"
+                      className="rounded-xl border border-slate-200 bg-slate-50/70 p-2 sm:p-2.5 text-[11px] space-y-1"
                     >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-bold text-slate-900">
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="font-bold text-slate-900 leading-snug">
                           {inc.issueLabel || ISSUE_LABELS[inc.issueType] || inc.issueType}
                         </span>
-                        <span className="font-mono text-[11px] font-bold text-slate-600 bg-white px-2 py-0.5 rounded border border-slate-200">
+                        <span className="font-mono text-[10px] font-bold text-slate-600 bg-white px-1.5 py-0.5 rounded border border-slate-200 shrink-0">
                           {inc.incidentDate}
                         </span>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-600">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-slate-600">
                         {inc.penaltyDays > 0 && (
                           <span className="font-bold text-rose-700">
                             Penalty: {inc.penaltyDays} day(s)
@@ -400,51 +400,56 @@ export default function WorkersSalaryTab({ firms, selectedFirmId, onFirmChange, 
                         {inc.penaltyAmount > 0 && (
                           <span className="font-bold text-rose-700">Fine: ₹{inc.penaltyAmount}</span>
                         )}
-                        <span>Reported by: {inc.createdByName || 'In-Charge'}</span>
-                        <span className="rounded bg-white px-1.5 py-0.5 border border-slate-200 text-[10px] font-bold">
+                        <span>By: {inc.createdByName || 'In-Charge'}</span>
+                        <span className="rounded bg-white px-1 py-0.2 border border-slate-200 text-[9px] font-bold">
                           {inc.approvalStatus}
                         </span>
                       </div>
 
-                  {inc.description && (
-                    <p className="text-[11px] text-slate-700 bg-white rounded p-2 border border-slate-200">
-                      {inc.description}
-                    </p>
-                  )}
-
-                  {canEdit && (
-                    <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-                      <button
-                        type="button"
-                        disabled={incidentModal.savingId === inc._id}
-                        onClick={() => handleRevertIncident(inc)}
-                        className="rounded-lg border border-rose-300 bg-white px-2.5 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-50 cursor-pointer disabled:opacity-50"
-                      >
-                        {incidentModal.savingId === inc._id ? 'Reverting...' : '↩ Revert'}
-                      </button>
-                      {!inc.isAuto && inc.approvalStatus !== 'APPROVED' && (
-                        <button
-                          type="button"
-                          disabled={incidentModal.savingId === inc._id}
-                          onClick={() => handleReviewPenalty(inc._id, 'APPROVE')}
-                          className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-700 cursor-pointer"
-                        >
-                          ✓ Confirm
-                        </button>
+                      {(inc.description || canEdit) && (
+                        <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 pt-0.5">
+                          {inc.description ? (
+                            <p className="flex-1 min-w-0 text-[10px] text-slate-700 bg-white rounded px-2 py-1 border border-slate-200 truncate sm:whitespace-normal">
+                              {inc.description}
+                            </p>
+                          ) : (
+                            <span />
+                          )}
+                          {canEdit && (
+                            <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                              <button
+                                type="button"
+                                disabled={incidentModal.savingId === inc._id}
+                                onClick={() => handleRevertIncident(inc)}
+                                className="rounded-md border border-rose-300 bg-white px-2 py-0.5 text-[10px] font-bold text-rose-700 hover:bg-rose-50 cursor-pointer disabled:opacity-50"
+                              >
+                                {incidentModal.savingId === inc._id ? 'Reverting...' : '↩ Revert'}
+                              </button>
+                              {!inc.isAuto && inc.approvalStatus !== 'APPROVED' && (
+                                <button
+                                  type="button"
+                                  disabled={incidentModal.savingId === inc._id}
+                                  onClick={() => handleReviewPenalty(inc._id, 'APPROVE')}
+                                  className="rounded-md bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white hover:bg-emerald-700 cursor-pointer"
+                                >
+                                  ✓ Confirm
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
                       )}
                     </div>
-                  )}
-                      </div>
-                    );
-                  });
-                })()}
-              </div>
+                  );
+                });
+              })()}
+            </div>
 
-            <div className="flex justify-end border-t border-slate-200 bg-slate-50 px-5 py-3 shrink-0">
+            <div className="flex justify-end border-t border-slate-200 bg-slate-50 px-3.5 sm:px-4 py-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setIncidentModal({ isOpen: false, worker: null, savingId: null })}
-                className={secondaryButton}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
               >
                 Close
               </button>
