@@ -10,6 +10,12 @@ function getTodayIST() {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
 }
 
+function shiftDateStr(dateStr, deltaDays) {
+  const [y, m, d] = String(dateStr || getTodayIST()).split('-').map(Number);
+  const dt = new Date(Date.UTC(y, (m || 1) - 1, (d || 1) + deltaDays));
+  return dt.toISOString().slice(0, 10);
+}
+
 const DEFAULT_ISSUE_OPTIONS = [
   {
     key: 'LEFT_AFTER_LUNCH',
@@ -87,6 +93,12 @@ export default function DailyWorkerRegisterTab({ firms, selectedFirmId, onFirmCh
       setLoading(false);
     }
   };
+
+  const [visibleCount, setVisibleCount] = useState(25);
+
+  useEffect(() => {
+    setVisibleCount(25);
+  }, [selectedFirmId, date, search]);
 
   useEffect(() => {
     fetchRegister();
@@ -302,13 +314,37 @@ export default function DailyWorkerRegisterTab({ firms, selectedFirmId, onFirmCh
               ))}
             </select>
 
-            <input
-              type="date"
-              value={date}
-              max={getTodayIST()}
-              onChange={(e) => setDate(e.target.value)}
-              className="h-8 flex-1 sm:flex-none rounded-lg bg-white/15 border border-white/25 px-2 text-xs font-bold text-white outline-none focus:bg-white focus:text-slate-900"
-            />
+            <div className="flex items-center gap-1 flex-1 sm:flex-none">
+              <button
+                type="button"
+                onClick={() => setDate((prev) => shiftDateStr(prev, -1))}
+                className="h-8 w-8 flex items-center justify-center rounded-lg bg-white/15 border border-white/25 text-xs font-bold text-white hover:bg-white/25 cursor-pointer shrink-0"
+                title="Previous Day"
+              >
+                ◀
+              </button>
+              <input
+                type="date"
+                value={date}
+                max={getTodayIST()}
+                onClick={(e) => e.currentTarget.showPicker?.()}
+                onChange={(e) => setDate(e.target.value)}
+                className="h-8 flex-1 sm:flex-none rounded-lg bg-white/15 border border-white/25 px-2 text-xs font-bold text-white outline-none focus:bg-white focus:text-slate-900 cursor-pointer"
+              />
+              <button
+                type="button"
+                disabled={date >= getTodayIST()}
+                onClick={() => {
+                  const next = shiftDateStr(date, 1);
+                  const today = getTodayIST();
+                  setDate(next > today ? today : next);
+                }}
+                className="h-8 w-8 flex items-center justify-center rounded-lg bg-white/15 border border-white/25 text-xs font-bold text-white hover:bg-white/25 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shrink-0"
+                title="Next Day"
+              >
+                ▶
+              </button>
+            </div>
           </div>
         </div>
 
@@ -410,14 +446,25 @@ export default function DailyWorkerRegisterTab({ firms, selectedFirmId, onFirmCh
             No applicable workers found for this firm and date.
           </div>
         ) : (
-          <div className="divide-y divide-slate-200">
-            <div className="hidden sm:grid grid-cols-12 items-center bg-slate-50 px-4 py-2 text-[11px] font-bold uppercase tracking-wider text-slate-600 border-b border-slate-200">
+          <div
+            onScroll={(e) => {
+              const el = e.currentTarget;
+              if (
+                visibleCount < filteredWorkers.length &&
+                el.scrollTop + el.clientHeight >= el.scrollHeight - 80
+              ) {
+                setVisibleCount((prev) => Math.min(filteredWorkers.length, prev + 25));
+              }
+            }}
+            className="max-h-[65vh] overflow-y-auto divide-y divide-slate-200"
+          >
+            <div className="sticky top-0 z-10 hidden sm:grid grid-cols-12 items-center bg-slate-50 px-4 py-2 text-[11px] font-bold uppercase tracking-wider text-slate-600 border-b border-slate-200">
               <div className="col-span-6">Worker Name</div>
               <div className="col-span-3 text-center">No Issue</div>
               <div className="col-span-3 text-center">Report Issue</div>
             </div>
 
-            {filteredWorkers.map((w) => {
+            {filteredWorkers.slice(0, visibleCount).map((w) => {
               const draft = drafts[w.workerId] || { dailyStatus: 'NO_ISSUE', selectedIssues: [] };
               const isNoIssue = draft.dailyStatus === 'NO_ISSUE';
               const isHasIssue = draft.dailyStatus === 'HAS_ISSUE';
@@ -501,7 +548,7 @@ export default function DailyWorkerRegisterTab({ firms, selectedFirmId, onFirmCh
                       <button
                         type="button"
                         onClick={() => handleSelectStatus(w, 'NO_ISSUE')}
-                        className={`inline-flex items-center justify-center gap-1 rounded-lg border px-2.5 sm:px-3 py-2 text-xs font-bold transition w-full sm:max-w-[130px] cursor-pointer whitespace-nowrap ${
+                        className={`inline-flex items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-bold transition w-full max-w-[100px] cursor-pointer whitespace-nowrap ${
                           isNoIssue
                             ? 'border-emerald-600 bg-emerald-600 text-white shadow-xs'
                             : 'border-emerald-300 bg-white text-emerald-700 hover:bg-emerald-50'
@@ -522,7 +569,7 @@ export default function DailyWorkerRegisterTab({ firms, selectedFirmId, onFirmCh
                             handleSelectStatus(w, 'HAS_ISSUE');
                           }
                         }}
-                        className={`inline-flex items-center justify-center gap-1 rounded-lg border px-2.5 sm:px-3 py-2 text-xs font-bold transition w-full sm:max-w-[145px] cursor-pointer whitespace-nowrap ${
+                        className={`inline-flex items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-bold transition w-full max-w-[112px] cursor-pointer whitespace-nowrap ${
                           isHasIssue
                             ? 'border-red-600 bg-red-600 text-white shadow-xs'
                             : 'border-red-300 bg-white text-red-600 hover:bg-red-50'
