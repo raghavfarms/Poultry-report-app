@@ -2,6 +2,7 @@ import SalaryPayment from '../models/SalaryPayment.js';
 import GradeSalaryConfig from '../models/GradeSalaryConfig.js';
 import PenaltyTransaction from '../models/PenaltyTransaction.js';
 import DailyWorkerRegister from '../models/DailyWorkerRegister.js';
+import DailyRegisterSubmissionLog from '../models/DailyRegisterSubmissionLog.js';
 import LateDutyRecord from '../models/LateDutyRecord.js';
 import Worker from '../../attendance/models/Worker.js';
 import AttendanceSession from '../../attendance/models/AttendanceSession.js';
@@ -98,7 +99,7 @@ export async function getMonthlySalarySummary(req, res) {
   const daysInMonth = new Date(year, m, 0).getDate();
   const monthRegex = new RegExp(`^${month}`);
 
-  const [sessions, penalties, lateRelaxations, payments] = await Promise.all([
+  const [sessions, penalties, lateRelaxations, payments, submissionLogs] = await Promise.all([
     AttendanceSession.find({ firm: firmId, date: monthRegex }).select('worker date dutyIn workedMinutes status').lean(),
     PenaltyTransaction.find({
       firm: firmId,
@@ -108,6 +109,9 @@ export async function getMonthlySalarySummary(req, res) {
       .lean(),
     LateDutyRecord.find({ firm: firmId, relaxationDate: monthRegex }).lean(),
     SalaryPayment.find({ firm: firmId, month }).lean(),
+    DailyRegisterSubmissionLog.find({ firm: firmId, payrollMonth: month })
+      .sort({ date: -1, createdAt: -1 })
+      .lean(),
   ]);
 
   const reportingDeadline = config.issuePolicy?.reportingDeadline || '08:15';
@@ -186,6 +190,7 @@ export async function getMonthlySalarySummary(req, res) {
 
       if (sessionsForWorker.has(fullDateStr)) {
         const daySessions = sessionsForWorker.get(fullDateStr);``
+
         let dayMinutes = 0;
         let isOpen = false;
         let earliestDutyIn = null;
@@ -325,12 +330,38 @@ export async function getMonthlySalarySummary(req, res) {
     (a.workerName || '').localeCompare(b.workerName || '', undefined, { sensitivity: 'base' })
   );
 
+  const logsByDate = new Map();
+  for (const log of submissionLogs) {
+    if (!logsByDate.has(log.date)) {
+      logsByDate.set(log.date, {
+        date: log.date,
+        count: 0,
+        lastSubmittedAt: log.createdAt,
+        submittedByNames: [],
+        noIssueCount: log.noIssueCount || 0,
+        hasIssueCount: log.hasIssueCount || 0,
+      });
+    }
+    const bucket = logsByDate.get(log.date);
+    bucket.count += 1;
+    if (log.submittedByNameSnapshot && !bucket.submittedByNames.includes(log.submittedByNameSnapshot)) {
+      bucket.submittedByNames.push(log.submittedByNameSnapshot);
+    }
+  }
+
+  const submissionStats = {
+    totalSubmissions: submissionLogs.length,
+    uniqueDaysSubmitted: logsByDate.size,
+    byDate: Array.from(logsByDate.values()),
+  };
+
   res.json({
     success: true,
     firm,
     month,
     daysInMonth,
     dutyDayThreshold: fixedScale.dutyDayThreshold,
+    submissionStats,
     workers: rows,
   });
 }

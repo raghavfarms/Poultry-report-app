@@ -36,6 +36,12 @@ export default function WorkersSalaryTab({ firms, selectedFirmId, onFirmChange, 
     worker: null,
     savingId: null,
   });
+  const [submissionStats, setSubmissionStats] = useState({
+    totalSubmissions: 0,
+    uniqueDaysSubmitted: 0,
+    byDate: [],
+  });
+  const [showSubmissionModal, setShowSubmissionModal] = useState(false);
 
   const fetchSummary = async () => {
     if (!selectedFirmId || selectedFirmId === 'all') return;
@@ -51,6 +57,9 @@ export default function WorkersSalaryTab({ firms, selectedFirmId, onFirmChange, 
       const nextWorkers = res.workers || [];
       setWorkers(nextWorkers);
       if (res.dutyDayThreshold) setDutyDayThreshold(res.dutyDayThreshold);
+      setSubmissionStats(
+        res.submissionStats || { totalSubmissions: 0, uniqueDaysSubmitted: 0, byDate: [] }
+      );
       return nextWorkers;
     } catch (err) {
       setError(err.message || 'Failed to load workers salary summary.');
@@ -245,6 +254,15 @@ export default function WorkersSalaryTab({ firms, selectedFirmId, onFirmChange, 
                 <option value="SUPERVISOR">Supervisor</option>
               </select>
             </div>
+
+            <button
+              type="button"
+              onClick={() => setShowSubmissionModal(true)}
+              className="inline-flex h-8.5 items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 text-xs font-bold text-indigo-800 shadow-xs transition hover:bg-indigo-100 cursor-pointer"
+              title="View Response Dates"
+            >
+              <span>Response ({submissionStats.totalSubmissions})</span>
+            </button>
 
             <button
               type="button"
@@ -443,6 +461,53 @@ export default function WorkersSalaryTab({ firms, selectedFirmId, onFirmChange, 
               >
                 Close
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showSubmissionModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-3 backdrop-blur-xs"
+          onClick={() => setShowSubmissionModal(false)}
+        >
+          <div
+            className="w-full max-w-xs max-h-[75vh] flex flex-col rounded-xl bg-white shadow-2xl overflow-hidden border border-slate-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-200 px-3.5 py-2 shrink-0">
+              <h3 className="text-xs font-bold text-slate-900">
+                Response Dates ({submissionStats.totalSubmissions})
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowSubmissionModal(false)}
+                className="rounded p-1 text-xs text-slate-400 hover:bg-slate-100 hover:text-slate-600 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="p-3 overflow-y-auto space-y-1.5 flex-1">
+              {submissionStats.byDate.length === 0 ? (
+                <div className="py-4 text-center text-xs text-slate-500">
+                  No responses saved for {month}.
+                </div>
+              ) : (
+                submissionStats.byDate.map((row) => (
+                  <div
+                    key={row.date}
+                    className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs"
+                  >
+                    <span className="font-mono font-bold text-slate-800">{row.date}</span>
+                    {row.count > 1 && (
+                      <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-bold text-indigo-700">
+                        {row.count}x
+                      </span>
+                    )}
+                  </div>
+                ))
+              )}
             </div>
           </div>
         </div>

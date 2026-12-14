@@ -1,4 +1,5 @@
 import DailyWorkerRegister from '../models/DailyWorkerRegister.js';
+import DailyRegisterSubmissionLog from '../models/DailyRegisterSubmissionLog.js';
 import PenaltyTransaction from '../models/PenaltyTransaction.js';
 import LateDutyRecord from '../models/LateDutyRecord.js';
 import GradeSalaryConfig from '../models/GradeSalaryConfig.js';
@@ -326,6 +327,8 @@ export async function saveDailyWorkerRegister(req, res) {
   }
 
   let savedCount = 0;
+  let noIssueSavedCount = 0;
+  let hasIssueSavedCount = 0;
 
   for (const entry of entries) {
     const wId = String(entry.workerId || '');
@@ -378,6 +381,7 @@ export async function saveDailyWorkerRegister(req, res) {
         { upsert: true, new: true, runValidators: true }
       );
       savedCount++;
+      noIssueSavedCount++;
       continue;
     }
 
@@ -534,6 +538,20 @@ export async function saveDailyWorkerRegister(req, res) {
     }
 
     savedCount++;
+    hasIssueSavedCount++;
+  }
+
+  if (savedCount > 0) {
+    await DailyRegisterSubmissionLog.create({
+      firm: firmId,
+      date,
+      payrollMonth,
+      submittedBy: req.user._id,
+      submittedByNameSnapshot: req.user.name || req.user.username || '',
+      savedWorkersCount: savedCount,
+      noIssueCount: noIssueSavedCount,
+      hasIssueCount: hasIssueSavedCount,
+    });
   }
 
   res.json({
