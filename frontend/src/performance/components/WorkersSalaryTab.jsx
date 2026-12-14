@@ -365,32 +365,46 @@ export default function WorkersSalaryTab({ firms, selectedFirmId, onFirmChange, 
             </div>
 
             <div className="overflow-y-auto p-4 space-y-2.5">
-              {(incidentModal.worker.incidents || []).map((inc) => (
-                <div
-                  key={inc._id}
-                  className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs space-y-1.5"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-bold text-slate-900">
-                      {inc.issueLabel || ISSUE_LABELS[inc.issueType] || inc.issueType}
-                    </span>
-                    <span className="font-mono text-[11px] font-bold text-slate-600 bg-white px-2 py-0.5 rounded border border-slate-200">
-                      {inc.incidentDate}
-                    </span>
-                  </div>
+              {(() => {
+                const [yr, mo] = String(month || '').split('-').map(Number);
+                const daysInSelectedMonth = yr && mo ? new Date(yr, mo, 0).getDate() : 30;
+                const workerBase = Number(incidentModal.worker.baseSalary) || 0;
 
-                  <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-600">
-                    {inc.penaltyDays > 0 && (
-                      <span className="font-bold text-rose-700">Penalty: {inc.penaltyDays} day(s)</span>
-                    )}
-                    {inc.penaltyAmount > 0 && (
-                      <span className="font-bold text-rose-700">Fine: ₹{inc.penaltyAmount}</span>
-                    )}
-                    <span>Reported by: {inc.createdByName || 'In-Charge'}</span>
-                    <span className="rounded bg-white px-1.5 py-0.5 border border-slate-200 text-[10px] font-bold">
-                      {inc.approvalStatus}
-                    </span>
-                  </div>
+                return (incidentModal.worker.incidents || []).map((inc) => {
+                  const penaltyDayRs =
+                    inc.penaltyDays > 0 && workerBase > 0
+                      ? Math.round((workerBase / daysInSelectedMonth) * inc.penaltyDays)
+                      : 0;
+
+                  return (
+                    <div
+                      key={inc._id}
+                      className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs space-y-1.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-bold text-slate-900">
+                          {inc.issueLabel || ISSUE_LABELS[inc.issueType] || inc.issueType}
+                        </span>
+                        <span className="font-mono text-[11px] font-bold text-slate-600 bg-white px-2 py-0.5 rounded border border-slate-200">
+                          {inc.incidentDate}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-600">
+                        {inc.penaltyDays > 0 && (
+                          <span className="font-bold text-rose-700">
+                            Penalty: {inc.penaltyDays} day(s)
+                            {penaltyDayRs > 0 ? ` (Fine: ₹${penaltyDayRs.toLocaleString('en-IN')})` : ''}
+                          </span>
+                        )}
+                        {inc.penaltyAmount > 0 && (
+                          <span className="font-bold text-rose-700">Fine: ₹{inc.penaltyAmount}</span>
+                        )}
+                        <span>Reported by: {inc.createdByName || 'In-Charge'}</span>
+                        <span className="rounded bg-white px-1.5 py-0.5 border border-slate-200 text-[10px] font-bold">
+                          {inc.approvalStatus}
+                        </span>
+                      </div>
 
                   {inc.description && (
                     <p className="text-[11px] text-slate-700 bg-white rounded p-2 border border-slate-200">
@@ -420,9 +434,11 @@ export default function WorkersSalaryTab({ firms, selectedFirmId, onFirmChange, 
                       )}
                     </div>
                   )}
-                </div>
-              ))}
-            </div>
+                      </div>
+                    );
+                  });
+                })()}
+              </div>
 
             <div className="flex justify-end border-t border-slate-200 bg-slate-50 px-5 py-3 shrink-0">
               <button

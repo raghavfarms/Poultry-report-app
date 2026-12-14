@@ -272,10 +272,12 @@ export async function getMonthlySalarySummary(req, res) {
     const manualPenaltyAmount = wPenalties.reduce((acc, p) => acc + (Number(p.penaltyAmount) || 0), 0);
     const autoLateAmount = autoLateIncidents.reduce((acc, p) => acc + (Number(p.penaltyAmount) || 0), 0);
     const penaltyAmount = manualPenaltyAmount + autoLateAmount;
+    const oneDaySalary = baseSalary > 0 ? baseSalary / daysInMonth : 0;
     const penaltyDaysDeduction =
-      penaltyDays > 0 && baseSalary > 0 ? Math.round((baseSalary / daysInMonth) * penaltyDays) : 0;
+      penaltyDays > 0 && oneDaySalary > 0 ? Math.round(oneDaySalary * penaltyDays) : 0;
     const totalDeduction = penaltyAmount + penaltyDaysDeduction;
-    const netSalary = presentDays <= 0 ? 0 : Math.max(0, baseSalary - totalDeduction);
+    const earnedBeforeLate = Math.round(effectiveDutyDays * oneDaySalary);
+    const netSalary = presentDays <= 0 ? 0 : Math.max(0, earnedBeforeLate - penaltyAmount);
 
     const combinedIncidents = [
       ...wPenalties.map((p) => ({
