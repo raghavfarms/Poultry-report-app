@@ -293,19 +293,19 @@ export default function DailyWorkerRegisterTab({ firms, selectedFirmId, onFirmCh
   return (
     <div className="space-y-3 max-w-4xl mx-auto">
       <div className="rounded-2xl overflow-hidden border border-indigo-200/80 bg-white shadow-sm">
-        <div className="bg-gradient-to-r from-indigo-700 to-indigo-600 px-4 py-3 text-white flex flex-wrap items-center justify-between gap-2">
+        <div className="bg-gradient-to-r from-indigo-700 to-indigo-600 px-3 sm:px-4 py-2.5 sm:py-3 text-white flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <span className="text-lg">📅</span>
-            <h2 className="text-base sm:text-lg font-extrabold tracking-tight">
+            <span className="text-base sm:text-lg">📅</span>
+            <h2 className="text-sm sm:text-lg font-extrabold tracking-tight">
               Daily Worker Register
             </h2>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <div className="flex items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
             <select
               value={selectedFirmId}
               onChange={(e) => onFirmChange(e.target.value)}
-              className="h-8 flex-1 sm:flex-none rounded-lg bg-white/15 border border-white/25 px-2.5 text-xs font-bold text-white outline-none focus:bg-white focus:text-slate-900"
+              className="h-8 w-24 sm:w-auto rounded-lg bg-white/15 border border-white/25 px-2 text-xs font-bold text-white outline-none focus:bg-white focus:text-slate-900 shrink-0"
             >
               {firms.map((f) => (
                 <option key={f._id} value={f._id} className="text-slate-900">
@@ -348,15 +348,17 @@ export default function DailyWorkerRegisterTab({ firms, selectedFirmId, onFirmCh
           </div>
         </div>
 
-        <div className="px-3 sm:px-4 py-2.5 bg-sky-50/70 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex items-center gap-2 text-sky-900 font-medium">
-            <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-sky-600 text-white text-[10px] font-bold shrink-0">
+        <div className="px-3 sm:px-4 py-1.5 sm:py-2 bg-sky-50/70 border-b border-slate-200 flex flex-wrap items-center justify-between gap-1.5 text-[11px] sm:text-xs">
+          <div className="flex items-center gap-1.5 text-sky-900 font-medium min-w-0">
+            <span className="inline-flex h-4 w-4 sm:h-5 sm:w-5 items-center justify-center rounded-full bg-sky-600 text-white text-[9px] sm:text-[10px] font-bold shrink-0">
               i
             </span>
-            <span>Select any issue for the worker (if any), otherwise mark No Issue</span>
+            <span className="truncate sm:whitespace-normal">
+              Select issue (if any), else No Issue
+            </span>
           </div>
 
-          <div className="flex items-center gap-2 text-[11px] font-bold">
+          <div className="flex items-center gap-1.5 text-[10px] sm:text-[11px] font-bold shrink-0">
             <span className="rounded-full bg-emerald-100 text-emerald-800 px-2 py-0.5">
               No Issue: {counts.noIssue}
             </span>
@@ -366,23 +368,23 @@ export default function DailyWorkerRegisterTab({ firms, selectedFirmId, onFirmCh
           </div>
         </div>
 
-        <div className="px-3 sm:px-4 py-2.5 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-          <div className="relative flex-1 min-w-[180px]">
-            <span className="pointer-events-none absolute left-3 top-2 text-xs text-slate-400">
+        <div className="px-2.5 sm:px-4 py-2 bg-white border-b border-slate-200 flex items-center justify-between gap-2">
+          <div className="relative flex-1 min-w-0">
+            <span className="pointer-events-none absolute left-2.5 top-2 text-xs text-slate-400">
               🔍
             </span>
             <input
               type="text"
-              placeholder="Search worker name or code…"
+              placeholder="Search worker..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="h-8 w-full rounded-lg border border-slate-200 bg-slate-50 pl-8 pr-7 text-xs font-medium text-slate-800 outline-none focus:border-indigo-500 focus:bg-white"
+              className="h-8 w-full rounded-lg border border-slate-200 bg-slate-50 pl-7 pr-6 text-xs font-medium text-slate-800 outline-none focus:border-indigo-500 focus:bg-white"
             />
             {search && (
               <button
                 type="button"
                 onClick={() => setSearch('')}
-                className="absolute right-2.5 top-1.5 text-xs font-bold text-slate-400 hover:text-slate-600"
+                className="absolute right-2 top-1.5 text-xs font-bold text-slate-400 hover:text-slate-600"
               >
                 ✕
               </button>
@@ -395,13 +397,16 @@ export default function DailyWorkerRegisterTab({ firms, selectedFirmId, onFirmCh
               setLateDutyMode((v) => !v);
               setLateDutySelected([]);
             }}
-            className={`h-8 rounded-lg border px-3 text-xs font-bold transition cursor-pointer ${
+            className={`h-8 shrink-0 rounded-lg border px-2.5 sm:px-3 text-[11px] sm:text-xs font-bold transition cursor-pointer whitespace-nowrap ${
               lateDutyMode
                 ? 'border-indigo-600 bg-indigo-600 text-white'
                 : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
             }`}
           >
-            🌙 {lateDutyMode ? 'Cancel Late Duty' : 'Mark Late-Night Duty'}
+            🌙 <span className="sm:hidden">{lateDutyMode ? 'Cancel' : 'Late Duty'}</span>
+            <span className="hidden sm:inline">
+              {lateDutyMode ? 'Cancel Late Duty' : 'Mark Late-Night Duty'}
+            </span>
           </button>
         </div>
 
@@ -456,9 +461,9 @@ export default function DailyWorkerRegisterTab({ firms, selectedFirmId, onFirmCh
                 setVisibleCount((prev) => Math.min(filteredWorkers.length, prev + 25));
               }
             }}
-            className="max-h-[65vh] overflow-y-auto divide-y divide-slate-200"
+            className="max-h-[500px] sm:max-h-[520px] overflow-y-auto divide-y divide-slate-200"
           >
-            <div className="sticky top-0 z-10 hidden sm:grid grid-cols-12 items-center bg-slate-50 px-4 py-2 text-[11px] font-bold uppercase tracking-wider text-slate-600 border-b border-slate-200">
+            <div className="sticky top-0 z-10 hidden sm:grid grid-cols-12 items-center bg-slate-50 px-4 py-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-600 border-b border-slate-200">
               <div className="col-span-6">Worker Name</div>
               <div className="col-span-3 text-center">No Issue</div>
               <div className="col-span-3 text-center">Report Issue</div>
@@ -474,11 +479,11 @@ export default function DailyWorkerRegisterTab({ firms, selectedFirmId, onFirmCh
               return (
                 <div key={w.workerId} className="bg-white">
                   <div
-                    className={`grid grid-cols-12 items-start sm:items-center gap-2 sm:gap-1.5 px-3 sm:px-4 py-3 sm:py-2.5 transition ${
+                    className={`flex items-center justify-between gap-2 sm:grid sm:grid-cols-12 sm:items-center sm:gap-1.5 px-2.5 sm:px-4 py-2 sm:py-1.5 transition ${
                       isHasIssue ? 'bg-rose-50/30' : isNoIssue ? 'bg-emerald-50/20' : ''
                     }`}
                   >
-                    <div className="col-span-12 sm:col-span-6 min-w-0 pr-1">
+                    <div className="flex-1 min-w-0 sm:col-span-6 sm:pr-1">
                       <div className="flex items-center gap-1.5">
                         {lateDutyMode && (
                           <input
@@ -494,7 +499,7 @@ export default function DailyWorkerRegisterTab({ firms, selectedFirmId, onFirmCh
                             className="h-4 w-4 rounded text-indigo-600 shrink-0"
                           />
                         )}
-                        <div className="min-w-0">
+                        <div className="min-w-0 sm:flex sm:items-center sm:gap-2 sm:flex-wrap">
                           <p className="text-xs sm:text-sm font-bold text-slate-900 truncate">
                             {w.workerName}
                           </p>
@@ -544,44 +549,51 @@ export default function DailyWorkerRegisterTab({ firms, selectedFirmId, onFirmCh
                       </div>
                     </div>
 
-                    <div className="col-span-6 sm:col-span-3 flex justify-center">
-                      <button
-                        type="button"
-                        onClick={() => handleSelectStatus(w, 'NO_ISSUE')}
-                        className={`inline-flex items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-bold transition w-full max-w-[100px] cursor-pointer whitespace-nowrap ${
-                          isNoIssue
-                            ? 'border-emerald-600 bg-emerald-600 text-white shadow-xs'
-                            : 'border-emerald-300 bg-white text-emerald-700 hover:bg-emerald-50'
-                        }`}
-                      >
-                        <span>✓</span>
-                        <span>No Issue</span>
-                      </button>
-                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0 sm:contents">
+                      <div className="sm:col-span-3 flex justify-center">
+                        <button
+                          type="button"
+                          onClick={() => handleSelectStatus(w, 'NO_ISSUE')}
+                          className={`inline-flex items-center justify-center gap-1 rounded-lg border px-2 py-1.5 sm:py-1 text-[11px] font-bold transition sm:w-full sm:max-w-[100px] cursor-pointer whitespace-nowrap ${
+                            isNoIssue
+                              ? 'border-emerald-600 bg-emerald-600 text-white shadow-xs'
+                              : 'border-emerald-300 bg-white text-emerald-700 hover:bg-emerald-50'
+                          }`}
+                        >
+                          <span>✓</span>
+                          <span>No Issue</span>
+                        </button>
+                      </div>
 
-                    <div className="col-span-6 sm:col-span-3 flex justify-center">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (isHasIssue) {
-                            setExpandedWorkerId(isExpanded ? null : w.workerId);
-                          } else {
-                            handleSelectStatus(w, 'HAS_ISSUE');
-                          }
-                        }}
-                        className={`inline-flex items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-bold transition w-full max-w-[112px] cursor-pointer whitespace-nowrap ${
-                          isHasIssue
-                            ? 'border-red-600 bg-red-600 text-white shadow-xs'
-                            : 'border-red-300 bg-white text-red-600 hover:bg-red-50'
-                        }`}
-                      >
-                        <span>▲</span>
-                        <span className="truncate">
-                          {isHasIssue && draft.selectedIssues.length > 0
-                            ? `Issues (${draft.selectedIssues.length})`
-                            : 'Report Issue'}
-                        </span>
-                      </button>
+                      <div className="sm:col-span-3 flex justify-center">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (isHasIssue) {
+                              setExpandedWorkerId(isExpanded ? null : w.workerId);
+                            } else {
+                              handleSelectStatus(w, 'HAS_ISSUE');
+                            }
+                          }}
+                          className={`inline-flex items-center justify-center gap-1 rounded-lg border px-2 py-1.5 sm:py-1 text-[11px] font-bold transition sm:w-full sm:max-w-[112px] cursor-pointer whitespace-nowrap ${
+                            isHasIssue
+                              ? 'border-red-600 bg-red-600 text-white shadow-xs'
+                              : 'border-red-300 bg-white text-red-600 hover:bg-red-50'
+                          }`}
+                        >
+                          <span>▲</span>
+                          <span className="truncate">
+                            {isHasIssue && draft.selectedIssues.length > 0 ? (
+                              `Issues (${draft.selectedIssues.length})`
+                            ) : (
+                              <>
+                                <span className="sm:hidden">Issue</span>
+                                <span className="hidden sm:inline">Report Issue</span>
+                              </>
+                            )}
+                          </span>
+                        </button>
+                      </div>
                     </div>
                   </div>
 
