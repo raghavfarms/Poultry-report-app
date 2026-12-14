@@ -24,7 +24,8 @@ const schema = new mongoose.Schema(
     registerId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'DailyWorkerRegister',
-      required: true,
+      required: false,
+      default: null,
       index: true,
     },
     incidentDate: {
