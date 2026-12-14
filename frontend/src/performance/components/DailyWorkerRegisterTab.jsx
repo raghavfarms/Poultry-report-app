@@ -461,7 +461,7 @@ export default function DailyWorkerRegisterTab({ firms, selectedFirmId, onFirmCh
                 setVisibleCount((prev) => Math.min(filteredWorkers.length, prev + 25));
               }
             }}
-            className="max-h-[500px] sm:max-h-[520px] overflow-y-auto divide-y divide-slate-200"
+            className="max-h-[520px] sm:max-h-[560px] overflow-y-auto divide-y divide-slate-200"
           >
             <div className="sticky top-0 z-10 hidden sm:grid grid-cols-12 items-center bg-slate-50 px-4 py-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-600 border-b border-slate-200">
               <div className="col-span-6">Worker Name</div>
@@ -479,7 +479,7 @@ export default function DailyWorkerRegisterTab({ firms, selectedFirmId, onFirmCh
               return (
                 <div key={w.workerId} className="bg-white">
                   <div
-                    className={`flex items-center justify-between gap-2 sm:grid sm:grid-cols-12 sm:items-center sm:gap-1.5 px-2.5 sm:px-4 py-2 sm:py-1.5 transition ${
+                    className={`flex items-center justify-between gap-2 sm:grid sm:grid-cols-12 sm:items-center sm:gap-2 px-3 sm:px-4 py-2.5 sm:py-2 transition hover:bg-slate-50/70 ${
                       isHasIssue ? 'bg-rose-50/30' : isNoIssue ? 'bg-emerald-50/20' : ''
                     }`}
                   >
@@ -499,11 +499,11 @@ export default function DailyWorkerRegisterTab({ firms, selectedFirmId, onFirmCh
                             className="h-4 w-4 rounded text-indigo-600 shrink-0"
                           />
                         )}
-                        <div className="min-w-0 sm:flex sm:items-center sm:gap-2 sm:flex-wrap">
-                          <p className="text-xs sm:text-sm font-bold text-slate-900 truncate">
+                        <div className="min-w-0 sm:flex sm:items-center sm:gap-3">
+                          <p className="text-xs sm:text-sm font-bold text-slate-900 truncate sm:w-40 sm:shrink-0">
                             {w.workerName}
                           </p>
-                          <div className="flex flex-wrap items-center gap-1 text-[10px] text-slate-500">
+                          <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500 mt-0.5 sm:mt-0">
                             <span
                               className={`rounded px-1 text-[9px] font-bold ${
                                 w.attendanceStatus === 'ABSENT'
