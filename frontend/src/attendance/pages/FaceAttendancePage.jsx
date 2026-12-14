@@ -71,6 +71,7 @@ export default function FaceAttendancePage() {
   const [locationDetails, setLocationDetails] = useState(null);
   const latestLocationRef = useRef(null);
   const watchIdRef = useRef(null);
+  const recentlyDismissedRef = useRef({ workerId: null, until: 0 });
   const [showTransferModal, setShowTransferModal] = useState(false);
 
   // 1. Determine firms available to user (Raghav first, Sanjana second, Office last)
@@ -248,6 +249,15 @@ export default function FaceAttendancePage() {
       clearTimeout(nextTimeoutRef.current);
       nextTimeoutRef.current = null;
     }
+    if (
+      activeResult?.workerId &&
+      ['DOUBLE_DUTY_CONFIRM', 'DUPLICATE'].includes(activeResult.type)
+    ) {
+      recentlyDismissedRef.current = {
+        workerId: String(activeResult.workerId),
+        until: Date.now() + 5000,
+      };
+    }
     matchConsensusRef.current = { workerId: null, count: 0, lastSeen: 0 };
     lastUnknownRef.current = Date.now();
     setActiveResult(null);
@@ -359,6 +369,13 @@ export default function FaceAttendancePage() {
   // Handle recognized worker: capture location and post to backend attendance service
   async function handleRecognizedWorker(worker) {
     if (processingRef.current) return;
+    const wid = String(worker.workerId || worker._id || '');
+    if (
+      recentlyDismissedRef.current.workerId === wid &&
+      Date.now() < recentlyDismissedRef.current.until
+    ) {
+      return;
+    }
     processingRef.current = true;
 
     setStatusPill(`⚡ Marking Attendance: ${worker.fullName}...`);

@@ -254,11 +254,13 @@ export async function recordAttendance(user, payload = {}, options = {}) {
       }
     }
 
-    const completedTodaySession = await AttendanceSession.findOne({
+    const completedTodaySessions = await AttendanceSession.find({
       worker: worker._id,
       date: todayDate,
       status: 'DUTY_COMPLETED',
-    }).sort({ dutyOut: -1 }).session(dbSession);
+    }).sort({ dutyOut: -1 }).limit(3).session(dbSession);
+    const completedTodayCount = completedTodaySessions.length;
+    const completedTodaySession = completedTodaySessions[0] || null;
 
     const MIN_AUTO_DUTY_OUT_MS = 15 * 60 * 1000; // 15 mins minimum between IN and auto-OUT
     const COOLDOWN_AFTER_OUT_MS = 30 * 60 * 1000; // 30 mins duplicate protection after DUTY_OUT
@@ -270,6 +272,9 @@ export async function recordAttendance(user, payload = {}, options = {}) {
     // Auto-resolve event type if LUNCH or AUTO:
     if (resolvedEventType === 'LUNCH') {
       if (!openSession) {
+        if (completedTodayCount >= 2) {
+          throw conflictError(`Maximum 2 sessions allowed per day: Worker ${worker.fullName} has already completed 2 duties today.`);
+        }
         if (completedTodaySession && elapsedSinceOutMs < COOLDOWN_AFTER_OUT_MS) {
           const outTime = new Intl.DateTimeFormat('en-IN', { timeStyle: 'short', timeZone: 'Asia/Kolkata' }).format(completedTodaySession.dutyOut);
           throw conflictError(`2 times not allowed: Worker ${worker.fullName} has already completed duty today (Marked OUT at ${outTime}).`);
@@ -290,6 +295,8 @@ export async function recordAttendance(user, payload = {}, options = {}) {
           }
           resolvedEventType = 'DUTY_OUT';
         }
+      } else if (completedTodayCount >= 2) {
+        throw conflictError(`Maximum 2 sessions allowed per day: Worker ${worker.fullName} has already completed 2 duties today.`);
       } else if (completedTodaySession && !confirmDoubleDuty) {
         const outTime = completedTodaySession.dutyOut
           ? new Intl.DateTimeFormat('en-IN', { timeStyle: 'short', timeZone: 'Asia/Kolkata' }).format(completedTodaySession.dutyOut)
@@ -311,6 +318,10 @@ export async function recordAttendance(user, payload = {}, options = {}) {
         }
         const inTime = new Intl.DateTimeFormat('en-IN', { timeStyle: 'short', timeZone: 'Asia/Kolkata' }).format(openSession.dutyIn);
         throw conflictError(`2 times not allowed: Worker ${worker.fullName} is already marked IN since ${inTime}. Mark DUTY_OUT before checking in again.`);
+      }
+
+      if (completedTodayCount >= 2) {
+        throw conflictError(`Maximum 2 sessions allowed per day: Worker ${worker.fullName} has already completed 2 duties today.`);
       }
 
       if (completedTodaySession && !confirmDoubleDuty) {
