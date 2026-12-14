@@ -313,6 +313,8 @@ export default function DailyRegisterView({
 
       const statusText = r.onLunch
         ? 'On Lunch'
+        : r.status === 'DOUBLE_PRESENT'
+        ? 'Double Duty (2P)'
         : r.status === 'COMPLETED'
         ? 'Present (P)'
         : r.status === 'HALF_DAY'
@@ -575,6 +577,10 @@ export default function DailyRegisterView({
                           <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
                             <span className="h-1.5 w-1.5 rounded-full bg-emerald-600"></span>
                             ON DUTY
+                          </span>
+                        ) : r.status === 'DOUBLE_PRESENT' ? (
+                          <span className="inline-flex items-center rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                            2P (DOUBLE)
                           </span>
                         ) : (r.status === 'COMPLETED' || r.status === 'PRESENT') ? (
                           <span className="inline-flex items-center rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">

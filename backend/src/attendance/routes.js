@@ -203,7 +203,13 @@ router.use((error, req, res, next) => {
     const msg = error.errors ? Object.values(error.errors).map((e) => e.message).join(' ') : error.message;
     return res.status(400).json({ message: msg || 'Please check the attendance fields and try again.' });
   }
-  if (error.status && error.status >= 400 && error.status < 500) return res.status(error.status).json({ message: error.message });
+  if (error.status && error.status >= 400 && error.status < 500) {
+    return res.status(error.status).json({
+      message: error.message,
+      ...(error.code ? { code: error.code } : {}),
+      ...(error.data ? { data: error.data } : {}),
+    });
+  }
   console.error('Attendance request failed:', error.stack || error);
   res.status(500).json({ message: error.message || 'Unable to process attendance. Please retry.' });
 });

@@ -10,6 +10,26 @@ import { objectId, dateOnly } from '../validation.js';
 import { indiaDateString, formatWorkedHours, autoCutExpiredSessions } from './attendance.service.js';
 import { notFoundError, badRequest } from '../../utils/http.js';
 
+export function classifyDaySessions(daySessions = []) {
+  let dayMinutes = 0;
+  let isOpen = false;
+  let fullSessionsCount = 0;
+
+  for (const sess of daySessions) {
+    if (sess.status === 'PRESENT') {
+      isOpen = true;
+    } else {
+      const mins = sess.workedMinutes || 0;
+      dayMinutes += mins;
+      if (sess.status === 'DUTY_COMPLETED' && mins >= 475) {
+        fullSessionsCount += 1;
+      }
+    }
+  }
+
+  return { dayMinutes, isOpen, fullSessionsCount };
+}
+
 /**
  * Merges active workers with any inactive workers who still have qualifying sessions
  * in the queried date/month, keeping reports accurate until the next month.
@@ -243,14 +263,9 @@ export async function getDailyAttendanceReport(user, query = {}) {
 
     if (workerSessions.length > 0) {
       dutyIn = workerSessions[0].dutyIn || null;
-
-      for (const sess of workerSessions) {
-        if (sess.status === 'PRESENT') {
-          hasOpenSession = true;
-        } else {
-          dayWorkedMinutes += (sess.workedMinutes || 0);
-        }
-      }
+      const dayStats = classifyDaySessions(workerSessions);
+      dayWorkedMinutes = dayStats.dayMinutes;
+      hasOpenSession = dayStats.isOpen;
 
       if (hasOpenSession) {
         status = 'ON_DUTY';
@@ -259,7 +274,10 @@ export async function getDailyAttendanceReport(user, query = {}) {
         const lastSession = workerSessions[workerSessions.length - 1];
         dutyOut = lastSession.dutyOut || null;
 
-        if (dayWorkedMinutes >= 475) {
+        if (dayStats.fullSessionsCount >= 2) {
+          status = 'DOUBLE_PRESENT';
+          completedCount++;
+        } else if (dayWorkedMinutes >= 475) {
           status = 'COMPLETED';
           completedCount++;
         } else if (dayWorkedMinutes >= 235) {
@@ -277,7 +295,11 @@ export async function getDailyAttendanceReport(user, query = {}) {
 
     // Filter by status if requested
     if (query.status && query.status !== 'ALL') {
-      if (query.status !== status) continue;
+      if (query.status === 'COMPLETED' && status === 'DOUBLE_PRESENT') {
+        // Double present also counts as present/completed in filter
+      } else if (query.status !== status) {
+        continue;
+      }
     }
 
     const firstSession = workerSessions[0];
@@ -498,21 +520,16 @@ export async function getMonthlyAttendanceSummary(user, query = {}) {
 
       if (sessionsForWorker.has(fullDateStr)) {
         const daySessions = sessionsForWorker.get(fullDateStr);
-        let dayMinutes = 0;
-        let isOpen = false;
-
-        for (const sess of daySessions) {
-          if (sess.status === 'PRESENT') {
-            isOpen = true;
-          }
-          dayMinutes += (sess.workedMinutes || 0);
-        }
+        const { dayMinutes, isOpen, fullSessionsCount } = classifyDaySessions(daySessions);
 
         workerWorkedMinutes += dayMinutes;
 
         if (isOpen && fullDateStr === todayDate) {
           days[dayStr] = 'OD'; // On duty right now
           presentDays += 1;
+        } else if (fullSessionsCount >= 2) {
+          days[dayStr] = '2P'; // Double duty (2 completed full sessions)
+          presentDays += 2;
         } else if (isOpen || dayMinutes >= 475) {
           days[dayStr] = 'P'; // Full day (>= 7 hrs 55 mins or auto-cut)
           presentDays += 1;

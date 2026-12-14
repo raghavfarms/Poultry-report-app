@@ -338,7 +338,7 @@ export default function MonthlySummaryView({
               </p>
             </div>
             <div className="text-[9px] font-bold text-slate-400">
-              P = Present | HD = Half Day | OD = On Duty | A = Absent
+              P = Present | 2P = Double Duty | HD = Half Day | OD = On Duty | A = Absent
             </div>
           </div>
         </div>
@@ -391,7 +391,8 @@ export default function MonthlySummaryView({
                     {daysArray.map((d) => {
                       const code = r.days[d] || '—';
                       let cellClass = 'text-slate-300';
-                      if (code === 'P') cellClass = 'bg-emerald-100 text-emerald-800 font-bold';
+                      if (code === '2P') cellClass = 'bg-indigo-600 text-white font-black';
+                      else if (code === 'P') cellClass = 'bg-emerald-100 text-emerald-800 font-bold';
                       else if (code === 'HD') cellClass = 'bg-amber-100 text-amber-800 font-bold';
                       else if (code === 'OD') cellClass = 'bg-emerald-600 text-white font-bold';
                       else if (code === 'A') cellClass = 'bg-rose-50 text-rose-600 font-medium';

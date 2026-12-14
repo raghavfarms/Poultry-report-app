@@ -262,6 +262,7 @@ export async function recordAttendance(user, payload = {}, options = {}) {
 
     const MIN_AUTO_DUTY_OUT_MS = 15 * 60 * 1000; // 15 mins minimum between IN and auto-OUT
     const COOLDOWN_AFTER_OUT_MS = 30 * 60 * 1000; // 30 mins duplicate protection after DUTY_OUT
+    const confirmDoubleDuty = Boolean(payload.confirmDoubleDuty);
     const elapsedSinceOutMs = completedTodaySession?.dutyOut
       ? Math.max(0, now.getTime() - completedTodaySession.dutyOut.getTime())
       : Infinity;
@@ -289,9 +290,14 @@ export async function recordAttendance(user, payload = {}, options = {}) {
           }
           resolvedEventType = 'DUTY_OUT';
         }
-      } else if (completedTodaySession && elapsedSinceOutMs < COOLDOWN_AFTER_OUT_MS) {
-        const outTime = new Intl.DateTimeFormat('en-IN', { timeStyle: 'short', timeZone: 'Asia/Kolkata' }).format(completedTodaySession.dutyOut);
-        throw conflictError(`2 times not allowed: Worker ${worker.fullName} has already completed duty today (Marked OUT at ${outTime}). Duplicate attendance not allowed.`);
+      } else if (completedTodaySession && !confirmDoubleDuty) {
+        const outTime = completedTodaySession.dutyOut
+          ? new Intl.DateTimeFormat('en-IN', { timeStyle: 'short', timeZone: 'Asia/Kolkata' }).format(completedTodaySession.dutyOut)
+          : 'earlier today';
+        const err = conflictError(`Worker ${worker.fullName} already completed Session 1 today (OUT at ${outTime}). Confirm Double Duty to start Session 2.`);
+        err.code = 'DOUBLE_DUTY_CONFIRM_REQUIRED';
+        err.data = { outTime, session1WorkedMinutes: completedTodaySession.workedMinutes || 0 };
+        throw err;
       } else {
         resolvedEventType = 'DUTY_IN';
       }
@@ -307,9 +313,14 @@ export async function recordAttendance(user, payload = {}, options = {}) {
         throw conflictError(`2 times not allowed: Worker ${worker.fullName} is already marked IN since ${inTime}. Mark DUTY_OUT before checking in again.`);
       }
 
-      if (completedTodaySession && elapsedSinceOutMs < COOLDOWN_AFTER_OUT_MS) {
-        const outTime = new Intl.DateTimeFormat('en-IN', { timeStyle: 'short', timeZone: 'Asia/Kolkata' }).format(completedTodaySession.dutyOut);
-        throw conflictError(`2 times not allowed: Worker ${worker.fullName} has already completed duty today (Marked OUT at ${outTime}). Duplicate IN not allowed.`);
+      if (completedTodaySession && !confirmDoubleDuty) {
+        const outTime = completedTodaySession.dutyOut
+          ? new Intl.DateTimeFormat('en-IN', { timeStyle: 'short', timeZone: 'Asia/Kolkata' }).format(completedTodaySession.dutyOut)
+          : 'earlier today';
+        const err = conflictError(`Worker ${worker.fullName} already completed Session 1 today (OUT at ${outTime}). Confirm Double Duty to start Session 2.`);
+        err.code = 'DOUBLE_DUTY_CONFIRM_REQUIRED';
+        err.data = { outTime, session1WorkedMinutes: completedTodaySession.workedMinutes || 0 };
+        throw err;
       }
 
       // Create immutable event

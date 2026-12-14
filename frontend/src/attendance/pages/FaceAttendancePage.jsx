@@ -65,7 +65,8 @@ export default function FaceAttendancePage() {
   const todayString = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
   const [attendanceDate, setAttendanceDate] = useState(queryDate || todayString);
   const [statusPill, setStatusPill] = useState('Initializing Face Scanner...');
-  const [activeResult, setActiveResult] = useState(null); // { type: 'SUCCESS' | 'DUPLICATE' | 'ERROR', data, message }
+  const [activeResult, setActiveResult] = useState(null); // { type: 'SUCCESS' | 'DUPLICATE' | 'DOUBLE_DUTY_CONFIRM' | 'ERROR', data, message }
+  const [confirmingDoubleDuty, setConfirmingDoubleDuty] = useState(false);
   const [locationStatus, setLocationStatus] = useState('ACQUIRING'); // 'ACQUIRING' | 'CAPTURED' | 'PERMISSION_DENIED' | 'UNAVAILABLE' | 'TIMEOUT'
   const [locationDetails, setLocationDetails] = useState(null);
   const latestLocationRef = useRef(null);
@@ -416,6 +417,30 @@ export default function FaceAttendancePage() {
       playBeep('error');
       console.warn('Attendance scan error:', err);
 
+      if (err.code === 'DOUBLE_DUTY_CONFIRM_REQUIRED') {
+        setActiveResult({
+          type: 'DOUBLE_DUTY_CONFIRM',
+          workerName: worker.fullName,
+          workerCode: worker.workerCode,
+          workerId: worker.workerId || worker._id,
+          worker,
+          message: err.message,
+          pendingPayload: {
+            workerId: worker.workerId,
+            eventType: mode,
+            source: 'FACE',
+            location: latestLocationRef.current || { status: 'UNAVAILABLE' },
+            date: attendanceDate,
+            ...(punchPhoto ? { punchPhoto } : {}),
+          },
+        });
+        if (nextTimeoutRef.current) {
+          clearTimeout(nextTimeoutRef.current);
+          nextTimeoutRef.current = null;
+        }
+        return;
+      }
+
       const isDuplicate =
         err.message &&
         (err.message.toLowerCase().includes('duplicate') ||
@@ -444,6 +469,40 @@ export default function FaceAttendancePage() {
         clearTimeout(nextTimeoutRef.current);
         nextTimeoutRef.current = null;
       }
+    }
+  }
+
+  async function handleConfirmDoubleDuty() {
+    if (!activeResult?.pendingPayload || confirmingDoubleDuty) return;
+    setConfirmingDoubleDuty(true);
+    try {
+      const res = await recordAttendanceEvent({
+        ...activeResult.pendingPayload,
+        confirmDoubleDuty: true,
+      });
+      playBeep('success');
+      setActiveResult({
+        type: 'SUCCESS',
+        event: res.event,
+        session: res.session,
+        workedDuration: res.workedDuration,
+        workerId: res.event?.workerId || activeResult.workerId,
+        workerName: res.event?.workerNameSnapshot || activeResult.workerName,
+        workerCode: res.event?.workerCodeSnapshot || activeResult.workerCode,
+        message: res.message,
+      });
+    } catch (err) {
+      playBeep('error');
+      setActiveResult({
+        type: 'ERROR',
+        workerName: activeResult.workerName,
+        workerCode: activeResult.workerCode,
+        workerId: activeResult.workerId,
+        worker: activeResult.worker,
+        message: err.message || 'Unable to start Session 2.',
+      });
+    } finally {
+      setConfirmingDoubleDuty(false);
     }
   }
 
@@ -795,6 +854,47 @@ export default function FaceAttendancePage() {
                   <span>🔄</span>
                   <span>Try Again / Next Person</span>
                 </button>
+              </div>
+            )}
+
+            {/* Double Duty Confirmation Overlay */}
+            {activeResult && activeResult.type === 'DOUBLE_DUTY_CONFIRM' && (
+              <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-slate-950/95 p-6 text-center backdrop-blur-md animate-fade-in">
+                <div className="flex h-16 w-16 items-center justify-center rounded-full bg-indigo-500/20 text-3xl text-indigo-300 border-2 border-indigo-400/50 shadow-[0_0_30px_rgba(99,102,241,0.4)]">
+                  🔁
+                </div>
+                <h2 className="mt-3 text-lg font-black uppercase tracking-wide text-indigo-300">
+                  Start Double Duty (Session 2)?
+                </h2>
+                <p className="mt-1 text-base font-bold text-white">
+                  {activeResult.workerName}
+                </p>
+                {activeResult.workerCode && (
+                  <p className="text-xs font-mono text-indigo-300">{activeResult.workerCode}</p>
+                )}
+                <div className="mt-3 rounded-xl bg-indigo-950/60 px-3.5 py-2.5 text-xs text-indigo-100 border border-indigo-500/30 max-w-xs leading-relaxed font-medium">
+                  {activeResult.message}
+                </div>
+                <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+                  <button
+                    type="button"
+                    disabled={confirmingDoubleDuty}
+                    onClick={handleConfirmDoubleDuty}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 active:scale-95 px-4 py-2 text-xs font-bold text-white shadow transition cursor-pointer"
+                  >
+                    <span>✓</span>
+                    <span>{confirmingDoubleDuty ? 'Starting…' : 'Confirm Session 2'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={confirmingDoubleDuty}
+                    onClick={handleNextWorker}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-600 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 active:scale-95 px-4 py-2 text-xs font-bold text-slate-200 shadow transition cursor-pointer"
+                  >
+                    <span>✕</span>
+                    <span>Cancel / Next</span>
+                  </button>
+                </div>
               </div>
             )}
 
