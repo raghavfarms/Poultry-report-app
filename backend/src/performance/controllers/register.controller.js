@@ -31,6 +31,7 @@ function assertFirmAccess(user, firmId) {
 
 export function classifyWorkerCategory(worker) {
   const desName = (worker?.designation?.name || '').toLowerCase();
+  const fullName = (worker?.fullName || '').toLowerCase();
   const excludedKeywords = [
     'driver',
     'ड्राइवर',
@@ -42,8 +43,10 @@ export function classifyWorkerCategory(worker) {
     'गार्ड',
     'office',
     'maintenance',
+    'electrician',
+    'इलेक्ट्रीशियन',
   ];
-  if (excludedKeywords.some((kw) => desName.includes(kw))) {
+  if (excludedKeywords.some((kw) => desName.includes(kw)) || fullName.includes('rajesh mishra')) {
     return null;
   }
 

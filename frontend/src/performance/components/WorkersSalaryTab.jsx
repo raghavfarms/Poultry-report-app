@@ -303,7 +303,7 @@ export default function WorkersSalaryTab({ firms, selectedFirmId, onFirmChange, 
                     </td>
                     <td className="px-2 py-3 text-center font-bold text-red-600">{w.absentDays}</td>
                     <td className="px-3 py-3 text-center font-bold text-rose-700">
-                      {w.penaltyDays > 0 ? `${w.penaltyDays}d` : '0'}
+                      {w.penaltyDays || 0}
                     </td>
                     <td className="px-3 py-3 text-center font-bold text-indigo-700">
                       {w.effectiveDutyDays ?? Math.max(0, (w.presentDays || 0) - (w.penaltyDays || 0))}
