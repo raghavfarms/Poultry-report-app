@@ -417,7 +417,10 @@ export default function FaceAttendancePage() {
       playBeep('error');
       console.warn('Attendance scan error:', err);
 
-      if (err.code === 'DOUBLE_DUTY_CONFIRM_REQUIRED') {
+      if (
+        err.code === 'DOUBLE_DUTY_CONFIRM_REQUIRED' ||
+        err.message?.includes('Confirm Double Duty to start Session 2')
+      ) {
         setActiveResult({
           type: 'DOUBLE_DUTY_CONFIRM',
           workerName: worker.fullName,
