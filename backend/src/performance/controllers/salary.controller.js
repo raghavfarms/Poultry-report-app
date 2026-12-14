@@ -237,7 +237,7 @@ export async function getMonthlySalarySummary(req, res) {
       }
     }
 
-    const dutyDays = presentDays;
+    const dutyDays = presentDays;       
     const catScale =
       category === 'SUPERVISOR'
         ? fixedScale.aiSupervisor
