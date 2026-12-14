@@ -7,6 +7,7 @@ import AttendanceSession from '../../attendance/models/AttendanceSession.js';
 import Firm from '../../models/Firm.js';
 import { DEFAULT_ISSUE_QUESTIONS } from './master.controller.js';
 import { badRequest, notFoundError, forbiddenError } from '../../utils/http.js';
+import { isAutoLateCheckIn } from '../services/salaryCalculation.service.js';
 
 const LEGACY_ISSUE_TYPES = [
   'LEFT_AFTER_LUNCH',
@@ -220,7 +221,7 @@ export async function getDailyWorkerRegister(req, res) {
       ? baseDeadlineMins + (relaxRec.configuredRelaxationMinutes || 0)
       : baseDeadlineMins;
 
-    const isLateByAttendance = checkInMins !== null && checkInMins > effectiveDeadlineMins;
+    const isLateByAttendance = isAutoLateCheckIn(checkInMins, effectiveDeadlineMins);
 
     const reg = registerByWorker.get(wId);
     const wPenalties = penaltiesByWorker.get(wId) || [];

@@ -3,6 +3,21 @@
  * Pure mathematical formulas for worker monthly payroll.
  */
 
+export const AUTO_LATE_CUTOFF_MINUTES = 11 * 60; // 11:00 AM IST
+
+/**
+ * Morning Auto-Late applies only when check-in is after the deadline (e.g. 08:15 AM)
+ * and at or before 11:00 AM. Mid-day / afternoon / half-day check-ins after 11:00 AM
+ * are not penalized as morning late.
+ */
+export function isAutoLateCheckIn(checkInMins, effectiveDeadlineMins) {
+  return (
+    checkInMins !== null &&
+    checkInMins > effectiveDeadlineMins &&
+    checkInMins <= AUTO_LATE_CUTOFF_MINUTES
+  );
+}
+
 /**
  * Resolve the salary slab for a worker's category.
  */

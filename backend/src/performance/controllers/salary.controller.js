@@ -8,6 +8,10 @@ import AttendanceSession from '../../attendance/models/AttendanceSession.js';
 import Firm from '../../models/Firm.js';
 import { badRequest, notFoundError } from '../../utils/http.js';
 import { classifyWorkerCategory, categoryLabel } from './register.controller.js';
+import {
+  calculateWorkerSalarySummary,
+  isAutoLateCheckIn,
+} from '../services/salaryCalculation.service.js';
 
 const DEFAULT_FIXED_SALARY_SCALE = {
   dutyDayThreshold: 25,
@@ -214,7 +218,7 @@ export async function getMonthlySalarySummary(req, res) {
             ? baseDeadlineMins + (relaxRec.configuredRelaxationMinutes || 0)
             : baseDeadlineMins;
 
-          if (checkInMins !== null && checkInMins > effectiveDeadlineMins) {
+          if (isAutoLateCheckIn(checkInMins, effectiveDeadlineMins)) {
             autoLateIncidents.push({
               _id: `auto_late_${wId}_${fullDateStr}`,
               incidentDate: fullDateStr,
@@ -237,21 +241,6 @@ export async function getMonthlySalarySummary(req, res) {
       }
     }
 
-    const dutyDays = presentDays;       
-    const catScale =
-      category === 'SUPERVISOR'
-        ? fixedScale.aiSupervisor
-        : category === 'FEMALE_WORKER'
-        ? fixedScale.femaleWorker
-        : fixedScale.maleWorker;
-
-    const baseSalary =
-      presentDays <= 0
-        ? 0
-        : dutyDays >= fixedScale.dutyDayThreshold
-          ? catScale.fullSalary
-          : catScale.belowThresholdSalary;
-
     const wPenalties = allWorkerPenalties
       .filter((p) => ['PENDING', 'APPROVED'].includes(p.approvalStatus))
       .map((p) => {
@@ -267,17 +256,24 @@ export async function getMonthlySalarySummary(req, res) {
           issueLabelSnapshot: syncedLabel,
         };
       });
-    const penaltyDays = wPenalties.reduce((acc, p) => acc + (Number(p.penaltyDays) || 0), 0);
-    const effectiveDutyDays = Math.max(0, presentDays - penaltyDays);
-    const manualPenaltyAmount = wPenalties.reduce((acc, p) => acc + (Number(p.penaltyAmount) || 0), 0);
-    const autoLateAmount = autoLateIncidents.reduce((acc, p) => acc + (Number(p.penaltyAmount) || 0), 0);
-    const penaltyAmount = manualPenaltyAmount + autoLateAmount;
-    const oneDaySalary = baseSalary > 0 ? baseSalary / daysInMonth : 0;
-    const penaltyDaysDeduction =
-      penaltyDays > 0 && oneDaySalary > 0 ? Math.round(oneDaySalary * penaltyDays) : 0;
-    const totalDeduction = penaltyAmount + penaltyDaysDeduction;
-    const earnedBeforeLate = Math.round(effectiveDutyDays * oneDaySalary);
-    const netSalary = presentDays <= 0 ? 0 : Math.max(0, earnedBeforeLate - penaltyAmount);
+
+    const {
+      dutyDays,
+      baseSalary,
+      penaltyDays,
+      effectiveDutyDays,
+      penaltyAmount,
+      penaltyDaysDeduction,
+      totalDeduction,
+      netSalary,
+    } = calculateWorkerSalarySummary({
+      presentDays,
+      daysInMonth,
+      category,
+      fixedScale,
+      penalties: wPenalties,
+      autoLateIncidents,
+    });
 
     const combinedIncidents = [
       ...wPenalties.map((p) => ({
