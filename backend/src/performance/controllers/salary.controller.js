@@ -361,15 +361,63 @@ export async function reviewPenaltyTransaction(req, res) {
 
   await penalty.save();
 
-  // Keep DailyWorkerRegister selectedIssues status in sync
-  await DailyWorkerRegister.updateOne(
-    { _id: penalty.registerId, 'selectedIssues.issueType': penalty.issueType },
+  // Keep DailyWorkerRegister selectedIssues status in sync (if linked to a register entry)
+  if (penalty.registerId) {
+    await DailyWorkerRegister.updateOne(
+      { _id: penalty.registerId, 'selectedIssues.issueType': penalty.issueType },
+      {
+        $set: {
+          'selectedIssues.$.approvalStatus':
+            penalty.approvalStatus === 'APPROVED' ? 'APPROVED' : 'REJECTED',
+        },
+      }
+    );
+  }
+
+  res.json({ success: true, penalty });
+}
+
+// ==========================================
+// 2B. REVERT AUTO-LATE PENALTY (Admin)
+// ==========================================
+export async function revertAutoLatePenalty(req, res) {
+  const { firmId, workerId, incidentDate, month, penaltyAmount = 0 } = req.body;
+  if (!firmId || !workerId || !incidentDate || !month) {
+    throw badRequest('firmId, workerId, incidentDate, and month are required.');
+  }
+
+  const worker = await Worker.findById(workerId)
+    .select('fullName workerCode designation')
+    .populate('designation', 'name')
+    .lean();
+  if (!worker) throw notFoundError('Worker not found.');
+
+  const category = classifyWorkerCategory(worker) || 'MALE_WORKER';
+
+  const penalty = await PenaltyTransaction.findOneAndUpdate(
+    { worker: workerId, incidentDate, issueType: 'LATE_ARRIVAL' },
     {
       $set: {
-        'selectedIssues.$.approvalStatus':
-          penalty.approvalStatus === 'APPROVED' ? 'APPROVED' : 'REJECTED',
+        firm: firmId,
+        worker: workerId,
+        workerCodeSnapshot: worker.workerCode,
+        workerNameSnapshot: worker.fullName,
+        categorySnapshot: category,
+        registerId: null,
+        incidentDate,
+        payrollMonth: month,
+        issueType: 'LATE_ARRIVAL',
+        issueLabelSnapshot: 'देर से आना (08:15 AM के बाद)',
+        penaltyType: 'AMOUNT',
+        penaltyDays: 0,
+        penaltyAmount: Number(penaltyAmount) || 0,
+        approvalStatus: 'REVERSED',
+        approvedBy: req.user._id,
+        approvedByNameSnapshot: req.user.name || '',
+        approvedAt: new Date(),
       },
-    }
+    },
+    { upsert: true, new: true }
   );
 
   res.json({ success: true, penalty });

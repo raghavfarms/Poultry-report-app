@@ -94,15 +94,30 @@ export default function DailyWorkerRegisterTab({ firms, selectedFirmId, onFirmCh
 
   const filteredWorkers = useMemo(() => {
     const list = data?.workers || [];
-    if (!search.trim()) return list;
-    const term = search.toLowerCase().trim();
-    return list.filter(
-      (w) =>
-        w.workerName.toLowerCase().includes(term) ||
-        w.workerCode.toLowerCase().includes(term) ||
-        w.categoryLabel.toLowerCase().includes(term)
-    );
-  }, [data, search]);
+    const filtered = !search.trim()
+      ? list
+      : list.filter((w) => {
+          const term = search.toLowerCase().trim();
+          return (
+            w.workerName.toLowerCase().includes(term) ||
+            w.workerCode.toLowerCase().includes(term) ||
+            w.categoryLabel.toLowerCase().includes(term)
+          );
+        });
+
+    const getPriorityRank = (w) => {
+      if (w.attendanceStatus === 'ABSENT') return 0;
+      const st = drafts[w.workerId]?.dailyStatus || w.dailyStatus;
+      if (st === 'HAS_ISSUE' || w.isLateByAttendance || w.attendanceStatus === 'HALF_DAY') return 1;
+      return 2;
+    };
+
+    return [...filtered].sort((a, b) => {
+      const rankDiff = getPriorityRank(a) - getPriorityRank(b);
+      if (rankDiff !== 0) return rankDiff;
+      return (a.workerName || '').localeCompare(b.workerName || '');
+    });
+  }, [data, search, drafts]);
 
   const counts = useMemo(() => {
     const list = data?.workers || [];

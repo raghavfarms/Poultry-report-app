@@ -1,6 +1,10 @@
 import { useState, useEffect, useMemo } from 'react';
 import * as XLSX from 'xlsx';
-import { getMonthlySalarySummary, reviewPenaltyTransaction } from '../services/performanceApi.js';
+import {
+  getMonthlySalarySummary,
+  reviewPenaltyTransaction,
+  revertAutoLatePenalty,
+} from '../services/performanceApi.js';
 import { Spinner, Alert, secondaryButton } from '../../components/Ui.jsx';
 
 function getCurrentMonthString() {
@@ -44,10 +48,13 @@ export default function WorkersSalaryTab({ firms, selectedFirmId, onFirmChange, 
         search,
         categoryFilter,
       });
-      setWorkers(res.workers || []);
+      const nextWorkers = res.workers || [];
+      setWorkers(nextWorkers);
       if (res.dutyDayThreshold) setDutyDayThreshold(res.dutyDayThreshold);
+      return nextWorkers;
     } catch (err) {
       setError(err.message || 'Failed to load workers salary summary.');
+      return [];
     } finally {
       setLoading(false);
     }
@@ -120,14 +127,50 @@ export default function WorkersSalaryTab({ firms, selectedFirmId, onFirmChange, 
         ...(decision !== undefined ? { disciplinaryDecision: decision } : {}),
       });
       setSuccess(`Incident marked as ${action}.`);
-      await fetchSummary();
-      // Refresh modal worker from latest state
+      const nextWorkers = await fetchSummary();
       setIncidentModal((prev) => {
         if (!prev.worker) return prev;
-        return { ...prev, savingId: null, isOpen: false };
+        const updated = nextWorkers.find((w) => String(w.workerId) === String(prev.worker.workerId));
+        if (!updated || updated.issueCount === 0) {
+          return { isOpen: false, worker: null, savingId: null };
+        }
+        return { ...prev, worker: updated, savingId: null };
       });
     } catch (err) {
       setError(err.message || 'Failed to update incident.');
+      setIncidentModal((prev) => ({ ...prev, savingId: null }));
+    }
+  };
+
+  const handleRevertIncident = async (inc) => {
+    if (!incidentModal.worker) return;
+    setIncidentModal((prev) => ({ ...prev, savingId: inc._id }));
+    setError('');
+    setSuccess('');
+    try {
+      if (inc.isAuto) {
+        await revertAutoLatePenalty({
+          firmId: selectedFirmId,
+          workerId: incidentModal.worker.workerId,
+          incidentDate: inc.incidentDate,
+          month,
+          penaltyAmount: inc.penaltyAmount || 0,
+        });
+      } else {
+        await reviewPenaltyTransaction(inc._id, { action: 'REVERSE' });
+      }
+      setSuccess(`Penalty on ${inc.incidentDate} reverted.`);
+      const nextWorkers = await fetchSummary();
+      setIncidentModal((prev) => {
+        if (!prev.worker) return prev;
+        const updated = nextWorkers.find((w) => String(w.workerId) === String(prev.worker.workerId));
+        if (!updated || updated.issueCount === 0) {
+          return { isOpen: false, worker: null, savingId: null };
+        }
+        return { ...prev, worker: updated, savingId: null };
+      });
+    } catch (err) {
+      setError(err.message || 'Failed to revert penalty.');
       setIncidentModal((prev) => ({ ...prev, savingId: null }));
     }
   };
@@ -236,7 +279,6 @@ export default function WorkersSalaryTab({ firms, selectedFirmId, onFirmChange, 
                   </th>
                   <th className="px-3 py-3">Category</th>
                   <th className="px-2 py-3 text-center text-emerald-700">P Days</th>
-                  <th className="px-2 py-3 text-center text-sky-700">HD Days</th>
                   <th className="px-2 py-3 text-center text-red-600">A Days</th>
                   <th className="px-3 py-3 text-center text-rose-700">Penalty Days</th>
                   <th className="px-3 py-3 text-center text-indigo-700">Effective Duty</th>
@@ -259,7 +301,6 @@ export default function WorkersSalaryTab({ firms, selectedFirmId, onFirmChange, 
                     <td className="px-2 py-3 text-center font-bold text-emerald-700">
                       {w.presentDays}
                     </td>
-                    <td className="px-2 py-3 text-center font-bold text-sky-700">{w.halfDays}</td>
                     <td className="px-2 py-3 text-center font-bold text-red-600">{w.absentDays}</td>
                     <td className="px-3 py-3 text-center font-bold text-rose-700">
                       {w.penaltyDays > 0 ? `${w.penaltyDays}d` : '0'}
@@ -357,17 +398,17 @@ export default function WorkersSalaryTab({ firms, selectedFirmId, onFirmChange, 
                     </p>
                   )}
 
-                  {canEdit && !inc.isAuto && (
+                  {canEdit && (
                     <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
                       <button
                         type="button"
                         disabled={incidentModal.savingId === inc._id}
-                        onClick={() => handleReviewPenalty(inc._id, 'REJECT')}
-                        className="rounded-lg border border-rose-300 bg-white px-2.5 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-50 cursor-pointer"
+                        onClick={() => handleRevertIncident(inc)}
+                        className="rounded-lg border border-rose-300 bg-white px-2.5 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-50 cursor-pointer disabled:opacity-50"
                       >
-                        ✕ Reject / Waive Penalty
+                        {incidentModal.savingId === inc._id ? 'Reverting...' : '↩ Revert'}
                       </button>
-                      {inc.approvalStatus !== 'APPROVED' && (
+                      {!inc.isAuto && inc.approvalStatus !== 'APPROVED' && (
                         <button
                           type="button"
                           disabled={incidentModal.savingId === inc._id}
