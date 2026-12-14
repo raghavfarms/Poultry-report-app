@@ -118,6 +118,13 @@ export async function reviewPenaltyTransaction(id, data) {
   });
 }
 
+export async function revertAutoLatePenalty(data) {
+  return api('/performance/penalties/revert-auto-late', {
+    method: 'POST',
+    body: data,
+  });
+}
+
 export async function updateWorkerGrade(data) {
   return api('/performance/grade/edit', {
     method: 'POST',

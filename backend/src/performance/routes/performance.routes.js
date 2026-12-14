@@ -17,6 +17,7 @@ import {
 import {
   getMonthlySalarySummary,
   reviewPenaltyTransaction,
+  revertAutoLatePenalty,
   recordSalaryPayment,
 } from '../controllers/salary.controller.js';
 
@@ -87,6 +88,7 @@ router.post('/register/late-duty', dailyAccessOnly, toggleLateDutyRecords);
 // 3. TAB 2: WORKERS & FIXED SALARY
 // ==========================================
 router.get('/salary/summary', salaryViewAccessOnly, getMonthlySalarySummary);
+router.post('/penalties/revert-auto-late', salaryAccessOnly, revertAutoLatePenalty);
 router.post('/penalties/:id/review', salaryAccessOnly, reviewPenaltyTransaction);
 router.post('/salary/payment', salaryAccessOnly, recordSalaryPayment);
 
