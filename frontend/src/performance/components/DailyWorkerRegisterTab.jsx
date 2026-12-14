@@ -475,13 +475,21 @@ export default function DailyWorkerRegisterTab({ firms, selectedFirmId, onFirmCh
               const isHasIssue = draft.dailyStatus === 'HAS_ISSUE';
               const isExpanded = expandedWorkerId === w.workerId && isHasIssue;
               const isLateSelected = lateDutySelected.includes(w.workerId);
+              const isAbsent = w.attendanceStatus === 'ABSENT';
+              const hasIssueOrLate =
+                isHasIssue || w.isLateByAttendance || w.attendanceStatus === 'HALF_DAY';
+              const rowBgClass = isAbsent
+                ? 'bg-rose-50/60 hover:bg-rose-50'
+                : hasIssueOrLate
+                ? 'bg-amber-50/70 hover:bg-amber-50'
+                : isNoIssue
+                ? 'bg-emerald-50/50 hover:bg-emerald-50/80'
+                : 'hover:bg-slate-50/70';
 
               return (
                 <div key={w.workerId} className="bg-white">
                   <div
-                    className={`flex items-center justify-between gap-2 sm:grid sm:grid-cols-12 sm:items-center sm:gap-2 px-3 sm:px-4 py-2.5 sm:py-2 transition hover:bg-slate-50/70 ${
-                      isHasIssue ? 'bg-rose-50/30' : isNoIssue ? 'bg-emerald-50/20' : ''
-                    }`}
+                    className={`flex items-center justify-between gap-2 sm:grid sm:grid-cols-12 sm:items-center sm:gap-2 px-3 sm:px-4 py-2.5 sm:py-2 transition ${rowBgClass}`}
                   >
                     <div className="flex-1 min-w-0 sm:col-span-6 sm:pr-1">
                       <div className="flex items-center gap-1.5">
