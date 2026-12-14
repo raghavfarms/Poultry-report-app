@@ -173,17 +173,12 @@ export default function DailyWorkerRegisterTab({ firms, selectedFirmId, onFirmCh
       return;
     }
 
-    const nextIssues = current.selectedIssues || [];
-    setDrafts((prev) => ({
-      ...prev,
-      [worker.workerId]: { dailyStatus: 'HAS_ISSUE', selectedIssues: nextIssues },
-    }));
-    setExpandedWorkerId(worker.workerId);
+    setExpandedWorkerId((prev) => (prev === worker.workerId ? null : worker.workerId));
   };
 
   const handleToggleIssue = (workerId, issueType) => {
     setDrafts((prev) => {
-      const cur = prev[workerId] || { dailyStatus: 'HAS_ISSUE', selectedIssues: [] };
+      const cur = prev[workerId] || { dailyStatus: 'NO_ISSUE', selectedIssues: [] };
       const exists = cur.selectedIssues.some((i) => i.issueType === issueType);
       const nextIssues = exists
         ? cur.selectedIssues.filter((i) => i.issueType !== issueType)
@@ -197,7 +192,11 @@ export default function DailyWorkerRegisterTab({ firms, selectedFirmId, onFirmCh
           ];
       return {
         ...prev,
-        [workerId]: { ...cur, dailyStatus: 'HAS_ISSUE', selectedIssues: nextIssues },
+        [workerId]: {
+          ...cur,
+          dailyStatus: nextIssues.length > 0 ? 'HAS_ISSUE' : 'NO_ISSUE',
+          selectedIssues: nextIssues,
+        },
       };
     });
   };
@@ -473,7 +472,7 @@ export default function DailyWorkerRegisterTab({ firms, selectedFirmId, onFirmCh
               const draft = drafts[w.workerId] || { dailyStatus: 'NO_ISSUE', selectedIssues: [] };
               const isNoIssue = draft.dailyStatus === 'NO_ISSUE';
               const isHasIssue = draft.dailyStatus === 'HAS_ISSUE';
-              const isExpanded = expandedWorkerId === w.workerId && isHasIssue;
+              const isExpanded = expandedWorkerId === w.workerId;
               const isLateSelected = lateDutySelected.includes(w.workerId);
               const isAbsent = w.attendanceStatus === 'ABSENT';
               const hasIssueOrLate =
