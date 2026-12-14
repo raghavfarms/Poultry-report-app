@@ -246,7 +246,11 @@ export async function getMonthlySalarySummary(req, res) {
         : fixedScale.maleWorker;
 
     const baseSalary =
-      dutyDays >= fixedScale.dutyDayThreshold ? catScale.fullSalary : catScale.belowThresholdSalary;
+      presentDays <= 0
+        ? 0
+        : dutyDays >= fixedScale.dutyDayThreshold
+          ? catScale.fullSalary
+          : catScale.belowThresholdSalary;
 
     const wPenalties = allWorkerPenalties
       .filter((p) => ['PENDING', 'APPROVED'].includes(p.approvalStatus))
@@ -264,13 +268,14 @@ export async function getMonthlySalarySummary(req, res) {
         };
       });
     const penaltyDays = wPenalties.reduce((acc, p) => acc + (Number(p.penaltyDays) || 0), 0);
+    const effectiveDutyDays = Math.max(0, presentDays - penaltyDays);
     const manualPenaltyAmount = wPenalties.reduce((acc, p) => acc + (Number(p.penaltyAmount) || 0), 0);
     const autoLateAmount = autoLateIncidents.reduce((acc, p) => acc + (Number(p.penaltyAmount) || 0), 0);
     const penaltyAmount = manualPenaltyAmount + autoLateAmount;
     const penaltyDaysDeduction =
-      penaltyDays > 0 ? Math.round((baseSalary / daysInMonth) * penaltyDays) : 0;
+      penaltyDays > 0 && baseSalary > 0 ? Math.round((baseSalary / daysInMonth) * penaltyDays) : 0;
     const totalDeduction = penaltyAmount + penaltyDaysDeduction;
-    const netSalary = Math.max(0, baseSalary - totalDeduction);
+    const netSalary = presentDays <= 0 ? 0 : Math.max(0, baseSalary - totalDeduction);
 
     const combinedIncidents = [
       ...wPenalties.map((p) => ({
@@ -305,6 +310,7 @@ export async function getMonthlySalarySummary(req, res) {
       absentDays,
       dutyDays,
       penaltyDays,
+      effectiveDutyDays,
       penaltyAmount,
       penaltyDaysDeduction,
       totalDeduction,

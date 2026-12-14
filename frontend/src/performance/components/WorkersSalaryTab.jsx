@@ -79,10 +79,9 @@ export default function WorkersSalaryTab({ firms, selectedFirmId, onFirmChange, 
       'Worker Name': w.workerName || '',
       'Category': w.categoryLabel || '',
       'P Days': w.presentDays ?? 0,
-      'HD Days': w.halfDays ?? 0,
       'A Days': w.absentDays ?? 0,
-      'Duty Days': w.dutyDays ?? 0,
       'Penalty Days': w.penaltyDays ?? 0,
+      'Effective Duty': w.effectiveDutyDays ?? Math.max(0, (w.presentDays || 0) - (w.penaltyDays || 0)),
       'Late Fine (₹)': w.penaltyAmount ?? 0,
       'Base Salary (₹)': w.baseSalary ?? 0,
       'Total Deduction (₹)': w.totalDeduction ?? 0,
@@ -98,9 +97,8 @@ export default function WorkersSalaryTab({ firms, selectedFirmId, onFirmChange, 
       { wch: 16 },
       { wch: 9 },
       { wch: 9 },
-      { wch: 9 },
-      { wch: 11 },
       { wch: 13 },
+      { wch: 14 },
       { wch: 14 },
       { wch: 15 },
       { wch: 17 },
@@ -241,6 +239,7 @@ export default function WorkersSalaryTab({ firms, selectedFirmId, onFirmChange, 
                   <th className="px-2 py-3 text-center text-sky-700">HD Days</th>
                   <th className="px-2 py-3 text-center text-red-600">A Days</th>
                   <th className="px-3 py-3 text-center text-rose-700">Penalty Days</th>
+                  <th className="px-3 py-3 text-center text-indigo-700">Effective Duty</th>
                   <th className="px-3 py-3 text-right">Penalty (₹)</th>
                   <th className="px-3 py-3 text-right">Base Salary</th>
                   <th className="px-3 py-3 text-right text-emerald-800">Net Salary</th>
@@ -264,6 +263,9 @@ export default function WorkersSalaryTab({ firms, selectedFirmId, onFirmChange, 
                     <td className="px-2 py-3 text-center font-bold text-red-600">{w.absentDays}</td>
                     <td className="px-3 py-3 text-center font-bold text-rose-700">
                       {w.penaltyDays > 0 ? `${w.penaltyDays}d` : '0'}
+                    </td>
+                    <td className="px-3 py-3 text-center font-bold text-indigo-700">
+                      {w.effectiveDutyDays ?? Math.max(0, (w.presentDays || 0) - (w.penaltyDays || 0))}
                     </td>
                     <td className="px-3 py-3 text-right font-semibold text-rose-700">
                       {w.totalDeduction > 0 ? `₹${w.totalDeduction.toLocaleString('en-IN')}` : '₹0'}
