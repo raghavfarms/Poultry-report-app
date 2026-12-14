@@ -364,7 +364,7 @@ export default function WorkersSalaryTab({ firms, selectedFirmId, onFirmChange, 
               </button>
             </div>
 
-            <div className="overflow-y-auto p-2.5 sm:p-3 space-y-2">
+            <div className="overflow-y-auto p-2 sm:p-3 space-y-1.5 sm:space-y-2">
               {(() => {
                 const [yr, mo] = String(month || '').split('-').map(Number);
                 const daysInSelectedMonth = yr && mo ? new Date(yr, mo, 0).getDate() : 30;
@@ -379,18 +379,18 @@ export default function WorkersSalaryTab({ firms, selectedFirmId, onFirmChange, 
                   return (
                     <div
                       key={inc._id}
-                      className="rounded-xl border border-slate-200 bg-slate-50/70 p-2 sm:p-2.5 text-[11px] space-y-1"
+                      className="rounded-lg sm:rounded-xl border border-slate-200 bg-slate-50/70 px-2 py-1.5 sm:p-2.5 text-[10.5px] sm:text-[11px] space-y-0.5 sm:space-y-1"
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <span className="font-bold text-slate-900 leading-snug">
+                      <div className="flex items-start justify-between gap-2 leading-tight">
+                        <span className="font-bold text-slate-900 leading-tight">
                           {inc.issueLabel || ISSUE_LABELS[inc.issueType] || inc.issueType}
                         </span>
-                        <span className="font-mono text-[10px] font-bold text-slate-600 bg-white px-1.5 py-0.5 rounded border border-slate-200 shrink-0">
+                        <span className="font-mono text-[9.5px] sm:text-[10px] font-bold text-slate-600 bg-white px-1.5 py-0.5 rounded border border-slate-200 shrink-0">
                           {inc.incidentDate}
                         </span>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-slate-600">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[9.5px] sm:text-[10px] text-slate-600 leading-tight">
                         {inc.penaltyDays > 0 && (
                           <span className="font-bold text-rose-700">
                             Penalty: {inc.penaltyDays} day(s)
@@ -407,9 +407,9 @@ export default function WorkersSalaryTab({ firms, selectedFirmId, onFirmChange, 
                       </div>
 
                       {(inc.description || canEdit) && (
-                        <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 pt-0.5">
+                        <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-1.5 sm:gap-2 sm:pt-0.5">
                           {inc.description ? (
-                            <p className="flex-1 min-w-0 text-[10px] text-slate-700 bg-white rounded px-2 py-1 border border-slate-200 truncate sm:whitespace-normal">
+                            <p className="flex-1 min-w-0 text-[9.5px] sm:text-[10px] text-slate-700 bg-white rounded px-1.5 py-0.5 sm:px-2 sm:py-1 border border-slate-200 truncate sm:whitespace-normal">
                               {inc.description}
                             </p>
                           ) : (
@@ -425,16 +425,6 @@ export default function WorkersSalaryTab({ firms, selectedFirmId, onFirmChange, 
                               >
                                 {incidentModal.savingId === inc._id ? 'Reverting...' : '↩ Revert'}
                               </button>
-                              {!inc.isAuto && inc.approvalStatus !== 'APPROVED' && (
-                                <button
-                                  type="button"
-                                  disabled={incidentModal.savingId === inc._id}
-                                  onClick={() => handleReviewPenalty(inc._id, 'APPROVE')}
-                                  className="rounded-md bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white hover:bg-emerald-700 cursor-pointer"
-                                >
-                                  ✓ Confirm
-                                </button>
-                              )}
                             </div>
                           )}
                         </div>
