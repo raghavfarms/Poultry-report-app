@@ -17,6 +17,7 @@ export default function AttendanceCorrectionModal({ worker, initialDate, onClose
   const [lunchIn, setLunchIn] = useState('');
   const [sessionId, setSessionId] = useState(null);
 
+  const [existingCount, setExistingCount] = useState(0);
   const [loadingExisting, setLoadingExisting] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -33,7 +34,8 @@ export default function AttendanceCorrectionModal({ worker, initialDate, onClose
     api(attendancePath(supervisor ? 'supervisor/sessions' : 'sessions', { workerId: worker._id, date, limit: 25 }))
       .then(({ items = [] }) => {
         if (cancelled) return;
-        if (items.length > 1) { setLoadError('Multiple sessions exist for this day. Ask an administrator to review them.'); setSessionId(null); return; }
+        setExistingCount(items.length);
+        if (supervisor && items.length > 1) { setLoadError('Multiple sessions exist for this day. Ask an administrator to review them.'); setSessionId(null); return; }
         if (items[0]) {
           const sess = items[0];
           setSessionId(sess._id);
@@ -138,6 +140,31 @@ export default function AttendanceCorrectionModal({ worker, initialDate, onClose
     }
   };
 
+  const handleMarkDoubleDuty = async () => {
+    if (supervisor || submitting || loadingExisting) return;
+    setSubmitting(true);
+    setError('');
+    try {
+      await api(attendancePath('sessions/correct'), {
+        method: 'POST',
+        body: JSON.stringify({
+          workerId: worker._id,
+          date,
+          dutyIn: '08:00',
+          dutyOut: '17:00',
+          doubleDuty: true,
+          reason: 'Marked Double Duty (2P)',
+        }),
+      });
+      onSuccess(`Attendance for ${worker.fullName} on ${date} marked as Double Duty (2P).`);
+      onClose();
+    } catch (err) {
+      setError(err.message || 'Failed to mark Double Duty (2P).');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   return (
     <Dialog title="Edit attendance" onClose={onClose} busy={submitting} maxWidth="380px">
       <div className="w-full">
@@ -163,13 +190,32 @@ export default function AttendanceCorrectionModal({ worker, initialDate, onClose
             {loadingExisting && (
               <span className="text-[11px] text-emerald-700 animate-pulse">Checking existing session…</span>
             )}
-            {!loadingExisting && sessionId && (
+            {!loadingExisting && existingCount > 1 && (
+              <span className="text-[11px] font-bold text-indigo-700">✓ Double Duty (2P) active ({existingCount} sessions)</span>
+            )}
+            {!loadingExisting && existingCount === 1 && sessionId && (
               <span className="text-[11px] font-semibold text-sky-700">✓ Existing session found — editing</span>
             )}
             {!loadingExisting && !sessionId && (
               <span className="text-[11px] text-slate-400">No session logged for this date — creating entry</span>
             )}
           </div>
+
+          {!supervisor && (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50/60 px-2.5 py-2">
+              <div className="text-[11px] font-semibold text-indigo-900">
+                Double Duty (2 full shifts)?
+              </div>
+              <button
+                type="button"
+                onClick={handleMarkDoubleDuty}
+                disabled={submitting || loadingExisting}
+                className="rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white px-2.5 py-1 text-[11px] font-bold cursor-pointer transition whitespace-nowrap"
+              >
+                {submitting ? 'Saving…' : '🔁 Mark 2P'}
+              </button>
+            </div>
+          )}
 
           {/* Duty IN & OUT times */}
           <div className="grid grid-cols-2 gap-2">

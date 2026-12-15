@@ -46,7 +46,9 @@ export default function BulkAttendanceModal({ firmId, initialDate, onClose, onSu
         const map = {};
         records.forEach((r) => {
           let st = 'A';
-          if (r.status === 'COMPLETED' || r.status === 'ON_DUTY' || r.status === 'PRESENT') {
+          if (r.status === 'DOUBLE_PRESENT') {
+            st = '2P';
+          } else if (r.status === 'COMPLETED' || r.status === 'ON_DUTY' || r.status === 'PRESENT') {
             st = 'P';
           } else if (r.status === 'HALF_DAY') {
             st = 'HD';
@@ -254,13 +256,28 @@ export default function BulkAttendanceModal({ firmId, initialDate, onClose, onSu
                         onClick={() => setWorkerStatus(w._id, 'P')}
                         disabled={isSaving}
                         title="Present"
-                        className={`min-w-10 sm:min-w-14 h-7.5 sm:h-7 px-2 text-xs font-black rounded-md transition-all cursor-pointer whitespace-nowrap ${
+                        className={`min-w-9 sm:min-w-12 h-7.5 sm:h-7 px-2 text-xs font-black rounded-md transition-all cursor-pointer whitespace-nowrap ${
                           currentStatus === 'P'
                             ? 'bg-emerald-600 text-white shadow-xs'
                             : 'text-slate-600 hover:text-emerald-800 hover:bg-emerald-50'
                         } disabled:opacity-50`}
                       >
                         P
+                      </button>
+
+                      {/* 2P (Double Duty) */}
+                      <button
+                        type="button"
+                        onClick={() => setWorkerStatus(w._id, '2P')}
+                        disabled={isSaving}
+                        title="Double Duty (2P)"
+                        className={`min-w-9 sm:min-w-12 h-7.5 sm:h-7 px-2 text-xs font-black rounded-md transition-all cursor-pointer whitespace-nowrap ${
+                          currentStatus === '2P'
+                            ? 'bg-indigo-600 text-white shadow-xs'
+                            : 'text-slate-600 hover:text-indigo-800 hover:bg-indigo-50'
+                        } disabled:opacity-50`}
+                      >
+                        2P
                       </button>
 
                       {/* HD (Half Day) */}
@@ -351,3 +368,12 @@ export default function BulkAttendanceModal({ firmId, initialDate, onClose, onSu
     </Dialog>
   );
 }
+
+
+    
+
+
+  
+
+
+

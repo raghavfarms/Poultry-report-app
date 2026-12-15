@@ -732,14 +732,17 @@ function parseAttendanceInstant(value, dateStr, label) {
  * Allows an authorized admin to correct or insert attendance with mandatory justification and audit trail.
  */
 export async function correctAttendanceSession(user, payload = {}) {
-  const { workerId, date, dutyIn, dutyOut, lunchOut, lunchIn, reason, sessionId } = payload;
+  const { workerId, date, dutyIn, dutyOut, lunchOut, lunchIn, reason, sessionId, doubleDuty } = payload;
 
   const workerObjectId = objectId(workerId, 'Worker');
   const targetDate = dateOnly(date, 'Date');
-  const justification = text(reason || 'Attendance edited', 'Reason', 1000, true);
+  const justification = text(reason || (doubleDuty ? 'Marked Double Duty (2P)' : 'Attendance edited'), 'Reason', 1000, true);
 
-  const dutyInDate = parseAttendanceInstant(dutyIn, targetDate, 'Duty IN');
-  const dutyOutDate = dutyOut ? parseAttendanceInstant(dutyOut, targetDate, 'Duty OUT') : null;
+  const isDoubleDuty = Boolean(doubleDuty);
+  const dutyInDate = parseAttendanceInstant(dutyIn || '08:00', targetDate, 'Duty IN');
+  const dutyOutDate = isDoubleDuty
+    ? new Date(dutyInDate.getTime() + 480 * 60 * 1000)
+    : (dutyOut ? parseAttendanceInstant(dutyOut, targetDate, 'Duty OUT') : null);
 
   if (dutyOutDate && dutyOutDate <= dutyInDate) {
     throw badRequest('Duty OUT must be after Duty IN.');
@@ -776,6 +779,133 @@ export async function correctAttendanceSession(user, payload = {}) {
     const actor = await correctionActor(user, worker, deployment);
     if (indiaDateString(dutyInDate) !== targetDate) throw badRequest('Duty IN must belong to the selected attendance date.');
     if (dutyInDate > new Date() || (dutyOutDate && dutyOutDate > new Date())) throw badRequest('Attendance corrections cannot be in the future.');
+
+    // If marking Double Duty (2P), ensure 2 completed full sessions (>=480m each) exist for this worker & date
+    if (isDoubleDuty) {
+      const existingSessions = await AttendanceSession.find({ worker: worker._id, date: targetDate })
+        .sort({ dutyIn: 1, _id: 1 })
+        .session(dbSession);
+
+      const s1In = new Date(`${targetDate}T08:00:00+05:30`);
+      const s1Out = new Date(s1In.getTime() + 480 * 60 * 1000);
+      const s2In = s1Out;
+      const s2Out = new Date(s2In.getTime() + 480 * 60 * 1000);
+
+      const upsertSession = async (existingDoc, sIn, sOut, label) => {
+        const [evIn] = await AttendanceEvent.create([{
+          worker: worker._id,
+          workerCodeSnapshot: worker.workerCode,
+          workerNameSnapshot: worker.fullName,
+          firm: deployment.firm,
+          firmNameSnapshot: deployment.firmNameSnapshot,
+          workLocation: deployment.workLocation,
+          workLocationNameSnapshot: deployment.workLocationNameSnapshot,
+          designation: deployment.designation,
+          designationNameSnapshot: deployment.designationNameSnapshot,
+          supervisor: deployment.supervisor || null,
+          supervisorNameSnapshot: deployment.supervisorNameSnapshot || '',
+          eventType: 'DUTY_IN',
+          timestamp: sIn,
+          attendanceDate: targetDate,
+          source: 'CORRECTION',
+          location: { status: 'NOT_PROVIDED' },
+          remarks: `${justification} (${label})`,
+          recordedBy: actor._id,
+        }], { session: dbSession });
+
+        const [evOut] = await AttendanceEvent.create([{
+          worker: worker._id,
+          workerCodeSnapshot: worker.workerCode,
+          workerNameSnapshot: worker.fullName,
+          firm: deployment.firm,
+          firmNameSnapshot: deployment.firmNameSnapshot,
+          workLocation: deployment.workLocation,
+          workLocationNameSnapshot: deployment.workLocationNameSnapshot,
+          designation: deployment.designation,
+          designationNameSnapshot: deployment.designationNameSnapshot,
+          supervisor: deployment.supervisor || null,
+          supervisorNameSnapshot: deployment.supervisorNameSnapshot || '',
+          eventType: 'DUTY_OUT',
+          timestamp: sOut,
+          attendanceDate: targetDate,
+          source: 'CORRECTION',
+          location: { status: 'NOT_PROVIDED' },
+          remarks: `${justification} (${label})`,
+          recordedBy: actor._id,
+        }], { session: dbSession });
+
+        if (existingDoc) {
+          existingDoc.dutyIn = sIn;
+          existingDoc.inEvent = evIn._id;
+          existingDoc.dutyOut = sOut;
+          existingDoc.outEvent = evOut._id;
+          existingDoc.lunchOut = null;
+          existingDoc.lunchIn = null;
+          existingDoc.lunchMinutes = 0;
+          existingDoc.onLunch = false;
+          existingDoc.workedMinutes = 480;
+          existingDoc.status = 'DUTY_COMPLETED';
+          existingDoc.remarks = `${justification} (${label})`;
+          await existingDoc.save({ session: dbSession });
+          return existingDoc;
+        }
+        const [created] = await AttendanceSession.create([{
+          worker: worker._id,
+          workerCodeSnapshot: worker.workerCode,
+          workerNameSnapshot: worker.fullName,
+          firm: deployment.firm,
+          firmNameSnapshot: deployment.firmNameSnapshot,
+          workLocation: deployment.workLocation,
+          workLocationNameSnapshot: deployment.workLocationNameSnapshot,
+          designation: deployment.designation,
+          designationNameSnapshot: deployment.designationNameSnapshot,
+          supervisor: deployment.supervisor || null,
+          supervisorNameSnapshot: deployment.supervisorNameSnapshot || '',
+          date: targetDate,
+          dutyIn: sIn,
+          inEvent: evIn._id,
+          inLocation: { status: 'NOT_PROVIDED' },
+          dutyOut: sOut,
+          outEvent: evOut._id,
+          outLocation: { status: 'NOT_PROVIDED' },
+          lunchMinutes: 0,
+          onLunch: false,
+          workedMinutes: 480,
+          status: 'DUTY_COMPLETED',
+          remarks: `${justification} (${label})`,
+        }], { session: dbSession });
+        return created;
+      };
+
+      const sess1 = await upsertSession(existingSessions[0] || null, s1In, s1Out, 'Session 1');
+      await upsertSession(existingSessions[1] || null, s2In, s2Out, 'Session 2');
+
+      if (existingSessions.length > 2) {
+        await AttendanceSession.deleteMany(
+          { _id: { $in: existingSessions.slice(2).map((s) => s._id) } },
+          { session: dbSession }
+        );
+      }
+
+      await AttendanceAuditLog.create([{
+        firm: deployment.firm,
+        firmNameSnapshot: deployment.firmNameSnapshot,
+        worker: worker._id,
+        workerCodeSnapshot: worker.workerCode,
+        workerNameSnapshot: worker.fullName,
+        entityType: 'ATTENDANCE_SESSION',
+        entityId: sess1._id,
+        action: 'CORRECTION',
+        previousValue: existingSessions.length ? { date: targetDate, sessions: existingSessions.length } : null,
+        newValue: { date: targetDate, status: 'DOUBLE_PRESENT', workedMinutes: 960 },
+        reason: justification,
+        performedBy: actor._id,
+        performedByName: actor.name || 'Admin',
+        performedByRole: actor.role,
+      }], { session: dbSession });
+
+      return { session: sess1 };
+    }
 
     // Bind an existing session to the requested worker, date and authorized deployment before writing anything.
     let session = null;
@@ -1242,7 +1372,7 @@ export async function recordBulkDayAttendance(user, payload = {}) {
   const dutyOutHalfDate = new Date(`${date}T12:00:00+05:30`);
 
   const validRecords = records.filter(
-    (item) => item && item.workerId && ['P', 'HD', 'A'].includes(item.status)
+    (item) => item && item.workerId && ['P', '2P', 'HD', 'A'].includes(item.status)
   );
 
   if (validRecords.length === 0) {
@@ -1259,7 +1389,15 @@ export async function recordBulkDayAttendance(user, payload = {}) {
   ]);
 
   const workerMap = new Map(workers.map((w) => [String(w._id), w]));
-  const existingSessionsMap = new Map(existingSessions.map((s) => [String(s.worker), s]));
+  const existingSessionsByWorker = new Map();
+  for (const s of existingSessions) {
+    const k = String(s.worker);
+    if (!existingSessionsByWorker.has(k)) existingSessionsByWorker.set(k, []);
+    existingSessionsByWorker.get(k).push(s);
+  }
+  const existingSessionsMap = new Map(
+    [...existingSessionsByWorker.entries()].map(([k, list]) => [k, list[0]])
+  );
 
   const deploymentsByWorker = new Map();
   for (const dep of allDeployments) {
@@ -1294,8 +1432,153 @@ export async function recordBulkDayAttendance(user, payload = {}) {
     const deployment = getDeploymentForWorker(String(workerId));
     if (!deployment) continue;
 
-    const existingSession = existingSessionsMap.get(String(worker._id));
+    const existingList = existingSessionsByWorker.get(String(worker._id)) || [];
+    const existingSession = existingList[0] || null;
     const sessionId = existingSession ? existingSession._id : new mongoose.Types.ObjectId();
+
+    if (status === '2P') {
+      const s1In = dutyInDate;
+      const s1Out = new Date(s1In.getTime() + 480 * 60 * 1000);
+      const s2In = s1Out;
+      const s2Out = new Date(s2In.getTime() + 480 * 60 * 1000);
+
+      for (const [idx, [sIn, sOut]] of [[s1In, s1Out], [s2In, s2Out]].entries()) {
+        const targetSess = existingList[idx] || null;
+        const targetSessId = targetSess ? targetSess._id : new mongoose.Types.ObjectId();
+        const evInId = new mongoose.Types.ObjectId();
+        const evOutId = new mongoose.Types.ObjectId();
+
+        eventsToInsert.push(
+          {
+            _id: evInId,
+            sessionId: targetSessId,
+            worker: worker._id,
+            workerCodeSnapshot: worker.workerCode,
+            workerNameSnapshot: worker.fullName,
+            firm: deployment.firm,
+            firmNameSnapshot: deployment.firmNameSnapshot || firm.name,
+            workLocation: deployment.workLocation,
+            workLocationNameSnapshot: deployment.workLocationNameSnapshot || 'Main Shed',
+            designation: deployment.designation,
+            designationNameSnapshot: deployment.designationNameSnapshot || 'Worker',
+            supervisor: deployment.supervisor || null,
+            supervisorNameSnapshot: deployment.supervisorNameSnapshot || '',
+            eventType: 'DUTY_IN',
+            timestamp: sIn,
+            attendanceDate: date,
+            source: 'CORRECTION',
+            location: { status: 'NOT_PROVIDED' },
+            remarks: `${reason} (2P Session ${idx + 1})`,
+            recordedBy: user._id,
+            createdAt: now,
+            updatedAt: now,
+          },
+          {
+            _id: evOutId,
+            sessionId: targetSessId,
+            worker: worker._id,
+            workerCodeSnapshot: worker.workerCode,
+            workerNameSnapshot: worker.fullName,
+            firm: deployment.firm,
+            firmNameSnapshot: deployment.firmNameSnapshot || firm.name,
+            workLocation: deployment.workLocation,
+            workLocationNameSnapshot: deployment.workLocationNameSnapshot || 'Main Shed',
+            designation: deployment.designation,
+            designationNameSnapshot: deployment.designationNameSnapshot || 'Worker',
+            supervisor: deployment.supervisor || null,
+            supervisorNameSnapshot: deployment.supervisorNameSnapshot || '',
+            eventType: 'DUTY_OUT',
+            timestamp: sOut,
+            attendanceDate: date,
+            source: 'CORRECTION',
+            location: { status: 'NOT_PROVIDED' },
+            remarks: `${reason} (2P Session ${idx + 1})`,
+            recordedBy: user._id,
+            createdAt: now,
+            updatedAt: now,
+          }
+        );
+
+        if (targetSess) {
+          sessionBulkOps.push({
+            updateOne: {
+              filter: { _id: targetSessId },
+              update: {
+                $set: {
+                  workLocation: deployment.workLocation,
+                  workLocationNameSnapshot: deployment.workLocationNameSnapshot || 'Main Shed',
+                  designation: deployment.designation,
+                  designationNameSnapshot: deployment.designationNameSnapshot || 'Worker',
+                  supervisor: deployment.supervisor || null,
+                  supervisorNameSnapshot: deployment.supervisorNameSnapshot || '',
+                  dutyIn: sIn,
+                  inEvent: evInId,
+                  dutyOut: sOut,
+                  outEvent: evOutId,
+                  workedMinutes: 480,
+                  lunchMinutes: 0,
+                  onLunch: false,
+                  status: 'DUTY_COMPLETED',
+                  remarks: `${reason} (2P Session ${idx + 1})`,
+                  updatedAt: now,
+                },
+                $inc: { __v: 1 },
+              },
+            },
+          });
+        } else {
+          sessionBulkOps.push({
+            insertOne: {
+              document: {
+                _id: targetSessId,
+                worker: worker._id,
+                workerCodeSnapshot: worker.workerCode,
+                workerNameSnapshot: worker.fullName,
+                firm: deployment.firm,
+                firmNameSnapshot: deployment.firmNameSnapshot || firm.name,
+                workLocation: deployment.workLocation,
+                workLocationNameSnapshot: deployment.workLocationNameSnapshot || 'Main Shed',
+                designation: deployment.designation,
+                designationNameSnapshot: deployment.designationNameSnapshot || 'Worker',
+                supervisor: deployment.supervisor || null,
+                supervisorNameSnapshot: deployment.supervisorNameSnapshot || '',
+                date,
+                dutyIn: sIn,
+                inEvent: evInId,
+                dutyOut: sOut,
+                outEvent: evOutId,
+                lunchMinutes: 0,
+                workedMinutes: 480,
+                status: 'DUTY_COMPLETED',
+                remarks: `${reason} (2P Session ${idx + 1})`,
+                createdAt: now,
+                updatedAt: now,
+                __v: 0,
+              },
+            },
+          });
+        }
+      }
+
+      if (existingList.length > 2) {
+        sessionBulkOps.push({
+          deleteMany: {
+            filter: { _id: { $in: existingList.slice(2).map((s) => s._id) } },
+          },
+        });
+      }
+
+      updatedCount++;
+      continue;
+    }
+
+    if (existingList.length > 1) {
+      sessionBulkOps.push({
+        deleteMany: {
+          filter: { _id: { $in: existingList.slice(1).map((s) => s._id) } },
+        },
+      });
+    }
 
     // Handle ABSENT (A) explicitly in AttendanceSession
     if (status === 'A') {
