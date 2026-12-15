@@ -10,9 +10,6 @@ export function canAccessModule(user, module) {
 
   // If user has allowedModules configured, respect it strictly for all users, including admin/developer
   if (Array.isArray(user.allowedModules)) {
-    if (module === 'performance' && ['admin', 'developer', 'farm_incharge', 'supervisor', 'office'].includes(user.role)) {
-      return true;
-    }
     return user.allowedModules.includes(module);
   }
 

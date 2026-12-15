@@ -11,11 +11,11 @@ export async function getUsers(req, res) {
     .sort({ createdAt: -1 })
     .lean();
 
-  const allLiveModules = ['diesel', 'transport', 'attendance', 'medicine', 'temperature'];
+  const allLiveModules = ['diesel', 'transport', 'attendance', 'performance', 'medicine', 'temperature'];
 
   const mapped = users.map((u) => {
     const isAdminOrDev = ['admin', 'developer'].includes(u.role);
-    const userModules = Array.isArray(u.allowedModules) && u.allowedModules.length
+    const userModules = Array.isArray(u.allowedModules)
       ? u.allowedModules
       : (isAdminOrDev ? allLiveModules : ['attendance']);
 
@@ -39,6 +39,8 @@ export async function getUsers(req, res) {
         attendance_admin_master: u.permissions?.attendance_admin_master ?? (isAdminOrDev ? true : false),
         temperature_entry: u.permissions?.temperature_entry ?? true,
         temperature_report: u.permissions?.temperature_report ?? (isAdminOrDev ? true : false),
+        temperature_weekly: u.permissions?.temperature_weekly ?? (isAdminOrDev ? true : false),
+        temperature_master: u.permissions?.temperature_master ?? (isAdminOrDev ? true : false),
         performance_comparison: u.permissions?.performance_comparison ?? (isAdminOrDev ? true : false),
         performance_salary_view: u.permissions?.performance_salary_view ?? (isAdminOrDev ? true : false),
       },
@@ -70,7 +72,7 @@ export async function createUser(req, res) {
   // If role template exists, merge defaults with request
   const roleDoc = await Role.findOne({ code: role, active: true }).lean();
 
-  const allowedModules = Array.isArray(req.body.allowedModules) && req.body.allowedModules.length
+  const allowedModules = Array.isArray(req.body.allowedModules)
     ? req.body.allowedModules
     : (roleDoc?.allowedModules || ['attendance']);
 
@@ -90,6 +92,8 @@ export async function createUser(req, res) {
     attendance_admin_master: req.body.permissions?.attendance_admin_master ?? roleDoc?.permissions?.attendance_admin_master ?? false,
     temperature_entry: req.body.permissions?.temperature_entry ?? roleDoc?.permissions?.temperature_entry ?? true,
     temperature_report: req.body.permissions?.temperature_report ?? roleDoc?.permissions?.temperature_report ?? false,
+    temperature_weekly: req.body.permissions?.temperature_weekly ?? roleDoc?.permissions?.temperature_weekly ?? false,
+    temperature_master: req.body.permissions?.temperature_master ?? roleDoc?.permissions?.temperature_master ?? false,
     performance_comparison: req.body.permissions?.performance_comparison ?? roleDoc?.permissions?.performance_comparison ?? false,
     performance_salary_view: req.body.permissions?.performance_salary_view ?? roleDoc?.permissions?.performance_salary_view ?? false,
   };
@@ -172,6 +176,8 @@ export async function updateUser(req, res) {
       attendance_admin_master: req.body.permissions.attendance_admin_master ?? user.permissions.attendance_admin_master,
       temperature_entry: req.body.permissions.temperature_entry ?? user.permissions.temperature_entry,
       temperature_report: req.body.permissions.temperature_report ?? user.permissions.temperature_report,
+      temperature_weekly: req.body.permissions.temperature_weekly ?? user.permissions.temperature_weekly,
+      temperature_master: req.body.permissions.temperature_master ?? user.permissions.temperature_master,
       performance_comparison: req.body.permissions.performance_comparison ?? user.permissions.performance_comparison,
       performance_salary_view: req.body.permissions.performance_salary_view ?? user.permissions.performance_salary_view,
     };

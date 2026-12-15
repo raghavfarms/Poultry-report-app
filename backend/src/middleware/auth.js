@@ -81,9 +81,6 @@ export function requireModuleAccess(module) {
     // If allowedModules is configured on the user, strictly enforce it for ALL roles including admin/developer
     if (Array.isArray(req.user?.allowedModules)) {
       if (req.user.allowedModules.includes(module)) return next();
-      if (module === 'performance' && ['admin', 'developer', 'farm_incharge', 'supervisor', 'office'].includes(req.user?.role)) {
-        return next();
-      }
       return res.status(403).json({ message: 'You do not have access to this report module.' });
     }
 

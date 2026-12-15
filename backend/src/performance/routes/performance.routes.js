@@ -23,12 +23,9 @@ import {
 
 const router = express.Router();
 
-// Middleware: Verify performance Tab 1 access - blocked for office view-only accounts
+// Middleware: Performance Tab 1 is available to any user with 'performance' module access
 function dailyAccessOnly(req, res, next) {
-  if (['admin', 'developer'].includes(req.user?.role) || req.user?.role !== 'office') {
-    return next();
-  }
-  return res.status(403).json({ message: 'Daily Worker Register access is not enabled for this account.' });
+  return next();
 }
 
 // Middleware: Verify performance Tab 2 (Workers & Salary) view permission
