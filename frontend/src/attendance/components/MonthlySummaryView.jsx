@@ -27,7 +27,7 @@ export default function MonthlySummaryView({
   setMonth: propSetMonth,
 }) {
   const { user } = useAuth();
-  const canEdit = ['admin', 'developer', 'office', 'supervisor', 'farm_incharge', 'security'].includes(user?.role);
+  const canEdit = ['admin', 'developer'].includes(user?.role);
   const [editingWorker, setEditingWorker] = useState(null);
   const [showBulkModal, setShowBulkModal] = useState(false);
   const [notice, setNotice] = useState('');
