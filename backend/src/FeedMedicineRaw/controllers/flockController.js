@@ -49,6 +49,7 @@ async function validateAndProcessPlacements({
   defaultPlacementDate,
   excludeFlockId = null,
   checkCapacity = true,
+  existingPlacements = [],
 }) {
   if (!Array.isArray(placements) || placements.length === 0) {
     return { error: 'At least one shed placement is required.', status: 400 };
@@ -88,9 +89,19 @@ async function validateAndProcessPlacements({
     }
   }
 
+  const existingByShed = new Map(
+    (existingPlacements || []).map((p) => [String(p.shed?._id || p.shed), p])
+  );
+
   let totalFemaleBirds = 0;
   let totalMaleBirds = 0;
   let totalBirds = 0;
+  let openingMortalityFemale = 0;
+  let openingMortalityMale = 0;
+  let openingMortalityTotal = 0;
+  let dailyMortalityFemale = 0;
+  let dailyMortalityMale = 0;
+  let dailyMortalityTotal = 0;
   let cumulativeMortalityFemale = 0;
   let cumulativeMortalityMale = 0;
   let cumulativeMortalityTotal = 0;
@@ -120,17 +131,25 @@ async function validateAndProcessPlacements({
       };
     }
 
-    const mortFemale = Math.max(0, Number(row.mortalityFemale) || 0);
-    const mortMale = Math.max(0, Number(row.mortalityMale) || 0);
+    const existingRow = existingByShed.get(sid);
+    const openFemale = Math.max(0, Number(row.openingMortalityFemale ?? row.mortalityFemale) || 0);
+    const openMale = Math.max(0, Number(row.openingMortalityMale ?? row.mortalityMale) || 0);
+    const openTotal = openFemale + openMale;
+    const dailyFemale = Math.max(0, Number(existingRow?.dailyMortalityFemale) || 0);
+    const dailyMale = Math.max(0, Number(existingRow?.dailyMortalityMale) || 0);
+    const dailyTotal = dailyFemale + dailyMale;
+    const mortFemale = openFemale + dailyFemale;
+    const mortMale = openMale + dailyMale;
+
     if (mortFemale > female) {
       return {
-        error: `Shed "${shedDoc.name}": Female mortality (${mortFemale}) cannot exceed initial female birds (${female}).`,
+        error: `Shed "${shedDoc.name}": Cumulative female mortality (${mortFemale}) cannot exceed initial female birds (${female}).`,
         status: 400,
       };
     }
     if (mortMale > male) {
       return {
-        error: `Shed "${shedDoc.name}": Male mortality (${mortMale}) cannot exceed initial male birds (${male}).`,
+        error: `Shed "${shedDoc.name}": Cumulative male mortality (${mortMale}) cannot exceed initial male birds (${male}).`,
         status: 400,
       };
     }
@@ -155,6 +174,12 @@ async function validateAndProcessPlacements({
     totalFemaleBirds += female;
     totalMaleBirds += male;
     totalBirds += rowTotal;
+    openingMortalityFemale += openFemale;
+    openingMortalityMale += openMale;
+    openingMortalityTotal += openTotal;
+    dailyMortalityFemale += dailyFemale;
+    dailyMortalityMale += dailyMale;
+    dailyMortalityTotal += dailyTotal;
     cumulativeMortalityFemale += mortFemale;
     cumulativeMortalityMale += mortMale;
     cumulativeMortalityTotal += mortTotal;
@@ -169,6 +194,12 @@ async function validateAndProcessPlacements({
       femaleBirds: female,
       maleBirds: male,
       totalBirds: rowTotal,
+      openingMortalityFemale: openFemale,
+      openingMortalityMale: openMale,
+      openingMortalityTotal: openTotal,
+      dailyMortalityFemale: dailyFemale,
+      dailyMortalityMale: dailyMale,
+      dailyMortalityTotal: dailyTotal,
       mortalityFemale: mortFemale,
       mortalityMale: mortMale,
       mortalityTotal: mortTotal,
@@ -184,6 +215,12 @@ async function validateAndProcessPlacements({
     totalFemaleBirds,
     totalMaleBirds,
     totalBirds,
+    openingMortalityFemale,
+    openingMortalityMale,
+    openingMortalityTotal,
+    dailyMortalityFemale,
+    dailyMortalityMale,
+    dailyMortalityTotal,
     cumulativeMortalityFemale,
     cumulativeMortalityMale,
     cumulativeMortalityTotal,
@@ -214,6 +251,8 @@ export async function createFlock(req, res) {
       placements = [],
       femaleBirds = 0,
       maleBirds = 0,
+      openingMortalityFemale,
+      openingMortalityMale,
       mortalityFemale = 0,
       mortalityMale = 0,
       notes = '',
@@ -271,18 +310,18 @@ export async function createFlock(req, res) {
     } else {
       const f = Math.max(0, Number(femaleBirds) || 0);
       const m = Math.max(0, Number(maleBirds) || 0);
-      const mf = Math.max(0, Number(mortalityFemale) || 0);
-      const mm = Math.max(0, Number(mortalityMale) || 0);
+      const openF = Math.max(0, Number(openingMortalityFemale ?? mortalityFemale) || 0);
+      const openM = Math.max(0, Number(openingMortalityMale ?? mortalityMale) || 0);
       if (f + m <= 0) {
         return res.status(400).json({
           success: false,
           message: 'Initial birds (Female + Male) must be greater than 0.',
         });
       }
-      if (mf > f || mm > m) {
+      if (openF > f || openM > m) {
         return res.status(400).json({
           success: false,
-          message: 'Cumulative mortality cannot exceed initial birds.',
+          message: 'Opening mortality cannot exceed initial birds.',
         });
       }
       validation = {
@@ -290,12 +329,18 @@ export async function createFlock(req, res) {
         totalFemaleBirds: f,
         totalMaleBirds: m,
         totalBirds: f + m,
-        cumulativeMortalityFemale: mf,
-        cumulativeMortalityMale: mm,
-        cumulativeMortalityTotal: mf + mm,
-        liveFemaleBirds: f - mf,
-        liveMaleBirds: m - mm,
-        liveTotalBirds: f + m - (mf + mm),
+        openingMortalityFemale: openF,
+        openingMortalityMale: openM,
+        openingMortalityTotal: openF + openM,
+        dailyMortalityFemale: 0,
+        dailyMortalityMale: 0,
+        dailyMortalityTotal: 0,
+        cumulativeMortalityFemale: openF,
+        cumulativeMortalityMale: openM,
+        cumulativeMortalityTotal: openF + openM,
+        liveFemaleBirds: f - openF,
+        liveMaleBirds: m - openM,
+        liveTotalBirds: f + m - (openF + openM),
       };
     }
 
@@ -321,6 +366,12 @@ export async function createFlock(req, res) {
       totalFemaleBirds: validation.totalFemaleBirds,
       totalMaleBirds: validation.totalMaleBirds,
       totalBirds: validation.totalBirds,
+      openingMortalityFemale: validation.openingMortalityFemale,
+      openingMortalityMale: validation.openingMortalityMale,
+      openingMortalityTotal: validation.openingMortalityTotal,
+      dailyMortalityFemale: validation.dailyMortalityFemale,
+      dailyMortalityMale: validation.dailyMortalityMale,
+      dailyMortalityTotal: validation.dailyMortalityTotal,
       cumulativeMortalityFemale: validation.cumulativeMortalityFemale,
       cumulativeMortalityMale: validation.cumulativeMortalityMale,
       cumulativeMortalityTotal: validation.cumulativeMortalityTotal,
@@ -439,6 +490,8 @@ export async function updateFlock(req, res) {
       placements,
       femaleBirds,
       maleBirds,
+      openingMortalityFemale,
+      openingMortalityMale,
       mortalityFemale,
       mortalityMale,
       notes,
@@ -506,6 +559,7 @@ export async function updateFlock(req, res) {
         defaultPlacementDate: nextStartDate,
         excludeFlockId: flock._id,
         checkCapacity: nextStatus === 'Active',
+        existingPlacements: flock.placements,
       });
       if (validation.error) {
         return res.status(validation.status).json({ success: false, message: validation.error });
@@ -514,17 +568,52 @@ export async function updateFlock(req, res) {
       flock.totalFemaleBirds = validation.totalFemaleBirds;
       flock.totalMaleBirds = validation.totalMaleBirds;
       flock.totalBirds = validation.totalBirds;
+      flock.openingMortalityFemale = validation.openingMortalityFemale;
+      flock.openingMortalityMale = validation.openingMortalityMale;
+      flock.openingMortalityTotal = validation.openingMortalityTotal;
+      flock.dailyMortalityFemale = validation.dailyMortalityFemale;
+      flock.dailyMortalityMale = validation.dailyMortalityMale;
+      flock.dailyMortalityTotal = validation.dailyMortalityTotal;
       flock.cumulativeMortalityFemale = validation.cumulativeMortalityFemale;
       flock.cumulativeMortalityMale = validation.cumulativeMortalityMale;
       flock.cumulativeMortalityTotal = validation.cumulativeMortalityTotal;
       flock.liveFemaleBirds = validation.liveFemaleBirds;
       flock.liveMaleBirds = validation.liveMaleBirds;
       flock.liveTotalBirds = validation.liveTotalBirds;
-    } else if (femaleBirds !== undefined || maleBirds !== undefined || mortalityFemale !== undefined || mortalityMale !== undefined) {
+    } else if (
+      femaleBirds !== undefined ||
+      maleBirds !== undefined ||
+      openingMortalityFemale !== undefined ||
+      openingMortalityMale !== undefined ||
+      mortalityFemale !== undefined ||
+      mortalityMale !== undefined
+    ) {
       const f = femaleBirds !== undefined ? Math.max(0, Number(femaleBirds) || 0) : flock.totalFemaleBirds || 0;
       const m = maleBirds !== undefined ? Math.max(0, Number(maleBirds) || 0) : flock.totalMaleBirds || 0;
-      const mf = mortalityFemale !== undefined ? Math.max(0, Number(mortalityFemale) || 0) : flock.cumulativeMortalityFemale || 0;
-      const mm = mortalityMale !== undefined ? Math.max(0, Number(mortalityMale) || 0) : flock.cumulativeMortalityMale || 0;
+      const df = Math.max(0, Number(flock.dailyMortalityFemale) || 0);
+      const dm = Math.max(0, Number(flock.dailyMortalityMale) || 0);
+      const fallbackOpenF =
+        flock.openingMortalityFemale !== undefined
+          ? Number(flock.openingMortalityFemale) || 0
+          : Math.max(0, (Number(flock.cumulativeMortalityFemale) || 0) - df);
+      const fallbackOpenM =
+        flock.openingMortalityMale !== undefined
+          ? Number(flock.openingMortalityMale) || 0
+          : Math.max(0, (Number(flock.cumulativeMortalityMale) || 0) - dm);
+      const openF =
+        openingMortalityFemale !== undefined
+          ? Math.max(0, Number(openingMortalityFemale) || 0)
+          : mortalityFemale !== undefined
+            ? Math.max(0, Number(mortalityFemale) || 0)
+            : fallbackOpenF;
+      const openM =
+        openingMortalityMale !== undefined
+          ? Math.max(0, Number(openingMortalityMale) || 0)
+          : mortalityMale !== undefined
+            ? Math.max(0, Number(mortalityMale) || 0)
+            : fallbackOpenM;
+      const mf = openF + df;
+      const mm = openM + dm;
       if (f + m <= 0) {
         return res.status(400).json({
           success: false,
@@ -541,6 +630,12 @@ export async function updateFlock(req, res) {
       flock.totalFemaleBirds = f;
       flock.totalMaleBirds = m;
       flock.totalBirds = f + m;
+      flock.openingMortalityFemale = openF;
+      flock.openingMortalityMale = openM;
+      flock.openingMortalityTotal = openF + openM;
+      flock.dailyMortalityFemale = df;
+      flock.dailyMortalityMale = dm;
+      flock.dailyMortalityTotal = df + dm;
       flock.cumulativeMortalityFemale = mf;
       flock.cumulativeMortalityMale = mm;
       flock.cumulativeMortalityTotal = mf + mm;
@@ -741,6 +836,12 @@ export async function shiftBrToBp(req, res) {
       totalFemaleBirds: validation.totalFemaleBirds,
       totalMaleBirds: validation.totalMaleBirds,
       totalBirds: validation.totalBirds,
+      openingMortalityFemale: validation.openingMortalityFemale,
+      openingMortalityMale: validation.openingMortalityMale,
+      openingMortalityTotal: validation.openingMortalityTotal,
+      dailyMortalityFemale: validation.dailyMortalityFemale,
+      dailyMortalityMale: validation.dailyMortalityMale,
+      dailyMortalityTotal: validation.dailyMortalityTotal,
       cumulativeMortalityFemale: validation.cumulativeMortalityFemale,
       cumulativeMortalityMale: validation.cumulativeMortalityMale,
       cumulativeMortalityTotal: validation.cumulativeMortalityTotal,

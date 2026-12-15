@@ -8,7 +8,7 @@ const placementSchema = new mongoose.Schema(
       ref: 'Shed',
       required: [true, 'Shed is required'],
     },
-    farm: {
+    farm: {             
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Firm',
       default: null,
@@ -34,6 +34,39 @@ const placementSchema = new mongoose.Schema(
       min: 0,
       default: 0,
     },
+
+    openingMortalityFemale:{
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    openingMortalityMale:{
+      type:Number,
+      min:0,
+      default:0,
+    },
+    openingMortalityTotal:{
+      type:Number,
+      min:0,
+      default:0,
+    },
+        dailyMortalityFemale:{
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    dailyMortalityMale:{
+      type:Number,
+      min:0,
+      default:0,
+    },
+    dailyMortalityTotal:{
+      type:Number,
+      min:0,
+      default:0,
+    },
+
+
     // Cumulative Mortality in this shed
     mortalityFemale: {
       type: Number,
@@ -143,6 +176,37 @@ const flockSchema = new mongoose.Schema(
       min: 0,
       default: 0,
     },
+     openingMortalityFemale:{
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    openingMortalityMale:{
+      type:Number,
+      min:0,
+      default:0,
+    },
+    openingMortalityTotal:{
+      type:Number,
+      min:0,
+      default:0,
+    },
+        dailyMortalityFemale:{
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    dailyMortalityMale:{
+      type:Number,
+      min:0,
+      default:0,
+    },
+    dailyMortalityTotal:{
+      type:Number,
+      min:0,
+      default:0,
+    },
+
     // 10. Cumulative Mortality Totals across all sheds
     cumulativeMortalityFemale: {
       type: Number,

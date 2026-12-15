@@ -55,6 +55,8 @@ function createEmptyPlacementRow(defaultDate, defaultFarm = 'Raghav') {
     maleBirds: '',
     mortalityFemale: '',
     mortalityMale: '',
+    dailyMortalityFemale: 0,
+    dailyMortalityMale: 0,
     notes: '',
   };
 }
@@ -220,10 +222,14 @@ export default function FeedFlocksTab({
     return list;
   }, [farmFlocks, statusFilter, stageFilter, flockSearch]);
 
-  // Modal Totals & Per-Row Validation (Capacity + Mortality <= Initial)
+  // Modal Totals & Per-Row Validation (Capacity + Opening + Daily Mortality <= Initial)
   const modalTotals = useMemo(() => {
     let initialFemale = 0;
     let initialMale = 0;
+    let openingMortFemale = 0;
+    let openingMortMale = 0;
+    let dailyMortFemale = 0;
+    let dailyMortMale = 0;
     let mortFemale = 0;
     let mortMale = 0;
     let hasError = false;
@@ -233,8 +239,12 @@ export default function FeedFlocksTab({
       const m = Math.max(0, Number(row.maleBirds) || 0);
       const rowInitialTotal = f + m;
 
-      const mf = Math.max(0, Number(row.mortalityFemale) || 0);
-      const mm = Math.max(0, Number(row.mortalityMale) || 0);
+      const openF = Math.max(0, Number(row.mortalityFemale) || 0);
+      const openM = Math.max(0, Number(row.mortalityMale) || 0);
+      const dailyF = Math.max(0, Number(row.dailyMortalityFemale) || 0);
+      const dailyM = Math.max(0, Number(row.dailyMortalityMale) || 0);
+      const mf = openF + dailyF;
+      const mm = openM + dailyM;
       const rowMortTotal = mf + mm;
 
       const liveF = Math.max(0, f - mf);
@@ -243,6 +253,10 @@ export default function FeedFlocksTab({
 
       initialFemale += f;
       initialMale += m;
+      openingMortFemale += openF;
+      openingMortMale += openM;
+      dailyMortFemale += dailyF;
+      dailyMortMale += dailyM;
       mortFemale += mf;
       mortMale += mm;
 
@@ -258,6 +272,7 @@ export default function FeedFlocksTab({
 
       return {
         rowInitialTotal,
+        rowDailyTotal: dailyF + dailyM,
         rowMortTotal,
         rowLiveTotal,
         shedObj,
@@ -271,6 +286,8 @@ export default function FeedFlocksTab({
     });
 
     const initialTotal = initialFemale + initialMale;
+    const openingMortTotal = openingMortFemale + openingMortMale;
+    const dailyMortTotal = dailyMortFemale + dailyMortMale;
     const mortTotal = mortFemale + mortMale;
     const liveTotal = Math.max(0, initialTotal - mortTotal);
 
@@ -278,6 +295,12 @@ export default function FeedFlocksTab({
       initialFemale,
       initialMale,
       initialTotal,
+      openingMortFemale,
+      openingMortMale,
+      openingMortTotal,
+      dailyMortFemale,
+      dailyMortMale,
+      dailyMortTotal,
       mortFemale,
       mortMale,
       mortTotal,
@@ -332,26 +355,52 @@ export default function FeedFlocksTab({
             const shedId = p.shed?._id || p.shed || '';
             const shedObj = allActiveShedMap.get(String(shedId));
             const pFarmName = p.farm?.name || shedObj?.farm?.name || flock.farm?.name || selectedFarm;
+            const dailyF = Number(p.dailyMortalityFemale) || 0;
+            const dailyM = Number(p.dailyMortalityMale) || 0;
+            const openF =
+              p.openingMortalityFemale !== undefined
+                ? Number(p.openingMortalityFemale) || 0
+                : Math.max(0, (Number(p.mortalityFemale) || 0) - dailyF);
+            const openM =
+              p.openingMortalityMale !== undefined
+                ? Number(p.openingMortalityMale) || 0
+                : Math.max(0, (Number(p.mortalityMale) || 0) - dailyM);
             return {
               farm: getShortFarmLabel(pFarmName),
               shed: shedId,
               placementDate: p.placementDate ? p.placementDate.slice(0, 10) : pDate,
               femaleBirds: p.femaleBirds ?? 0,
               maleBirds: p.maleBirds ?? 0,
-              mortalityFemale: p.mortalityFemale ?? 0,
-              mortalityMale: p.mortalityMale ?? 0,
+              mortalityFemale: openF,
+              mortalityMale: openM,
+              dailyMortalityFemale: dailyF,
+              dailyMortalityMale: dailyM,
               notes: p.notes || '',
             };
           })
-        : [
-            {
-              ...createEmptyPlacementRow(pDate, selectedFarm),
-              femaleBirds: flock.totalFemaleBirds ?? 0,
-              maleBirds: flock.totalMaleBirds ?? 0,
-              mortalityFemale: flock.cumulativeMortalityFemale ?? 0,
-              mortalityMale: flock.cumulativeMortalityMale ?? 0,
-            },
-          ]
+        : (() => {
+            const dailyF = Number(flock.dailyMortalityFemale) || 0;
+            const dailyM = Number(flock.dailyMortalityMale) || 0;
+            const openF =
+              flock.openingMortalityFemale !== undefined
+                ? Number(flock.openingMortalityFemale) || 0
+                : Math.max(0, (Number(flock.cumulativeMortalityFemale) || 0) - dailyF);
+            const openM =
+              flock.openingMortalityMale !== undefined
+                ? Number(flock.openingMortalityMale) || 0
+                : Math.max(0, (Number(flock.cumulativeMortalityMale) || 0) - dailyM);
+            return [
+              {
+                ...createEmptyPlacementRow(pDate, selectedFarm),
+                femaleBirds: flock.totalFemaleBirds ?? 0,
+                maleBirds: flock.totalMaleBirds ?? 0,
+                mortalityFemale: openF,
+                mortalityMale: openM,
+                dailyMortalityFemale: dailyF,
+                dailyMortalityMale: dailyM,
+              },
+            ];
+          })()
     );
     setErrorMsg('');
     setIsModalOpen(true);
@@ -446,8 +495,8 @@ export default function FeedFlocksTab({
                 placementDate: p.placementDate || placementDate,
                 femaleBirds: Math.max(0, Number(p.femaleBirds) || 0),
                 maleBirds: Math.max(0, Number(p.maleBirds) || 0),
-                mortalityFemale: Math.max(0, Number(p.mortalityFemale) || 0),
-                mortalityMale: Math.max(0, Number(p.mortalityMale) || 0),
+                openingMortalityFemale: Math.max(0, Number(p.mortalityFemale) || 0),
+                openingMortalityMale: Math.max(0, Number(p.mortalityMale) || 0),
                 notes: p.notes?.trim() || '',
               })),
             }
@@ -455,8 +504,8 @@ export default function FeedFlocksTab({
               placements: [],
               femaleBirds: Math.max(0, Number(firstRow.femaleBirds) || 0),
               maleBirds: Math.max(0, Number(firstRow.maleBirds) || 0),
-              mortalityFemale: Math.max(0, Number(firstRow.mortalityFemale) || 0),
-              mortalityMale: Math.max(0, Number(firstRow.mortalityMale) || 0),
+              openingMortalityFemale: Math.max(0, Number(firstRow.mortalityFemale) || 0),
+              openingMortalityMale: Math.max(0, Number(firstRow.mortalityMale) || 0),
             }),
       };
 
@@ -625,8 +674,8 @@ export default function FeedFlocksTab({
           placementDate: shiftDate,
           femaleBirds: Math.max(0, Number(p.femaleBirds) || 0),
           maleBirds: Math.max(0, Number(p.maleBirds) || 0),
-          mortalityFemale: Math.max(0, Number(p.mortalityFemale) || 0),
-          mortalityMale: Math.max(0, Number(p.mortalityMale) || 0),
+          openingMortalityFemale: Math.max(0, Number(p.mortalityFemale) || 0),
+          openingMortalityMale: Math.max(0, Number(p.mortalityMale) || 0),
         })),
       });
 
@@ -1456,7 +1505,7 @@ export default function FeedFlocksTab({
                       <span>
                         {isMultiShedFlock
                           ? 'Multi-Shed Placements (BP)'
-                          : 'Flock Capacity (Initial Birds & Mortality)'}
+                          : 'Flock Capacity (Initial Birds & Opening Mortality)'}
                       </span>
                     </h4>
                     {isMultiShedFlock && (
@@ -1470,6 +1519,10 @@ export default function FeedFlocksTab({
                       </button>
                     )}
                   </div>
+
+                  <p className="text-[11px] text-slate-500">
+                    Opening Mort = birds already dead before go-live / DOA (leave 0 for new Day-1 chicks).
+                  </p>
 
                   {isMultiShedFlock && farmActiveSheds.length === 0 && (
                     <div className="p-2.5 bg-amber-50 border border-amber-200 text-amber-800 rounded-lg text-xs font-medium">
@@ -1568,86 +1621,90 @@ export default function FeedFlocksTab({
                             </div>
                           )}
 
-                          {/* Sub-row B: Init Female, Init Male, Mort F, Mort M, Live */}
-                          <div className="grid grid-cols-5 gap-2 items-end">
-                            <div>
-                              <label className="block text-[10px] font-bold text-pink-700 uppercase mb-0.5">
-                                Init Female
-                              </label>
-                              <input
-                                type="number"
-                                min="0"
-                                placeholder="0"
-                                value={row.femaleBirds}
-                                onChange={(e) =>
-                                  handleUpdatePlacementRow(idx, 'femaleBirds', e.target.value)
-                                }
-                                className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-medium text-slate-900 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
-                              />
+                          {/* Sub-row B: 2 rows so full labels fit cleanly */}
+                          <div className="space-y-2">
+                            <div className="grid grid-cols-2 gap-2.5 items-end">
+                              <div>
+                                <label className="block text-[10px] font-bold text-pink-700 uppercase mb-0.5">
+                                  Initial Female
+                                </label>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  placeholder="0"
+                                  value={row.femaleBirds}
+                                  onChange={(e) =>
+                                    handleUpdatePlacementRow(idx, 'femaleBirds', e.target.value)
+                                  }
+                                  className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-medium text-slate-900 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
+                                />
+                              </div>
+
+                              <div>
+                                <label className="block text-[10px] font-bold text-sky-700 uppercase mb-0.5">
+                                  Initial Male
+                                </label>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  placeholder="0"
+                                  value={row.maleBirds}
+                                  onChange={(e) =>
+                                    handleUpdatePlacementRow(idx, 'maleBirds', e.target.value)
+                                  }
+                                  className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-medium text-slate-900 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
+                                />
+                              </div>
                             </div>
 
-                            <div>
-                              <label className="block text-[10px] font-bold text-sky-700 uppercase mb-0.5">
-                                Init Male
-                              </label>
-                              <input
-                                type="number"
-                                min="0"
-                                placeholder="0"
-                                value={row.maleBirds}
-                                onChange={(e) =>
-                                  handleUpdatePlacementRow(idx, 'maleBirds', e.target.value)
-                                }
-                                className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-medium text-slate-900 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
-                              />
-                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+                              <div>
+                                <label className="block text-[10px] font-bold text-rose-700 uppercase mb-0.5">
+                                  Opening Mortality F
+                                </label>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  placeholder="0"
+                                  value={row.mortalityFemale}
+                                  onChange={(e) =>
+                                    handleUpdatePlacementRow(idx, 'mortalityFemale', e.target.value)
+                                  }
+                                  className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-medium text-slate-900 focus:ring-1 focus:ring-rose-500 focus:outline-none"
+                                />
+                              </div>
 
-                            <div>
-                              <label className="block text-[10px] font-bold text-rose-700 uppercase mb-0.5">
-                                Mort F
-                              </label>
-                              <input
-                                type="number"
-                                min="0"
-                                placeholder="0"
-                                value={row.mortalityFemale}
-                                onChange={(e) =>
-                                  handleUpdatePlacementRow(idx, 'mortalityFemale', e.target.value)
-                                }
-                                className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-medium text-slate-900 focus:ring-1 focus:ring-rose-500 focus:outline-none"
-                              />
-                            </div>
+                              <div>
+                                <label className="block text-[10px] font-bold text-rose-700 uppercase mb-0.5">
+                                  Opening Mortality M
+                                </label>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  placeholder="0"
+                                  value={row.mortalityMale}
+                                  onChange={(e) =>
+                                    handleUpdatePlacementRow(idx, 'mortalityMale', e.target.value)
+                                  }
+                                  className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-medium text-slate-900 focus:ring-1 focus:ring-rose-500 focus:outline-none"
+                                />
+                              </div>
 
-                            <div>
-                              <label className="block text-[10px] font-bold text-rose-700 uppercase mb-0.5">
-                                Mort M
-                              </label>
-                              <input
-                                type="number"
-                                min="0"
-                                placeholder="0"
-                                value={row.mortalityMale}
-                                onChange={(e) =>
-                                  handleUpdatePlacementRow(idx, 'mortalityMale', e.target.value)
-                                }
-                                className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-medium text-slate-900 focus:ring-1 focus:ring-rose-500 focus:outline-none"
-                              />
-                            </div>
-
-                            <div>
-                              <label className="block text-[10px] font-bold text-emerald-700 uppercase mb-0.5">
-                                Live
-                              </label>
-                              <input
-                                type="text"
-                                readOnly
-                                value={(check.rowLiveTotal || 0).toLocaleString()}
-                                className={`w-full h-8 px-2 border rounded-lg text-xs font-mono font-bold cursor-not-allowed ${
-                                  hasRowError
-                                    ? 'border-rose-300 bg-rose-100 text-rose-800'
-                                    : 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                                }`}
-                              />
+                              <div>
+                                <label className="block text-[10px] font-bold text-emerald-700 uppercase mb-0.5">
+                                  Live Birds
+                                </label>
+                                <input
+                                  type="text"
+                                  readOnly
+                                  value={(check.rowLiveTotal || 0).toLocaleString()}
+                                  className={`w-full h-8 px-2 border rounded-lg text-xs font-mono font-bold cursor-not-allowed ${
+                                    hasRowError
+                                      ? 'border-rose-300 bg-rose-100 text-rose-800'
+                                      : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                                  }`}
+                                />
+                              </div>
                             </div>
                           </div>
 
@@ -1660,7 +1717,12 @@ export default function FeedFlocksTab({
                           )}
                           {(check.mortExceedsFemale || check.mortExceedsMale) && (
                             <p className="text-[11px] font-semibold text-rose-700">
-                              ⚠ Cumulative mortality cannot exceed initial birds.
+                              ⚠ Total mortality (Opening + Daily) cannot exceed initial birds.
+                            </p>
+                          )}
+                          {check.rowDailyTotal > 0 && (
+                            <p className="text-[11px] font-medium text-slate-500">
+                              Daily Mortality recorded: <span className="font-mono font-semibold text-rose-700">{check.rowDailyTotal.toLocaleString()}</span> (F: {(Number(row.dailyMortalityFemale) || 0).toLocaleString()} / M: {(Number(row.dailyMortalityMale) || 0).toLocaleString()}) · Total Mort: <span className="font-mono font-semibold text-rose-700">{check.rowMortTotal.toLocaleString()}</span>
                             </p>
                           )}
                         </div>
@@ -1679,10 +1741,15 @@ export default function FeedFlocksTab({
                     {modalTotals.initialMale.toLocaleString()})
                   </span>
                   <span className="text-rose-700 font-mono">
-                    Mort: {modalTotals.mortTotal.toLocaleString()} (F:{' '}
-                    {modalTotals.mortFemale.toLocaleString()} / M:{' '}
-                    {modalTotals.mortMale.toLocaleString()})
+                    Open Mort: {modalTotals.openingMortTotal.toLocaleString()} (F:{' '}
+                    {modalTotals.openingMortFemale.toLocaleString()} / M:{' '}
+                    {modalTotals.openingMortMale.toLocaleString()})
                   </span>
+                  {modalTotals.dailyMortTotal > 0 && (
+                    <span className="text-slate-600 font-mono">
+                      Daily: {modalTotals.dailyMortTotal.toLocaleString()} · Total Mort: {modalTotals.mortTotal.toLocaleString()}
+                    </span>
+                  )}
                   <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 font-mono">
                     Live: {modalTotals.liveTotal.toLocaleString()} birds
                   </span>
@@ -1929,97 +1996,102 @@ export default function FeedFlocksTab({
                           )}
                         </div>
 
-                        <div className="grid grid-cols-5 gap-2 items-end">
-                          <div>
-                            <label className="block text-[10px] font-bold text-pink-700 uppercase mb-0.5">
-                              Init Female
-                            </label>
-                            <input
-                              type="number"
-                              min="0"
-                              placeholder="0"
-                              value={row.femaleBirds}
-                              onChange={(e) =>
-                                setShiftPlacements((prev) =>
-                                  prev.map((r, i) =>
-                                    i === idx ? { ...r, femaleBirds: e.target.value } : r
+                        <div className="space-y-2">
+                          <div className="grid grid-cols-2 gap-2.5 items-end">
+                            <div>
+                              <label className="block text-[10px] font-bold text-pink-700 uppercase mb-0.5">
+                                Initial Female
+                              </label>
+                              <input
+                                type="number"
+                                min="0"
+                                placeholder="0"
+                                value={row.femaleBirds}
+                                onChange={(e) =>
+                                  setShiftPlacements((prev) =>
+                                    prev.map((r, i) =>
+                                      i === idx ? { ...r, femaleBirds: e.target.value } : r
+                                    )
                                   )
-                                )
-                              }
-                              className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-medium text-slate-900"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-[10px] font-bold text-sky-700 uppercase mb-0.5">
-                              Init Male
-                            </label>
-                            <input
-                              type="number"
-                              min="0"
-                              placeholder="0"
-                              value={row.maleBirds}
-                              onChange={(e) =>
-                                setShiftPlacements((prev) =>
-                                  prev.map((r, i) =>
-                                    i === idx ? { ...r, maleBirds: e.target.value } : r
+                                }
+                                className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-medium text-slate-900"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10px] font-bold text-sky-700 uppercase mb-0.5">
+                                Initial Male
+                              </label>
+                              <input
+                                type="number"
+                                min="0"
+                                placeholder="0"
+                                value={row.maleBirds}
+                                onChange={(e) =>
+                                  setShiftPlacements((prev) =>
+                                    prev.map((r, i) =>
+                                      i === idx ? { ...r, maleBirds: e.target.value } : r
+                                    )
                                   )
-                                )
-                              }
-                              className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-medium text-slate-900"
-                            />
+                                }
+                                className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-medium text-slate-900"
+                              />
+                            </div>
                           </div>
-                          <div>
-                            <label className="block text-[10px] font-bold text-rose-700 uppercase mb-0.5">
-                              Mort F
-                            </label>
-                            <input
-                              type="number"
-                              min="0"
-                              placeholder="0"
-                              value={row.mortalityFemale}
-                              onChange={(e) =>
-                                setShiftPlacements((prev) =>
-                                  prev.map((r, i) =>
-                                    i === idx ? { ...r, mortalityFemale: e.target.value } : r
+
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+                            <div>
+                              <label className="block text-[10px] font-bold text-rose-700 uppercase mb-0.5">
+                                Shift Mortality F
+                              </label>
+                              <input
+                                type="number"
+                                min="0"
+                                placeholder="0"
+                                value={row.mortalityFemale}
+                                onChange={(e) =>
+                                  setShiftPlacements((prev) =>
+                                    prev.map((r, i) =>
+                                      i === idx ? { ...r, mortalityFemale: e.target.value } : r
+                                    )
                                   )
-                                )
-                              }
-                              className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-medium text-slate-900"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-[10px] font-bold text-rose-700 uppercase mb-0.5">
-                              Mort M
-                            </label>
-                            <input
-                              type="number"
-                              min="0"
-                              placeholder="0"
-                              value={row.mortalityMale}
-                              onChange={(e) =>
-                                setShiftPlacements((prev) =>
-                                  prev.map((r, i) =>
-                                    i === idx ? { ...r, mortalityMale: e.target.value } : r
+                                }
+                                className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-medium text-slate-900"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10px] font-bold text-rose-700 uppercase mb-0.5">
+                                Shift Mortality M
+                              </label>
+                              <input
+                                type="number"
+                                min="0"
+                                placeholder="0"
+                                value={row.mortalityMale}
+                                onChange={(e) =>
+                                  setShiftPlacements((prev) =>
+                                    prev.map((r, i) =>
+                                      i === idx ? { ...r, mortalityMale: e.target.value } : r
+                                    )
                                   )
-                                )
-                              }
-                              className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-medium text-slate-900"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-[10px] font-bold text-emerald-700 uppercase mb-0.5">
-                              Live
-                            </label>
-                            <input
-                              type="text"
-                              readOnly
-                              value={(check.rowLiveTotal || 0).toLocaleString()}
-                              className={`w-full h-8 px-2 border rounded-lg text-xs font-mono font-bold cursor-not-allowed ${
-                                check.overCapacity || check.mortExceeds
-                                  ? 'border-rose-300 bg-rose-100 text-rose-800'
-                                  : 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                              }`}
-                            />
+                                }
+                                className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-medium text-slate-900"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10px] font-bold text-emerald-700 uppercase mb-0.5">
+                                Live Birds
+                              </label>
+                              <input
+                                type="text"
+                                readOnly
+                                value={(check.rowLiveTotal || 0).toLocaleString()}
+                                className={`w-full h-8 px-2 border rounded-lg text-xs font-mono font-bold cursor-not-allowed ${
+                                  check.overCapacity || check.mortExceeds
+                                    ? 'border-rose-300 bg-rose-100 text-rose-800'
+                                    : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                                }`}
+                              />
+                            </div>
                           </div>
                         </div>
 
