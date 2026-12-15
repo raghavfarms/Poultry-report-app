@@ -19,7 +19,6 @@ export default function AttendanceAdminPage() {
   const [firms, setFirms] = useState([]);
   const [firmId, setFirmId] = useState('');
   const [tab, setTab] = useState('workers');
-  const [capacityData, setCapacityData] = useState(null);
   const [loadingFirms, setLoadingFirms] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -53,17 +52,6 @@ export default function AttendanceAdminPage() {
       .catch((err) => setError(err.message || 'Failed to load firms.'))
       .finally(() => setLoadingFirms(false));
   }, []);
-
-  // Load firm bird capacity summary (Attendance Master only)
-  useEffect(() => {
-    if (!firmId || !hasAttendanceMaster) {
-      setCapacityData(null);
-      return;
-    }
-    api(attendancePath('capacity', { firmId }))
-      .then((data) => setCapacityData(data))
-      .catch(() => setCapacityData(null));
-  }, [firmId, revision, hasAttendanceMaster]);
 
   const handleChanged = (message) => {
     setNotice(message);
@@ -132,44 +120,6 @@ export default function AttendanceAdminPage() {
       {notice && (
         <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-800 shadow-2xs">
           ✓ {notice}
-        </div>
-      )}
-
-      {/* Bird Capacity Summary Widget (Farms Only - Attendance Master) */}
-      {hasAttendanceMaster && capacityData?.firms?.[0] && activeFirm?.code !== 'OFFICE' && (
-        <div className="rounded-2xl border border-emerald-100 bg-gradient-to-r from-emerald-50/70 to-cyan-50/40 p-4 shadow-2xs">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <div>
-              <p className="text-xs font-bold uppercase tracking-wider text-emerald-800">
-                {activeFirm?.name} · Shed Capacity Summary
-              </p>
-              <div className="mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-1">
-                <span className="text-2xl font-black text-slate-900">
-                  {capacityData.firms[0].birdCapacity?.total?.toLocaleString('en-IN') || 0}
-                  <span className="ml-1 text-xs font-normal text-slate-500">total birds</span>
-                </span>
-                <span className="text-sm font-medium text-slate-600">
-                  Male: {capacityData.firms[0].birdCapacity?.male?.toLocaleString('en-IN') || 0}
-                </span>
-                <span className="text-sm font-medium text-slate-600">
-                  Female: {capacityData.firms[0].birdCapacity?.female?.toLocaleString('en-IN') || 0}
-                </span>
-              </div>
-            </div>
-            <div className="text-left sm:text-right text-xs text-slate-500 border-t border-emerald-200/50 pt-2 sm:border-0 sm:pt-0">
-              <p>
-                <span className="font-semibold text-slate-700">
-                  {capacityData.firms[0].shedCount}
-                </span>{' '}
-                active sheds ({capacityData.firms[0].configuredSheds} configured)
-              </p>
-              {!capacityData.firms[0].capacityComplete && (
-                <p className="mt-0.5 font-medium text-amber-700">
-                  ⚠️ {capacityData.firms[0].unconfiguredSheds} shed(s) missing capacity
-                </p>
-              )}
-            </div>
-          </div>
         </div>
       )}
 
