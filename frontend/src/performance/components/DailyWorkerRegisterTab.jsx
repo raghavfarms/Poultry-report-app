@@ -5,6 +5,7 @@ import {
   toggleLateDutyRecords,
 } from '../services/performanceApi.js';
 import { Spinner, Alert } from '../../components/Ui.jsx';
+import { useAuth } from '../../context/AuthContext.jsx';
 
 function getTodayIST() {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
@@ -14,6 +15,16 @@ function shiftDateStr(dateStr, deltaDays) {
   const [y, m, d] = String(dateStr || getTodayIST()).split('-').map(Number);
   const dt = new Date(Date.UTC(y, (m || 1) - 1, (d || 1) + deltaDays));
   return dt.toISOString().slice(0, 10);
+}
+
+function getYesterdayIST() {
+  return shiftDateStr(getTodayIST(), -1);
+}
+
+function formatDisplayDate(dateStr) {
+  const [y, m, d] = String(dateStr || '').split('-');
+  if (!y || !m || !d) return dateStr;
+  return `${d}-${m}-${y}`;
 }
 
 const DEFAULT_ISSUE_OPTIONS = [
@@ -40,7 +51,29 @@ const DEFAULT_ISSUE_OPTIONS = [
 ];
 
 export default function DailyWorkerRegisterTab({ firms, selectedFirmId, onFirmChange, refreshKey }) {
-  const [date, setDate] = useState(getTodayIST());
+  const { user } = useAuth();
+  const isAdminOrDev = ['admin', 'developer'].includes(user?.role);
+
+  const [yesterdayIST, setYesterdayIST] = useState(getYesterdayIST);
+  const [date, setDate] = useState(getYesterdayIST);
+  const effectiveDate = isAdminOrDev ? date : yesterdayIST;
+
+  useEffect(() => {
+    const syncYesterday = () => {
+      const nextYesterday = getYesterdayIST();
+      setYesterdayIST((prev) => (prev === nextYesterday ? prev : nextYesterday));
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') syncYesterday();
+    };
+    window.addEventListener('focus', syncYesterday);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('focus', syncYesterday);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, []);
+
   const [search, setSearch] = useState('');
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -82,7 +115,7 @@ export default function DailyWorkerRegisterTab({ firms, selectedFirmId, onFirmCh
     setLoading(true);
     setError('');
     try {
-      const res = await getDailyWorkerRegister({ firmId: selectedFirmId, date });
+      const res = await getDailyWorkerRegister({ firmId: selectedFirmId, date: effectiveDate });
       setData(res);
       initDraftsFromWorkers(res.workers || []);
       setExpandedWorkerId(null);
@@ -98,11 +131,11 @@ export default function DailyWorkerRegisterTab({ firms, selectedFirmId, onFirmCh
 
   useEffect(() => {
     setVisibleCount(25);
-  }, [selectedFirmId, date, search]);
+  }, [selectedFirmId, effectiveDate, search]);
 
   useEffect(() => {
     fetchRegister();
-  }, [selectedFirmId, date, refreshKey]);
+  }, [selectedFirmId, effectiveDate, refreshKey]);
 
   const filteredWorkers = useMemo(() => {
     const list = data?.workers || [];
@@ -153,7 +186,7 @@ export default function DailyWorkerRegisterTab({ firms, selectedFirmId, onFirmCh
     if (status === 'NO_ISSUE') {
       if (worker.hasApprovedPenalty) {
         setError(
-          `Cannot change ${worker.workerName} to No Issue because an approved penalty already exists for ${date}.`
+          `Cannot change ${worker.workerName} to No Issue because an approved penalty already exists for ${effectiveDate}.`
         );
         return;
       }
@@ -254,7 +287,7 @@ export default function DailyWorkerRegisterTab({ firms, selectedFirmId, onFirmCh
     try {
       const res = await saveDailyWorkerRegister({
         firmId: selectedFirmId,
-        date,
+        date: effectiveDate,
         entries: entriesToSave,
       });
       setSuccess(res.message || `Saved ${res.savedCount} worker record(s).`);
@@ -274,7 +307,7 @@ export default function DailyWorkerRegisterTab({ firms, selectedFirmId, onFirmCh
     try {
       const res = await toggleLateDutyRecords({
         firmId: selectedFirmId,
-        dutyDate: date,
+        dutyDate: effectiveDate,
         workerIds: lateDutySelected,
         active,
       });
@@ -313,37 +346,53 @@ export default function DailyWorkerRegisterTab({ firms, selectedFirmId, onFirmCh
               ))}
             </select>
 
-            <div className="flex items-center gap-1 flex-1 sm:flex-none">
-              <button
-                type="button"
-                onClick={() => setDate((prev) => shiftDateStr(prev, -1))}
-                className="h-8 w-8 flex items-center justify-center rounded-lg bg-white/15 border border-white/25 text-xs font-bold text-white hover:bg-white/25 cursor-pointer shrink-0"
-                title="Previous Day"
+            {isAdminOrDev ? (
+              <div className="flex items-center gap-1 flex-1 sm:flex-none">
+                <button
+                  type="button"
+                  onClick={() => setDate((prev) => shiftDateStr(prev, -1))}
+                  className="h-8 w-8 flex items-center justify-center rounded-lg bg-white/15 border border-white/25 text-xs font-bold text-white hover:bg-white/25 cursor-pointer shrink-0"
+                  title="Previous Day"
+                >
+                  ◀
+                </button>
+                <input
+                  type="date"
+                  value={date}
+                  max={getTodayIST()}
+                  onClick={(e) => e.currentTarget.showPicker?.()}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (!val) return;
+                    const today = getTodayIST();
+                    setDate(val > today ? today : val);
+                  }}
+                  className="h-8 flex-1 sm:flex-none rounded-lg bg-white/15 border border-white/25 px-2 text-xs font-bold text-white outline-none focus:bg-white focus:text-slate-900 cursor-pointer"
+                />
+                <button
+                  type="button"
+                  disabled={date >= getTodayIST()}
+                  onClick={() => {
+                    const next = shiftDateStr(date, 1);
+                    const today = getTodayIST();
+                    setDate(next > today ? today : next);
+                  }}
+                  className="h-8 w-8 flex items-center justify-center rounded-lg bg-white/15 border border-white/25 text-xs font-bold text-white hover:bg-white/25 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shrink-0"
+                  title="Next Day"
+                >
+                  ▶
+                </button>
+              </div>
+            ) : (
+              <div
+                className="h-8 flex-1 sm:flex-none flex items-center justify-center gap-1.5 rounded-lg bg-white/15 border border-white/25 px-2.5 text-xs font-bold text-white select-none shrink-0"
+                title="Date is fixed to yesterday"
               >
-                ◀
-              </button>
-              <input
-                type="date"
-                value={date}
-                max={getTodayIST()}
-                onClick={(e) => e.currentTarget.showPicker?.()}
-                onChange={(e) => setDate(e.target.value)}
-                className="h-8 flex-1 sm:flex-none rounded-lg bg-white/15 border border-white/25 px-2 text-xs font-bold text-white outline-none focus:bg-white focus:text-slate-900 cursor-pointer"
-              />
-              <button
-                type="button"
-                disabled={date >= getTodayIST()}
-                onClick={() => {
-                  const next = shiftDateStr(date, 1);
-                  const today = getTodayIST();
-                  setDate(next > today ? today : next);
-                }}
-                className="h-8 w-8 flex items-center justify-center rounded-lg bg-white/15 border border-white/25 text-xs font-bold text-white hover:bg-white/25 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shrink-0"
-                title="Next Day"
-              >
-                ▶
-              </button>
-            </div>
+                <span>📅</span>
+                <span>{formatDisplayDate(effectiveDate)}</span>
+                <span className="text-[10px] font-semibold text-indigo-100/90">(Yesterday)</span>
+              </div>
+            )}
           </div>
         </div>
 
@@ -412,8 +461,8 @@ export default function DailyWorkerRegisterTab({ firms, selectedFirmId, onFirmCh
         {lateDutyMode && (
           <div className="px-3 sm:px-4 py-2 bg-indigo-50 border-b border-indigo-200 flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="font-semibold text-indigo-900">
-              Tap workers who worked late-night duty on <strong>{date}</strong> (selected:{' '}
-              {lateDutySelected.length})
+              Tap workers who worked late-night duty on{' '}
+              <strong>{formatDisplayDate(effectiveDate)}</strong> (selected: {lateDutySelected.length})
             </span>
             <div className="flex items-center gap-2">
               <button

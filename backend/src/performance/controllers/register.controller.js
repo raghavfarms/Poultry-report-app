@@ -114,6 +114,28 @@ function nextDateString(dateStr) {
   return dt.toISOString().slice(0, 10);
 }
 
+function getTodayIST() {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+}
+
+function shiftDateString(dateStr, deltaDays) {
+  const [y, m, d] = String(dateStr).split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+  return dt.toISOString().slice(0, 10);
+}
+
+function getYesterdayIST() {
+  return shiftDateString(getTodayIST(), -1);
+}
+
+function assertAllowedRegisterDate(user, date) {
+  if (['admin', 'developer'].includes(user?.role)) return;
+  const yesterday = getYesterdayIST();
+  if (date !== yesterday) {
+    throw forbiddenError(`Only yesterday's date (${yesterday}) can be accessed or updated.`);
+  }
+}
+
 async function getPolicyConfig(firmId) {
   const config =
     (await GradeSalaryConfig.findOne({ $or: [{ firm: firmId }, { firm: null }], active: true })
@@ -141,6 +163,7 @@ export async function getDailyWorkerRegister(req, res) {
   }
 
   assertFirmAccess(req.user, firmId);
+  assertAllowedRegisterDate(req.user, date);
 
   const [firm, policy, workers, sessions, registers, relaxations, todayLateDuties, penalties] =
     await Promise.all([
@@ -296,6 +319,7 @@ export async function saveDailyWorkerRegister(req, res) {
   }
 
   assertFirmAccess(req.user, firmId);
+  assertAllowedRegisterDate(req.user, date);
 
   const firm = await Firm.findById(firmId).select('name').lean();
   if (!firm) throw notFoundError('Firm not found.');
@@ -572,6 +596,7 @@ export async function toggleLateDutyRecords(req, res) {
   }
 
   assertFirmAccess(req.user, firmId);
+  assertAllowedRegisterDate(req.user, dutyDate);
 
   const policy = await getPolicyConfig(firmId);
   const relaxationDate = nextDateString(dutyDate);
