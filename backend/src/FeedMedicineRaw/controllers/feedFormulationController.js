@@ -1,10 +1,11 @@
 import FeedFormulation from '../models/FeedFormulation.js';
-import { getNextBomNumber } from '../services/feedFormulationCodeService.js';
+import { getNextBomNumber } from '../services/FeedFormulationCodeService.js';
 
 /**
  * 1. CREATE FEED FORMULATION (BOM)
  * POST /api/feed-med-raw/formulations
  */
+
 export async function createFormulation(req, res) {
   try {
     const {
@@ -101,6 +102,7 @@ export async function createFormulation(req, res) {
  */
 export async function getFormulations(req, res) {
   try {
+    
     const { search, feedType, status, farm } = req.query;
 
     const query = {};

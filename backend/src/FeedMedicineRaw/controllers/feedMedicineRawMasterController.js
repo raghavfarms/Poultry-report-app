@@ -5,6 +5,7 @@ import { getNextFeedMedRawCode } from "../services/feedMedicineRawCodeService.js
  * 1. CREATE FEED ITEM (Medicine or Raw Material)
  * POST /api/feed-med-raw/master
  */
+
 export async function createFeedItem(req, res) {
   try {
     const {
@@ -248,6 +249,12 @@ export async function toggleFeedItemStatus(req, res) {
  */
 export async function bulkImportFeedItems(req, res) {
   try {
+           if (!canManageFeedMaster(req.user)) {
+      return res.status(403).json({
+        success: false,
+        error: 'Only Admin and Developer accounts can manage feed master items.',
+      });
+    }
     const { items, defaultItemType } = req.body;
     if (!Array.isArray(items) || items.length === 0) {
       return res.status(400).json({

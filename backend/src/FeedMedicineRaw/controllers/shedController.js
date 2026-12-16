@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import Shed from '../models/Shed.js';
+import Shed from '../models/shed.js';
 import Firm from '../../models/Firm.js';
 
 function escapeRegex(str) {

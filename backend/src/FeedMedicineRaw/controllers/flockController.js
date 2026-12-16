@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 import Flock from '../models/Flock.js';
-import Shed from '../models/Shed.js';
+import Shed from '../models/shed.js';
 import Firm from '../../models/Firm.js';
 
 const VALID_STATUSES = ['Active', 'Completed', 'Inactive'];

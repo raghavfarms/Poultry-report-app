@@ -11,11 +11,13 @@ export const modules = [
   ["attendance", "Attendance", "👤"],
   ["medicine", "General Med Movement", "💊"],
   ["temperature", "Temperature Monitoring", "🌡️"],
+  ["feed-med-raw", "FeedMedRaw", "🌾"],
 ];
 
 export const moduleIconStyles = {
   diesel: "bg-red-100 text-red-700",
   transport: "bg-sky-100 text-sky-700",
+  "feed-med-raw": "bg-amber-100 text-amber-700",
   "feed-production": "bg-amber-100 text-amber-700",
   "bird-stock": "bg-orange-100 text-orange-700",
   "egg-stock": "bg-yellow-100 text-yellow-700",

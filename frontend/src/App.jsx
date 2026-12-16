@@ -15,6 +15,7 @@ import FaceAttendancePage from "./attendance/pages/FaceAttendancePage.jsx";
 import WorkerAttendancePortal from "./attendance/pages/WorkerAttendancePortal.jsx";
 import MedicineMasterPage from "./medicine/pages/MedicineMasterPage.jsx";
 import FeedMedRawMasterPage from "./feedMedRaw/pages/FeedMedRawMasterPage.jsx";
+import FeedMedRawHubPage from "./feedMedRaw/pages/FeedMedRawHubPage.jsx";
 import MedicineReportPage from "./medicine/pages/MedicineReportPage.jsx";
 import DailyMedicineActionPage from "./medicine/pages/DailyMedicineActionPage.jsx";
 import TemperatureMasterPage from "./temperature/pages/TemperatureMaster.jsx";
@@ -85,6 +86,14 @@ export default function App() {
             </ProtectedRoute>
           }
         />
+        <Route
+          path="reports/feed-med-raw"
+          element={
+            <ProtectedRoute module="feed-med-raw">
+              <FeedMedRawHubPage />
+            </ProtectedRoute>
+          }
+        />
         <Route path="temperature/report" element={<Navigate to="/reports/temperature?tab=report" replace />} />
         <Route path="temperature" element={<Navigate to="/reports/temperature" replace />} />
         <Route
@@ -142,6 +151,8 @@ export default function App() {
         <Route path="feed-med-raw/sheds" element={<Navigate to="/admin/feed-med-raw/master?tab=sheds" replace />} />
         <Route path="admin/feed-med-raw/flocks" element={<Navigate to="/admin/feed-med-raw/master?tab=flocks" replace />} />
         <Route path="feed-med-raw/flocks" element={<Navigate to="/admin/feed-med-raw/master?tab=flocks" replace />} />
+        <Route path="admin/feed-med-raw/stock-inward" element={<Navigate to="/reports/feed-med-raw" replace />} />
+        <Route path="feed-med-raw/stock-inward" element={<Navigate to="/reports/feed-med-raw" replace />} />
 
         {/* Worker Night Temperature Entry & QR Scanner */}
         <Route

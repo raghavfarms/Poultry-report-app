@@ -6,7 +6,7 @@ import { badRequest } from '../utils/http.js';
 
 const publicUser = (user) => {
   const isAdminOrDev = ['admin', 'developer'].includes(user.role);
-  const allLiveModules = ['diesel', 'transport', 'attendance', 'medicine'];
+  const allLiveModules = ['diesel', 'transport', 'attendance', 'medicine', 'feed-med-raw'];
   const userModules = Array.isArray(user.allowedModules) && user.allowedModules.length
     ? user.allowedModules
     : (isAdminOrDev ? allLiveModules : ['attendance']);

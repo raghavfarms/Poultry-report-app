@@ -1,4 +1,4 @@
-export const AVAILABLE_MODULES = ['diesel', 'transport', 'attendance', 'medicine', 'temperature'];
+export const AVAILABLE_MODULES = ['diesel', 'transport', 'attendance', 'medicine', 'temperature', 'feed-med-raw'];
 
 export function canAccessModule(user, module) {
   if (!user) return false;
@@ -24,7 +24,7 @@ export function canAccessModule(user, module) {
     return true;
   }
 
-  if (module === 'medicine') {
+  if (module === 'medicine' || module === 'feed-med-raw') {
     return ['office', 'supervisor', 'farm_incharge'].includes(user.role);
   }
 
