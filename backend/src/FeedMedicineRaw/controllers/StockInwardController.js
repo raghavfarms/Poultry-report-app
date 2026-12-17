@@ -251,7 +251,7 @@ export async function cancelStockInward(req, res) {
   }
 }
 
-// 4. GET Live Farm Stock (Raw Material, Feed Medicine, Finished Feed)
+// 4. GET Live Farm Stock (Raw Material, Feed Medicine, Finished Feed + FEFO Batches)
 // GET /api/feed-med-raw/inward/stock
 export async function getFarmStocks(req, res) {
   try {
@@ -272,7 +272,89 @@ export async function getFarmStocks(req, res) {
       .sort({ updatedAt: -1 })
       .lean();
 
-    return res.json({ success: true, count: stocks.length, stocks });
+    // Attach active batch & expiry details for Feed Medicine rows (FEFO ordered)
+    const medInwardFilter = {
+      status: 'ACTIVE',
+      itemType: 'Feed Medicine',
+      ...(filter.farm ? { farm: filter.farm } : {}),
+    };
+    const medInwards = await FeedStockInward.find(medInwardFilter)
+      .sort({ expiryDate: 1, inwardDate: 1 })
+      .select('farm item batchNumber expiryDate baseQty baseUom inwardDate')
+      .lean();
+
+    const batchesByKey = new Map();
+    for (const inw of medInwards) {
+      const key = `${String(inw.farm)}:${String(inw.item)}`;
+      if (!batchesByKey.has(key)) batchesByKey.set(key, []);
+      const list = batchesByKey.get(key);
+      const batchNo = (inw.batchNumber || '').trim() || 'NO-BATCH';
+      const exp = (inw.expiryDate || '').trim();
+      const existing = list.find((b) => b.batchNumber === batchNo && b.expiryDate === exp);
+      if (existing) {
+        existing.qty = Number((existing.qty + (Number(inw.baseQty) || 0)).toFixed(3));
+      } else {
+        list.push({
+          batchNumber: batchNo,
+          expiryDate: exp,
+          qty: Number(inw.baseQty) || 0,
+          uom: inw.baseUom || 'kg',
+        });
+      }
+    }
+
+    const todayMidnight = new Date();
+    todayMidnight.setHours(0, 0, 0, 0);
+
+    const getExpiryMeta = (expiryStr) => {
+      if (!expiryStr) return { daysLeft: null, status: 'SAFE' };
+      const exp = new Date(expiryStr);
+      if (Number.isNaN(exp.getTime())) return { daysLeft: null, status: 'SAFE' };
+      exp.setHours(0, 0, 0, 0);
+      const daysLeft = Math.ceil((exp.getTime() - todayMidnight.getTime()) / (1000 * 60 * 60 * 24));
+      if (daysLeft < 0) return { daysLeft, status: 'EXPIRED' };
+      if (daysLeft <= 30) return { daysLeft, status: 'SOON' };
+      return { daysLeft, status: 'SAFE' };
+    };
+
+    const enriched = stocks.map((s) => {
+      const farmId = String(s.farm?._id || s.farm);
+      const itemId = s.item ? String(s.item._id || s.item) : null;
+      const rawBatches =
+        s.stockCategory === 'FEED_MEDICINE' && itemId
+          ? (batchesByKey.get(`${farmId}:${itemId}`) || []).map((b) => {
+              const meta = getExpiryMeta(b.expiryDate);
+              return { ...b, daysLeft: meta.daysLeft, status: meta.status };
+            })
+          : [];
+
+      rawBatches.sort((a, b) => (a.expiryDate || '9999-99-99').localeCompare(b.expiryDate || '9999-99-99'));
+
+      const nextBatch = rawBatches.find((b) => b.expiryDate) || rawBatches[0] || null;
+      const nextExpiry = nextBatch?.expiryDate || '';
+      const expiryMeta = getExpiryMeta(nextExpiry);
+      const reorder = Number(s.item?.reorderLevel) || 0;
+      const isLow = s.stockCategory !== 'FINISHED_FEED' && reorder > 0 && s.currentQty <= reorder;
+
+      let shelfStatus = 'SAFE';
+      if ((Number(s.currentQty) || 0) <= 0) {
+        shelfStatus = 'OUT';
+      } else if (s.stockCategory === 'FEED_MEDICINE' && nextExpiry) {
+        shelfStatus = expiryMeta.status;
+      } else if (isLow) {
+        shelfStatus = 'SOON';
+      }
+
+      return {
+        ...s,
+        batches: rawBatches,
+        nextExpiry,
+        daysLeft: expiryMeta.daysLeft,
+        shelfStatus,
+      };
+    });
+
+    return res.json({ success: true, count: enriched.length, stocks: enriched });
   } catch (err) {
     console.error('Error fetching farm stocks:', err);
     return res.status(500).json({ success: false, message: err.message || 'Internal server error' });

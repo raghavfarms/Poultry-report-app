@@ -1,10 +1,23 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef, Fragment } from 'react';
+import * as XLSX from 'xlsx';
+import { exportReportToPdf } from '../../utils/exportPdf.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import {
   fetchStockInwards,
   createStockInwardApi,
   cancelStockInwardApi,
+  fetchFarmStocks,
 } from '../api/stockInwardApi.js';
+
+function formatDateDDMMYYYY(d) {
+  if (!d) return '—';
+  const dt = new Date(d);
+  if (Number.isNaN(dt.getTime())) return String(d);
+  const dd = String(dt.getDate()).padStart(2, '0');
+  const mm = String(dt.getMonth() + 1).padStart(2, '0');
+  const yyyy = dt.getFullYear();
+  return `${dd}-${mm}-${yyyy}`;
+}
 
 function toBasePreview(quantity, uom = 'kg') {
   const qty = Number(quantity) || 0;
@@ -38,12 +51,21 @@ export default function FeedStockInwardTab({
 }) {
   const { user } = useAuth();
   const [selectedFarm, setSelectedFarm] = useState('Raghav');
+  const [viewMode, setViewMode] = useState('daily'); // 'daily' | 'stock'
   const [productionNotice, setProductionNotice] = useState('');
 
+  const [farmStocks, setFarmStocks] = useState([]);
   const [inwards, setInwards] = useState([]);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
+
+  // Stock Report filters & batch expansion
+  const [stockCategoryFilter, setStockCategoryFilter] = useState('All');
+  const [stockStatusFilter, setStockStatusFilter] = useState('All');
+  const [stockSearch, setStockSearch] = useState('');
+  const [expandedStockIds, setExpandedStockIds] = useState({});
+  const stockReportRef = useRef(null);
 
   // Add Inward Modal state
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -73,8 +95,12 @@ export default function FeedStockInwardTab({
     try {
       setLoading(true);
       setErrorMsg('');
-      const inwardRes = await fetchStockInwards({ farm: activeFirm._id });
+      const [inwardRes, stockRes] = await Promise.all([
+        fetchStockInwards({ farm: activeFirm._id }),
+        fetchFarmStocks({ farm: activeFirm._id }),
+      ]);
       setInwards(inwardRes?.inwards || []);
+      setFarmStocks(stockRes?.stocks || []);
     } catch (err) {
       setErrorMsg(err?.message || 'Failed to load stock data.');
     } finally {
@@ -112,6 +138,109 @@ export default function FeedStockInwardTab({
     () => toBasePreview(form.quantity, effectiveUom),
     [form.quantity, effectiveUom]
   );
+
+  // Stock counts & filtered list
+  const stockCounts = useMemo(() => {
+    let raw = 0;
+    let med = 0;
+    let feed = 0;
+    let safe = 0;
+    let soon = 0;
+    let expired = 0;
+    let out = 0;
+    let alertCount = 0;
+
+    for (const s of farmStocks) {
+      if (s.stockCategory === 'RAW_MATERIAL') raw++;
+      else if (s.stockCategory === 'FEED_MEDICINE') med++;
+      else if (s.stockCategory === 'FINISHED_FEED') feed++;
+
+      if (s.shelfStatus === 'EXPIRED') {
+        expired++;
+        alertCount++;
+      } else if (s.shelfStatus === 'SOON') {
+        soon++;
+        alertCount++;
+      } else if (s.shelfStatus === 'OUT') {
+        out++;
+        alertCount++;
+      } else {
+        safe++;
+      }
+    }
+    return { all: farmStocks.length, raw, med, feed, safe, soon, expired, out, low: alertCount };
+  }, [farmStocks]);
+
+  const filteredStocks = useMemo(() => {
+    let list = farmStocks;
+    if (stockCategoryFilter !== 'All') {
+      list = list.filter((s) => s.stockCategory === stockCategoryFilter);
+    }
+    if (stockStatusFilter !== 'All') {
+      list = list.filter((s) => s.shelfStatus === stockStatusFilter);
+    }
+    if (stockSearch.trim()) {
+      const q = stockSearch.trim().toLowerCase();
+      list = list.filter((s) => {
+        const title = s.item?.name || s.formulation?.feedName || '';
+        const code = s.item?.code || s.formulation?.bomNumber || '';
+        const batchMatch = (s.batches || []).some((b) =>
+          b.batchNumber?.toLowerCase().includes(q)
+        );
+        return title.toLowerCase().includes(q) || code.toLowerCase().includes(q) || batchMatch;
+      });
+    }
+    return list;
+  }, [farmStocks, stockCategoryFilter, stockStatusFilter, stockSearch]);
+
+  const toggleExpandStock = (id) => {
+    setExpandedStockIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const handleExportStockExcel = () => {
+    const rows = filteredStocks.map((s) => {
+      const isFeed = s.stockCategory === 'FINISHED_FEED';
+      const name = isFeed ? s.formulation?.feedName : s.item?.name;
+      const code = isFeed ? s.formulation?.bomNumber : s.item?.code;
+      const packSize = !isFeed ? Number(s.item?.packSize) || 0 : 0;
+      const packs =
+        packSize > 1 && s.item?.uom === s.baseUom
+          ? `${Number((s.currentQty / packSize).toFixed(2))} ${s.item?.packagingType || 'Pack'}`
+          : '-';
+      const batchText =
+        (s.batches || []).length > 0
+          ? s.batches.map((b) => `${b.batchNumber} (${b.expiryDate || '-'})`).join(', ')
+          : '-';
+      return {
+        Farm: s.farm?.name || selectedFarm,
+        Code: code || '-',
+        Item: name || '-',
+        Category:
+          s.stockCategory === 'RAW_MATERIAL'
+            ? 'Raw Material'
+            : s.stockCategory === 'FEED_MEDICINE'
+              ? 'Feed Medicine'
+              : 'Prepared Feed',
+        Packs: packs,
+        'Total In Stock': `${s.currentQty || 0} ${s.baseUom}`,
+        Batches: batchText,
+        'Next Expiry': s.nextExpiry ? formatDateDDMMYYYY(s.nextExpiry) : '-',
+        Status: s.shelfStatus || 'SAFE',
+      };
+    });
+    const ws = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Stock_Report');
+    XLSX.writeFile(wb, `FeedMedRaw_Stock_${selectedFarm}_${new Date().toISOString().slice(0, 10)}.xlsx`);
+  };
+
+  const handleExportStockPdf = () => {
+    if (!stockReportRef.current) return;
+    exportReportToPdf(stockReportRef.current, {
+      filename: `FeedMedRaw_Stock_${selectedFarm}_${new Date().toISOString().slice(0, 10)}.pdf`,
+      orientation: 'landscape',
+    });
+  };
 
   // Today's active inwards for the Movement Log
   const todayInwards = useMemo(() => {
@@ -237,12 +366,38 @@ export default function FeedStockInwardTab({
           </select>
         </div>
 
-        {/* Single Active Tab: Item IN/OUT */}
-        <div className="flex p-1 bg-slate-100/90 rounded-xl w-full sm:w-fit">
-          <div className="w-full sm:w-auto py-1.5 sm:py-2 px-4 rounded-lg text-xs font-bold bg-emerald-600 text-white shadow-xs flex items-center justify-center gap-1.5">
+        {/* 2-Tab Strip: Stock Report & Item IN/OUT */}
+        <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100/90 rounded-xl w-full sm:w-fit">
+          <button
+            type="button"
+            onClick={() => setViewMode('stock')}
+            className={`py-1.5 sm:py-2 px-3 sm:px-5 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
+              viewMode === 'stock'
+                ? 'bg-emerald-600 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
+            }`}
+          >
+            <span className="text-xs sm:text-sm">📦</span>
+            <span>Stock Report</span>
+            {stockCounts.low > 0 && (
+              <span className="px-1.5 py-0.2 bg-rose-500 text-white rounded-full text-[9px] font-black leading-tight">
+                {stockCounts.low}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setViewMode('daily')}
+            className={`py-1.5 sm:py-2 px-3 sm:px-5 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
+              viewMode === 'daily'
+                ? 'bg-emerald-600 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
+            }`}
+          >
             <span className="text-xs sm:text-sm">⚡</span>
             <span>Item IN/OUT</span>
-          </div>
+          </button>
         </div>
       </div>
 
@@ -270,7 +425,8 @@ export default function FeedStockInwardTab({
         </div>
       )}
 
-      <div className="space-y-2.5">
+      {viewMode === 'daily' ? (
+        <div className="space-y-2.5">
         {/* 2 Big IN / OUT Action Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           {/* Button A: Stock In */}
@@ -361,9 +517,18 @@ export default function FeedStockInwardTab({
                 Today's Movement Log
               </h2>
             </div>
-            <span className="text-[10px] font-bold text-slate-500 bg-slate-200/60 px-2 py-0.5 rounded-full">
-              {todayInwards.length} transactions
-            </span>
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] font-bold text-slate-500 bg-slate-200/60 px-2 py-0.5 rounded-full">
+                  {todayInwards.length} transactions
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('stock')}
+                  className="text-[11px] font-bold text-blue-700 hover:text-blue-900 bg-blue-50 hover:bg-blue-100 px-2 py-0.5 rounded-lg border border-blue-200 flex items-center gap-1 transition cursor-pointer"
+                >
+                  <span>📦</span> Stock Report ➔
+                </button>
+              </div>
           </div>
 
           {loading ? (
@@ -430,6 +595,413 @@ export default function FeedStockInwardTab({
           )}
         </div>
       </div>
+      ) : (
+        <div className="space-y-2.5">
+          {/* Stock Report Filters (Matches General Med Stock Report UI) */}
+          <div className="bg-white p-2.5 sm:p-3 rounded-xl border border-slate-200 shadow-2xs">
+            <div className="flex flex-col lg:flex-row gap-2 lg:items-center justify-between">
+              <div className="relative flex-1 min-w-[200px]">
+                <input
+                  type="text"
+                  placeholder="Search item name or batch..."
+                  value={stockSearch}
+                  onChange={(e) => setStockSearch(e.target.value)}
+                  className="w-full h-8 sm:h-9 pl-7 pr-7 border border-slate-300 rounded-lg text-xs font-medium focus:ring-1 focus:ring-emerald-500 focus:outline-none bg-slate-50/50"
+                />
+                <span className="absolute left-2 top-2 text-xs text-slate-400">🔍</span>
+                {stockSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setStockSearch('')}
+                    className="absolute right-2 top-2 text-xs text-slate-400 hover:text-slate-600 cursor-pointer"
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar whitespace-nowrap py-0.5">
+                <select
+                  value={stockCategoryFilter}
+                  onChange={(e) => setStockCategoryFilter(e.target.value)}
+                  aria-label="Filter by category"
+                  className="px-2.5 py-1 rounded-lg text-[11px] font-bold border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 focus:ring-1 focus:ring-emerald-500 focus:outline-none cursor-pointer shrink-0"
+                >
+                  <option value="All">Category: All ({stockCounts.all})</option>
+                  <option value="RAW_MATERIAL">🌾 Raw Material ({stockCounts.raw})</option>
+                  <option value="FEED_MEDICINE">💊 Feed Medicine ({stockCounts.med})</option>
+                  <option value="FINISHED_FEED">🥣 Prepared Feed ({stockCounts.feed})</option>
+                </select>
+
+                <button
+                  type="button"
+                  onClick={() => setStockStatusFilter('All')}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer shrink-0 ${
+                    stockStatusFilter === 'All'
+                      ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  All ({stockCounts.all})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStockStatusFilter('SAFE')}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer shrink-0 flex items-center gap-1 ${
+                    stockStatusFilter === 'SAFE'
+                      ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                      : 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                  }`}
+                >
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" />
+                  <span>Safe ({stockCounts.safe})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStockStatusFilter('SOON')}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer shrink-0 flex items-center gap-1 ${
+                    stockStatusFilter === 'SOON'
+                      ? 'bg-amber-500 text-white border-amber-500 shadow-xs'
+                      : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
+                  }`}
+                >
+                  <span className="w-2 h-2 rounded-full bg-amber-500 inline-block" />
+                  <span>Soon ({stockCounts.soon})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStockStatusFilter('EXPIRED')}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer shrink-0 flex items-center gap-1 ${
+                    stockStatusFilter === 'EXPIRED'
+                      ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
+                      : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
+                  }`}
+                >
+                  <span className="w-2 h-2 rounded-full bg-rose-500 inline-block" />
+                  <span>Expired ({stockCounts.expired})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStockStatusFilter('OUT')}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer shrink-0 flex items-center gap-1 ${
+                    stockStatusFilter === 'OUT'
+                      ? 'bg-slate-700 text-white border-slate-700 shadow-xs'
+                      : 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200'
+                  }`}
+                >
+                  <span className="w-2 h-2 rounded-full bg-slate-400 inline-block" />
+                  <span>Out of Stock ({stockCounts.out})</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleExportStockExcel}
+                  disabled={filteredStocks.length === 0}
+                  className="px-2.5 py-1 rounded-lg text-[11px] font-bold border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 transition cursor-pointer shrink-0 disabled:opacity-40 flex items-center gap-1"
+                >
+                  <span>📊</span>
+                  <span>Excel</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportStockPdf}
+                  disabled={filteredStocks.length === 0}
+                  className="px-2.5 py-1 rounded-lg text-[11px] font-bold border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 transition cursor-pointer shrink-0 disabled:opacity-40 flex items-center gap-1"
+                >
+                  <span>📄</span>
+                  <span>PDF</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Live Stock Table (Desktop — Matches Medicine Stock Report) */}
+          <div
+            ref={stockReportRef}
+            className="hidden sm:block bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden"
+          >
+            <table className="w-full text-left border-collapse">
+              <thead className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+                <tr>
+                  <th className="py-3 px-4">Item & Farm</th>
+                  <th className="py-3 px-4 text-center">Packaging (Packs)</th>
+                  <th className="py-3 px-4 text-right">Total In Stock</th>
+                  <th className="py-3 px-4 text-center">Batch No</th>
+                  <th className="py-3 px-4 text-center">Next Expiry</th>
+                  <th className="py-3 px-4 text-center">Shelf Status (FEFO)</th>
+                  <th className="py-3 px-4 text-center">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-xs">
+                {loading ? (
+                  <tr>
+                    <td colSpan={7} className="p-8 text-center text-slate-500 font-medium">
+                      Loading {selectedFarm} Farm stock...
+                    </td>
+                  </tr>
+                ) : filteredStocks.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="p-8 text-center text-slate-500">
+                      No stock found for {selectedFarm} Farm. Go to <strong>Item IN/OUT</strong> and click <strong>+ Stock In</strong>.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredStocks.map((s) => {
+                    const isFeed = s.stockCategory === 'FINISHED_FEED';
+                    const name = isFeed ? s.formulation?.feedName : s.item?.name;
+                    const code = isFeed ? s.formulation?.bomNumber : s.item?.code;
+                    const farmName = s.farm?.name || selectedFarm;
+                    const packSize = !isFeed ? Number(s.item?.packSize) || 0 : 0;
+                    const pkgType = s.item?.packagingType || 'Pack';
+                    const packCount =
+                      packSize > 1 && s.item?.uom === s.baseUom
+                        ? Number((s.currentQty / packSize).toFixed(2))
+                        : null;
+                    const batches = s.batches || [];
+                    const isMultiBatch = batches.length > 1;
+                    const isExpanded = Boolean(expandedStockIds[s._id]);
+                    const isExpiredRow = s.shelfStatus === 'EXPIRED';
+
+                    return (
+                      <Fragment key={s._id}>
+                        <tr
+                          className={`transition ${
+                            isExpiredRow
+                              ? 'bg-rose-50/50 hover:bg-rose-50/80'
+                              : 'hover:bg-slate-50/70'
+                          }`}
+                        >
+                          <td className="py-3 px-4">
+                            <div className="flex items-start gap-2">
+                              {isMultiBatch ? (
+                                <button
+                                  type="button"
+                                  onClick={() => toggleExpandStock(s._id)}
+                                  className="mt-0.5 text-[10px] text-slate-400 hover:text-slate-700 cursor-pointer"
+                                >
+                                  {isExpanded ? '▼' : '▶'}
+                                </button>
+                              ) : (
+                                <span className="mt-1 w-1.5 h-1.5 rounded-full bg-slate-300 shrink-0" />
+                              )}
+                              <div>
+                                <p className="font-bold text-slate-900">{name || '—'}</p>
+                                <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                                  <span className="px-1.5 py-0.2 bg-slate-100 border border-slate-200 rounded text-[10px] font-semibold text-slate-600">
+                                    🏢 {farmName}
+                                  </span>
+                                  <span
+                                    className={`px-1.5 py-0.2 rounded text-[9px] font-bold ${
+                                      s.stockCategory === 'RAW_MATERIAL'
+                                        ? 'bg-amber-50 text-amber-700'
+                                        : s.stockCategory === 'FEED_MEDICINE'
+                                          ? 'bg-purple-50 text-purple-700'
+                                          : 'bg-teal-50 text-teal-700'
+                                    }`}
+                                  >
+                                    {s.stockCategory === 'RAW_MATERIAL'
+                                      ? 'Raw'
+                                      : s.stockCategory === 'FEED_MEDICINE'
+                                        ? 'Feed Med'
+                                        : 'Prepared Feed'}
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+                          </td>
+
+                          <td className="py-3 px-4 text-center">
+                            {packCount !== null ? (
+                              <div className="inline-flex flex-col items-center">
+                                <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold text-[11px]">
+                                  📦 {packCount.toLocaleString()} {pkgType}
+                                  {packCount === 1 ? '' : 's'}
+                                </span>
+                                <span className="text-[10px] text-slate-400 mt-0.5">
+                                  1 {pkgType} = {packSize} {s.baseUom}
+                                </span>
+                              </div>
+                            ) : (
+                              <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold text-[11px]">
+                                {Number(s.currentQty || 0).toLocaleString()} {s.baseUom}
+                              </span>
+                            )}
+                          </td>
+
+                          <td className="py-3 px-4 text-right font-mono">
+                            <span className="font-black text-slate-900">
+                              {Number(s.currentQty || 0).toLocaleString()}
+                            </span>{' '}
+                            <span className="text-slate-500 text-[11px]">{s.baseUom}</span>
+                          </td>
+
+                          <td className="py-3 px-4 text-center">
+                            {batches.length === 0 ? (
+                              <span className="text-slate-400">—</span>
+                            ) : isMultiBatch ? (
+                              <button
+                                type="button"
+                                onClick={() => toggleExpandStock(s._id)}
+                                className="px-2.5 py-0.5 rounded-full bg-blue-50 border border-blue-200 text-blue-700 font-bold text-[11px] hover:bg-blue-100 cursor-pointer"
+                              >
+                                📦 {batches.length} Batches {isExpanded ? '▲' : '▼'}
+                              </button>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-700 font-mono text-[11px] font-bold">
+                                #{batches[0].batchNumber}
+                              </span>
+                            )}
+                          </td>
+
+                          <td className="py-3 px-4 text-center font-mono font-bold text-slate-700">
+                            {s.nextExpiry ? formatDateDDMMYYYY(s.nextExpiry) : '—'}
+                          </td>
+
+                          <td className="py-3 px-4 text-center">
+                            {s.shelfStatus === 'OUT' ? (
+                              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
+                                ⚪ Out of Stock
+                              </span>
+                            ) : s.shelfStatus === 'EXPIRED' ? (
+                              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-700 border border-rose-200">
+                                🔴 Expired ({Math.abs(s.daysLeft || 0)}d ago)
+                              </span>
+                            ) : s.shelfStatus === 'SOON' ? (
+                              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
+                                🟡 {s.stockCategory === 'FEED_MEDICINE' && s.daysLeft !== null ? `Soon (${s.daysLeft}d)` : 'Low Stock'}
+                              </span>
+                            ) : (
+                              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                                🟢 Safe
+                              </span>
+                            )}
+                          </td>
+
+                          <td className="py-3 px-4 text-center">
+                            {isMultiBatch ? (
+                              <button
+                                type="button"
+                                onClick={() => toggleExpandStock(s._id)}
+                                className="px-2 py-0.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-bold text-slate-700 cursor-pointer"
+                              >
+                                {isExpanded ? '▲' : '▼'} ({batches.length})
+                              </button>
+                            ) : (
+                              <span className="text-slate-300">—</span>
+                            )}
+                          </td>
+                        </tr>
+
+                        {isMultiBatch && isExpanded && (
+                          <tr className="bg-slate-50/70">
+                            <td colSpan={7} className="px-8 py-2">
+                              <div className="rounded-lg border border-slate-200 bg-white overflow-hidden">
+                                <table className="w-full text-[11px]">
+                                  <thead className="bg-slate-50 text-slate-500 uppercase text-[10px]">
+                                    <tr>
+                                      <th className="py-1.5 px-3 text-left">Batch No</th>
+                                      <th className="py-1.5 px-3 text-right">Inward Qty</th>
+                                      <th className="py-1.5 px-3 text-center">Expiry Date</th>
+                                      <th className="py-1.5 px-3 text-center">Shelf Status</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody className="divide-y divide-slate-100">
+                                    {batches.map((b, bIdx) => (
+                                      <tr key={`${b.batchNumber}-${b.expiryDate}-${bIdx}`}>
+                                        <td className="py-1.5 px-3 font-mono font-bold text-slate-700">
+                                          #{b.batchNumber}
+                                        </td>
+                                        <td className="py-1.5 px-3 text-right font-mono font-semibold text-slate-800">
+                                          {Number(b.qty || 0).toLocaleString()} {b.uom}
+                                        </td>
+                                        <td className="py-1.5 px-3 text-center font-mono text-slate-700">
+                                          {b.expiryDate ? formatDateDDMMYYYY(b.expiryDate) : '—'}
+                                        </td>
+                                        <td className="py-1.5 px-3 text-center">
+                                          {b.status === 'EXPIRED' ? (
+                                            <span className="text-rose-700 font-bold">
+                                              Expired ({Math.abs(b.daysLeft || 0)}d ago)
+                                            </span>
+                                          ) : b.status === 'SOON' ? (
+                                            <span className="text-amber-700 font-bold">
+                                              Soon ({b.daysLeft}d)
+                                            </span>
+                                          ) : (
+                                            <span className="text-emerald-700 font-bold">Safe</span>
+                                          )}
+                                        </td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Live Stock Cards (Mobile) */}
+          <div className="sm:hidden space-y-2">
+            {loading ? (
+              <div className="bg-white p-6 rounded-xl border border-slate-200 text-center text-xs text-slate-500">
+                Loading {selectedFarm} Farm stock...
+              </div>
+            ) : filteredStocks.length === 0 ? (
+              <div className="bg-white p-6 rounded-xl border border-slate-200 text-center text-xs text-slate-500">
+                No stock found for {selectedFarm} Farm.
+              </div>
+            ) : (
+              filteredStocks.map((s) => {
+                const isFeed = s.stockCategory === 'FINISHED_FEED';
+                const name = isFeed ? s.formulation?.feedName : s.item?.name;
+                const batches = s.batches || [];
+
+                return (
+                  <div
+                    key={s._id}
+                    className={`bg-white p-3 rounded-xl border shadow-2xs space-y-1.5 ${
+                      s.shelfStatus === 'EXPIRED' ? 'border-rose-200 bg-rose-50/40' : 'border-slate-200'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-bold text-slate-900">{name || '—'}</p>
+                      </div>
+                      <span className="text-xs font-mono font-black text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-lg">
+                        {Number(s.currentQty || 0).toLocaleString()} {s.baseUom}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-[10px] text-slate-500">
+                      <span>
+                        {batches.length > 0
+                          ? `Batch: ${batches[0].batchNumber} · Exp: ${formatDateDDMMYYYY(s.nextExpiry)}`
+                          : s.stockCategory === 'RAW_MATERIAL'
+                            ? 'Raw Material'
+                            : 'Prepared Feed'}
+                      </span>
+                      <span className="font-bold">
+                        {s.shelfStatus === 'EXPIRED'
+                          ? '🔴 Expired'
+                          : s.shelfStatus === 'SOON'
+                            ? '🟡 Soon'
+                            : s.shelfStatus === 'OUT'
+                              ? '⚪ Out'
+                              : '🟢 Safe'}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Add Stock Inward Modal (Same clean design as Medicine Arrived Stock In) */}
       {isModalOpen && (
