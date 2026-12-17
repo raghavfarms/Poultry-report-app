@@ -188,13 +188,13 @@ export default function WorkersSalaryTab({ firms, selectedFirmId, onFirmChange, 
     <div className="space-y-3">
       {/* Filters Bar */}
       <div className="rounded-xl border border-slate-200 bg-white p-2 sm:px-4 sm:py-2.5 shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="relative w-full sm:w-[280px] md:w-[320px]">
-            <span className="pointer-events-none absolute left-3 top-2.5 text-xs text-slate-400">🔍</span>
+        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+          <div className="relative w-full sm:flex-1 sm:min-w-[180px]">
+            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs text-slate-400">🔍</span>
             <input
               type="text"
               placeholder="Search worker name, code, category…"
-              className="h-8.5 w-full rounded-lg border border-slate-200 bg-slate-50/70 pl-8 pr-7 text-xs font-medium text-slate-800 outline-none transition focus:border-emerald-600 focus:bg-white focus:ring-1 focus:ring-emerald-200"
+              className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50/70 pl-8 pr-7 text-xs font-medium text-slate-800 outline-none transition focus:border-emerald-600 focus:bg-white focus:ring-1 focus:ring-emerald-200"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -202,78 +202,76 @@ export default function WorkersSalaryTab({ firms, selectedFirmId, onFirmChange, 
               <button
                 type="button"
                 onClick={() => setSearch('')}
-                className="absolute right-2.5 top-2 text-xs text-slate-400 hover:text-slate-600 font-bold"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-slate-400 hover:text-slate-600 font-bold"
               >
                 ✕
               </button>
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto sm:ml-auto">
-            <div className="flex items-center gap-1.5">
-              <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                Firm:
-              </span>
-              <select
-                className="h-8.5 rounded-lg border border-slate-200 bg-slate-50/60 px-2.5 text-xs font-semibold text-slate-800 outline-none focus:border-emerald-600 focus:bg-white"
-                value={selectedFirmId}
-                onChange={(e) => onFirmChange(e.target.value)}
-              >
-                {firms.map((f) => (
-                  <option key={f._id} value={f._id}>
-                    {f.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                Month:
-              </span>
-              <input
-                type="month"
-                className="h-8.5 rounded-lg border border-slate-200 bg-slate-50/60 px-2.5 text-xs font-semibold text-slate-800 outline-none focus:border-emerald-600 focus:bg-white"
-                value={month}
-                onChange={(e) => setMonth(e.target.value)}
-              />
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                Category:
-              </span>
-              <select
-                className="h-8.5 rounded-lg border border-slate-200 bg-slate-50/60 px-2.5 text-xs font-semibold text-slate-800 outline-none focus:border-emerald-600 focus:bg-white"
-                value={categoryFilter}
-                onChange={(e) => setCategoryFilter(e.target.value)}
-              >
-                <option value="ALL">All Categories</option>
-                <option value="MALE_WORKER">Male Worker</option>
-                <option value="FEMALE_WORKER">Female Worker</option>
-                <option value="SUPERVISOR">Supervisor</option>
-              </select>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setShowSubmissionModal(true)}
-              className="inline-flex h-8.5 items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 text-xs font-bold text-indigo-800 shadow-xs transition hover:bg-indigo-100 cursor-pointer"
-              title="View Response Dates"
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              Firm:
+            </span>
+            <select
+              className="h-9 rounded-lg border border-slate-200 bg-slate-50/60 px-2.5 text-xs font-semibold text-slate-800 outline-none focus:border-emerald-600 focus:bg-white"
+              value={selectedFirmId}
+              onChange={(e) => onFirmChange(e.target.value)}
             >
-              <span>Response ({submissionStats.totalSubmissions})</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleExportExcel}
-              disabled={loading || displayedWorkers.length === 0}
-              className="inline-flex h-8.5 items-center gap-1.5 rounded-lg border border-emerald-600 bg-emerald-600 px-3 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
-            >
-              <span>📥</span>
-              <span>Export Excel</span>
-            </button>
+              {firms.map((f) => (
+                <option key={f._id} value={f._id}>
+                  {f.name}
+                </option>
+              ))}
+            </select>
           </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              Month:
+            </span>
+            <input
+              type="month"
+              className="h-9 rounded-lg border border-slate-200 bg-slate-50/60 px-2.5 text-xs font-semibold text-slate-800 outline-none focus:border-emerald-600 focus:bg-white"
+              value={month}
+              onChange={(e) => setMonth(e.target.value)}
+            />
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              Category:
+            </span>
+            <select
+              className="h-9 rounded-lg border border-slate-200 bg-slate-50/60 px-2.5 text-xs font-semibold text-slate-800 outline-none focus:border-emerald-600 focus:bg-white"
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+            >
+              <option value="ALL">All Categories</option>
+              <option value="MALE_WORKER">Male Worker</option>
+              <option value="FEMALE_WORKER">Female Worker</option>
+              <option value="SUPERVISOR">Supervisor</option>
+            </select>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowSubmissionModal(true)}
+            className="inline-flex h-9 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 text-xs font-bold text-indigo-800 shadow-xs transition hover:bg-indigo-100 cursor-pointer"
+            title="View Response Dates"
+          >
+            <span>Response ({submissionStats.totalSubmissions})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            disabled={loading || displayedWorkers.length === 0}
+            className="inline-flex h-9 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-lg border border-emerald-600 bg-emerald-600 px-3 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+          >
+            <span>📥</span>
+            <span>Export Excel</span>
+          </button>
         </div>
       </div>
 
