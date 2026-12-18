@@ -26,7 +26,7 @@ async function resolveFarmId(farmInput) {
   if (!farmInput) return null;
   if (mongoose.Types.ObjectId.isValid(farmInput)) {
     const exists = await Firm.exists({ _id: farmInput });
-    if (exists) return farmInput;
+    if (exists) return farmInput; 
   }
   const key = String(farmInput).trim();
   if (!key) return null;
@@ -287,6 +287,10 @@ export async function toggleShedStatus(req, res) {
       shed,
     });
   } catch (err) {
-    return res.status(500).json({ success: false, message: err.message || 'Internal server error' });
+    return res.status(500).json({ 
+       success: false,
+       message:err.message || 'Internal Server Error '
+      
+     });
   }
 }
