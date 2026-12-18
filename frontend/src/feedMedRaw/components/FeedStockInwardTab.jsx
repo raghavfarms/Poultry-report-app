@@ -529,31 +529,31 @@ export default function FeedStockInwardTab({
       )}
 
       {viewMode === 'daily' ? (
-        <div className="space-y-2.5">
-        {/* 2 Big IN / OUT Action Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <div className="space-y-2.5 w-full max-w-5xl mx-auto">
+        {/* 2 Big IN / OUT Action Cards (Matches General Medicine Daily Action UI) */}
+        <div className="grid grid-cols-2 gap-2 sm:gap-2.5">
           {/* Button A: Stock In */}
           <button
             type="button"
             disabled={!canInward && !canManage}
             onClick={handleOpenModal}
-            className="group p-2.5 sm:p-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 active:scale-[0.98] text-white shadow-2xs hover:shadow-xs transition flex items-center gap-2.5 cursor-pointer text-left disabled:opacity-50"
+            className="group p-2 sm:p-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-700 hover:to-emerald-800 active:scale-[0.98] text-white shadow-2xs hover:shadow-xs transition flex items-center gap-2 cursor-pointer text-left disabled:opacity-50"
           >
-            <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-white/20 flex items-center justify-center text-base shrink-0">
+            <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white/20 flex items-center justify-center text-sm sm:text-base shrink-0">
               📥
             </span>
             <div className="min-w-0 flex-1">
-              <div className="text-xs sm:text-sm font-bold truncate flex items-center gap-1.5">
+              <div className="text-[11px] sm:text-xs font-bold truncate flex items-center gap-1.5">
                 <span>+ Stock In</span>
-                <span className="bg-emerald-900/50 text-emerald-100 text-[9px] px-1.5 py-0.5 rounded font-extrabold">
+                <span className="bg-emerald-900/50 text-emerald-100 text-[9px] px-1.5 py-0.2 rounded font-extrabold truncate">
                   {selectedFarm}
                 </span>
               </div>
-              <p className="text-[10px] text-emerald-100 truncate">
-                Add Raw Material & Medicine to {selectedFarm}
+              <p className="text-[9px] sm:text-[10px] text-emerald-100 truncate">
+                Add to {selectedFarm}
               </p>
             </div>
-            <span className="text-xs font-bold text-white/60 group-hover:translate-x-0.5 transition hidden sm:inline pr-1">
+            <span className="text-xs font-bold text-white/50 group-hover:translate-x-0.5 transition hidden sm:inline pr-1">
               ➔
             </span>
           </button>
@@ -566,23 +566,23 @@ export default function FeedStockInwardTab({
                 `Feed Production (OUT) for ${selectedFarm} is Step 2 — ready to build next using your Feed Formulation recipes!`
               )
             }
-            className="group p-2.5 sm:p-3 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 active:scale-[0.98] text-white shadow-2xs hover:shadow-xs transition flex items-center gap-2.5 cursor-pointer text-left"
+            className="group p-2 sm:p-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 active:scale-[0.98] text-white shadow-2xs hover:shadow-xs transition flex items-center gap-2 cursor-pointer text-left"
           >
-            <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-white/20 flex items-center justify-center text-base shrink-0">
+            <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white/20 flex items-center justify-center text-sm sm:text-base shrink-0">
               🥣
             </span>
             <div className="min-w-0 flex-1">
-              <div className="text-xs sm:text-sm font-bold truncate flex items-center gap-1.5">
+              <div className="text-[11px] sm:text-xs font-bold truncate flex items-center gap-1.5">
                 <span>Feed Production (OUT)</span>
-                <span className="bg-blue-900/50 text-blue-100 text-[9px] px-1.5 py-0.5 rounded font-extrabold">
+                <span className="bg-blue-900/50 text-blue-100 text-[9px] px-1.5 py-0.2 rounded font-extrabold truncate">
                   {selectedFarm}
                 </span>
               </div>
-              <p className="text-[10px] text-blue-100 truncate">
-                Mix feed batch from {selectedFarm} stock
+              <p className="text-[9px] sm:text-[10px] text-blue-100 truncate">
+                Production from {selectedFarm}
               </p>
             </div>
-            <span className="text-xs font-bold text-white/60 group-hover:translate-x-0.5 transition hidden sm:inline pr-1">
+            <span className="text-xs font-bold text-white/50 group-hover:translate-x-0.5 transition hidden sm:inline pr-1">
               ➔
             </span>
           </button>
