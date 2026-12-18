@@ -635,8 +635,8 @@ export default function FeedMedRawMasterPage() {
       ...INITIAL_FORM,
       itemType: defaultType,
       category: defaultType === 'Feed Medicine' ? 'Regular' : null,
-      packagingType: defaultType === 'Raw Material' ? 'Ton' : 'Bag',
-      packSize: defaultType === 'Raw Material' ? 1000 : '',
+      packagingType: defaultType === 'Raw Material' ? 'Direct' : 'Bag',
+      packSize: defaultType === 'Raw Material' ? 1 : '',
       uom: 'kg',
       aliasName: '',
       companyName: '',
@@ -655,21 +655,22 @@ export default function FeedMedRawMasterPage() {
 
   // Open modal for Editing
   const handleOpenEditModal = (item) => {
+    const isRaw = item.itemType === 'Raw Material';
     setEditingId(item._id);
     setFormData({
       code: item.code || '',
       itemType: item.itemType || 'Feed Medicine',
       name: item.name || '',
-      aliasName: item.itemType === 'Raw Material' ? '' : (item.aliasName || ''),
-      companyName: item.itemType === 'Raw Material' ? '' : (item.companyName || ''),
-      category: item.itemType === 'Feed Medicine' ? (item.category || 'Regular') : null,
-      packagingType: item.packagingType || (item.itemType === 'Raw Material' ? 'Ton' : 'Bag'),
-      packSize: item.packSize || (item.itemType === 'Raw Material' ? 1000 : 1),
+      aliasName: isRaw ? '' : (item.aliasName || ''),
+      companyName: isRaw ? '' : (item.companyName || ''),
+      category: isRaw ? null : (item.category || 'Regular'),
+      packagingType: isRaw ? 'Direct' : (item.packagingType || 'Bag'),
+      packSize: isRaw ? 1 : (item.packSize || 1),
       uom: item.uom || 'kg',
       reorderLevel: item.reorderLevel || '',
-      currentStock: item.itemType === 'Feed Medicine' ? (item.currentStock ?? '') : '',
-      batchNumber: item.itemType === 'Feed Medicine' ? (item.batchNumber || '') : '',
-      expiryDate: item.itemType === 'Feed Medicine' ? (item.expiryDate || '') : '',
+      currentStock: isRaw ? '' : (item.currentStock ?? ''),
+      batchNumber: isRaw ? '' : (item.batchNumber || ''),
+      expiryDate: isRaw ? '' : (item.expiryDate || ''),
     });
     setIsCustomCategory(false);
     setIsCustomPackaging(false);
@@ -713,8 +714,8 @@ export default function FeedMedRawMasterPage() {
         aliasName: !isFeedMed ? '' : (formData.aliasName?.trim() || ''),
         companyName: !isFeedMed ? '' : (formData.companyName?.trim() || ''),
         category: !isFeedMed ? null : (formData.category || 'Regular'),
-        packagingType: formData.packagingType?.trim() || (!isFeedMed ? 'Ton' : 'Bag'),
-        packSize: Number(formData.packSize) || (!isFeedMed ? 1000 : 1),
+        packagingType: !isFeedMed ? 'Direct' : (formData.packagingType?.trim() || 'Bag'),
+        packSize: !isFeedMed ? 1 : (Number(formData.packSize) || 1),
         uom: formData.uom?.trim() || 'kg',
         currentStock: isFeedMed ? (Number(formData.currentStock) || 0) : 0,
         batchNumber: isFeedMed ? (formData.batchNumber?.trim() || '') : '',
@@ -1382,7 +1383,9 @@ export default function FeedMedRawMasterPage() {
                   {activeTab === 'feed-medicine' && <th className="py-3 px-4">Alias Name</th>}
                   {activeTab === 'feed-medicine' && <th className="py-3 px-4">Company Name</th>}
                   {activeTab === 'feed-medicine' && <th className="py-3 px-4">Category</th>}
-                  <th className="py-3 px-4">Packaging & Unit</th>
+                  <th className="py-3 px-4">
+                    {activeTab === 'feed-medicine' ? 'Packaging & Unit' : 'Unit'}
+                  </th>
                   <th className="py-3 px-4 text-center">Stock & Alert</th>
                   {activeTab === 'feed-medicine' && (
                     <th className="py-3 px-4 text-center">Batch & Expiry</th>
@@ -1454,20 +1457,30 @@ export default function FeedMedRawMasterPage() {
                           </td>
                         )}
                         <td className="py-3 px-4">
-                          <div className="font-semibold text-slate-800">
-                            {item.packagingType}
-                          </div>
-                          <div className="text-[11px] text-emerald-700 font-medium">
-                            1 {item.packagingType} = {item.packSize || 1} {item.uom}
-                          </div>
+                          {activeTab === 'raw-material' ? (
+                            <span className="inline-block px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-100 text-slate-800 border border-slate-200 uppercase">
+                              {item.uom || 'kg'}
+                            </span>
+                          ) : (
+                            <>
+                              <div className="font-semibold text-slate-800">
+                                {item.packagingType}
+                              </div>
+                              <div className="text-[11px] text-emerald-700 font-medium">
+                                1 {item.packagingType} = {item.packSize || 1} {item.uom}
+                              </div>
+                            </>
+                          )}
                         </td>
                         <td className="py-3 px-4 text-center">
                           <div className="flex flex-col items-center gap-0.5">
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                              <span>🟢</span> {item.currentStock || 0} {item.packagingType}
+                              <span>🟢</span> {item.currentStock || 0}{' '}
+                              {activeTab === 'raw-material' ? item.uom : item.packagingType}
                             </span>
                             <span className="text-[10px] text-amber-700 font-medium">
-                              Alert &lt; {item.reorderLevel || 20} {item.packagingType}
+                              Alert &lt; {item.reorderLevel || 20}{' '}
+                              {activeTab === 'raw-material' ? item.uom : item.packagingType}
                             </span>
                           </div>
                         </td>
@@ -1846,7 +1859,9 @@ export default function FeedMedRawMasterPage() {
                       )}
 
                       <span className="text-emerald-700 font-medium">
-                        1 {item.packagingType} = {item.packSize || 1} {item.uom}
+                        {activeTab === 'raw-material'
+                          ? `Unit: ${item.uom || 'kg'}`
+                          : `1 ${item.packagingType} = ${item.packSize || 1} ${item.uom}`}
                       </span>
 
                       {activeTab === 'feed-medicine' && item.companyName && (
@@ -1862,10 +1877,12 @@ export default function FeedMedRawMasterPage() {
                       onClick={() => handleOpenEditModal(item)}
                     >
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                        <span>🟢</span> Stock: {item.currentStock || 0} {item.packagingType}
+                        <span>🟢</span> Stock: {item.currentStock || 0}{' '}
+                        {activeTab === 'raw-material' ? item.uom : item.packagingType}
                       </span>
                       <span className="text-[10px] text-amber-700 font-medium">
-                        Alert &lt; {item.reorderLevel || 20} {item.packagingType}
+                        Alert &lt; {item.reorderLevel || 20}{' '}
+                        {activeTab === 'raw-material' ? item.uom : item.packagingType}
                       </span>
                     </div>
                   </div>
@@ -2235,7 +2252,7 @@ export default function FeedMedRawMasterPage() {
                 </div>
               </form>
             ) : (
-              /* FORM 2: DEDICATED RAW MATERIAL ENTRY FORM (No Alias, No Company, No Category) */
+              /* FORM 2: DEDICATED RAW MATERIAL ENTRY FORM (Name + Direct Unit only) */
               <form onSubmit={handleSubmit} className="p-3 space-y-2.5">
                 {modalError && (
                   <div className="p-2 bg-rose-50 border border-rose-200 text-rose-800 rounded-lg text-xs font-medium">
@@ -2243,7 +2260,7 @@ export default function FeedMedRawMasterPage() {
                   </div>
                 )}
 
-                {/* Row 1: Raw Material Name only (No Alias Name!) */}
+                {/* Row 1: Raw Material Name */}
                 <div>
                   <label className="block text-[10px] font-bold text-slate-700 uppercase tracking-wide mb-1 truncate">
                     Raw Material Name <span className="text-rose-500">*</span>
@@ -2261,231 +2278,52 @@ export default function FeedMedRawMasterPage() {
                   />
                 </div>
 
-                {/* Row 2: Packaging (Default Ton) & Unit (Default kg) */}
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <div className="flex justify-between items-center mb-1">
-                      <label className="block text-[10px] font-bold text-slate-700 uppercase tracking-wide">
-                        Packaging <span className="text-rose-500">*</span>
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsCustomPackaging(!isCustomPackaging);
-                          if (!isCustomPackaging) {
-                            setFormData({ ...formData, packagingType: '' });
-                          }
-                        }}
-                        className="text-emerald-600 hover:text-emerald-700 font-medium transition cursor-pointer inline-block"
-                        style={{ fontSize: '13px', transform: 'scale(0.85)', transformOrigin: 'right center' }}
-                      >
-                        {isCustomPackaging ? '← List' : '+ Custom'}
-                      </button>
-                    </div>
-
-                    {isCustomPackaging ? (
-                      <input
-                        type="text"
-                        required
-                        autoFocus
-                        placeholder="e.g. Ton / Bag"
-                        value={formData.packagingType}
-                        onChange={(e) =>
-                          setFormData({
-                            ...formData,
-                            packagingType: e.target.value,
-                          })
-                        }
-                        className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs focus:ring-2 focus:ring-emerald-500 focus:outline-none bg-white"
-                      />
-                    ) : (
-                      <ScrollDropdown
-                        value={formData.packagingType}
-                        onChange={(val) => {
-                          setFormData((prev) => {
-                            const updates = { ...prev, packagingType: val };
-                            if (val === 'Ton') {
-                              updates.packSize = 1000;
-                              updates.uom = 'kg';
-                            } else if (prev.packagingType === 'Ton' && Number(prev.packSize) === 1000) {
-                              updates.packSize = '';
-                            }
-                            return updates;
-                          });
-                        }}
-                        options={RAW_MATERIAL_PACKAGINGS}
-                        placeholder="-- Select --"
-                        onAddCustom={() => {
-                          setIsCustomPackaging(true);
-                          setFormData({ ...formData, packagingType: '' });
-                        }}
-                      />
-                    )}
-                  </div>
-
-                  <div>
-                    <div className="flex justify-between items-center mb-1">
-                      <label className="block text-[10px] font-bold text-slate-700 uppercase tracking-wide">
-                        Unit (Measure) <span className="text-rose-500">*</span>
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsCustomUnit(!isCustomUnit);
-                          if (!isCustomUnit) {
-                            setFormData({ ...formData, uom: '' });
-                          }
-                        }}
-                        className="text-emerald-600 hover:text-emerald-700 font-medium transition cursor-pointer inline-block"
-                        style={{ fontSize: '13px', transform: 'scale(0.85)', transformOrigin: 'right center' }}
-                      >
-                        {isCustomUnit ? '← List' : '+ Custom'}
-                      </button>
-                    </div>
-
-                    {isCustomUnit ? (
-                      <input
-                        type="text"
-                        required
-                        autoFocus
-                        placeholder="e.g. kg"
-                        value={formData.uom}
-                        onChange={(e) =>
-                          setFormData({ ...formData, uom: e.target.value.toLowerCase() })
-                        }
-                        className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs focus:ring-2 focus:ring-emerald-500 focus:outline-none bg-white font-medium"
-                      />
-                    ) : (
-                      <ScrollDropdown
-                        value={formData.uom}
-                        onChange={(val) =>
-                          setFormData({ ...formData, uom: val })
-                        }
-                        options={DEFAULT_UNITS}
-                        placeholder="-- Select Unit --"
-                        onAddCustom={() => {
-                          setIsCustomUnit(true);
-                          setFormData({ ...formData, uom: '' });
-                        }}
-                      />
-                    )}
-                  </div>
-                </div>
-
-                {/* Row 3: Pack Size (Qty/Pack) */}
+                {/* Row 2: Direct Unit (Measure) only (No Packaging / Pack Size for Raw Material) */}
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-700 uppercase tracking-wide mb-1">
-                    Pack Size <span className="text-slate-400 font-normal">(Qty/Pack)</span> <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    type="number"
-                    min="0.001"
-                    step="any"
-                    required
-                    placeholder="e.g. 1000"
-                    value={formData.packSize}
-                    onChange={(e) =>
-                      setFormData({ ...formData, packSize: e.target.value })
-                    }
-                    className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 focus:ring-2 focus:ring-emerald-500 focus:outline-none bg-white"
-                  />
-                </div>
-
-                {/* Stock, Batch & Expiry (Stock for both, Batch No for Feed Medicine only) */}
-                <div
-                  className={`p-2.5 rounded-lg border space-y-2 ${
-                    formData.itemType === 'Feed Medicine'
-                      ? 'bg-purple-50/60 border-purple-200/80'
-                      : 'bg-amber-50/60 border-amber-200/80'
-                  }`}
-                >
-                  <div
-                    className={`text-[10px] font-bold uppercase tracking-wide flex items-center gap-1 ${
-                      formData.itemType === 'Feed Medicine'
-                        ? 'text-purple-900'
-                        : 'text-amber-900'
-                    }`}
-                  >
-                    <span>{formData.itemType === 'Feed Medicine' ? '💊' : '🌾'}</span>
-                    <span>Stock & Expiry Details</span>
+                  <div className="flex justify-between items-center mb-1">
+                    <label className="block text-[10px] font-bold text-slate-700 uppercase tracking-wide">
+                      Unit (Measure) <span className="text-rose-500">*</span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsCustomUnit(!isCustomUnit);
+                        if (!isCustomUnit) {
+                          setFormData({ ...formData, uom: '' });
+                        }
+                      }}
+                      className="text-emerald-600 hover:text-emerald-700 font-medium transition cursor-pointer inline-block"
+                      style={{ fontSize: '13px', transform: 'scale(0.85)', transformOrigin: 'right center' }}
+                    >
+                      {isCustomUnit ? '← List' : '+ Custom'}
+                    </button>
                   </div>
 
-                  <div
-                    className={`grid ${
-                      formData.itemType === 'Feed Medicine' ? 'grid-cols-3' : 'grid-cols-2'
-                    } gap-2`}
-                  >
-                    <div>
-                      <label className="block text-[10px] font-bold text-slate-700 uppercase tracking-wide mb-0.5">
-                        Current Stock
-                      </label>
-                      <input
-                        type="number"
-                        min="0"
-                        placeholder="e.g. 50"
-                        value={formData.currentStock}
-                        onChange={(e) =>
-                          setFormData({ ...formData, currentStock: e.target.value })
-                        }
-                        className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 focus:ring-2 focus:ring-emerald-500 focus:outline-none bg-white"
-                      />
-                    </div>
-
-                    {formData.itemType === 'Feed Medicine' && (
-                      <div>
-                        <label className="block text-[10px] font-bold text-slate-700 uppercase tracking-wide mb-0.5">
-                          Batch No
-                        </label>
-                        <input
-                          type="text"
-                          placeholder="e.g. B-9021"
-                          value={formData.batchNumber}
-                          onChange={(e) =>
-                            setFormData({
-                              ...formData,
-                              batchNumber: e.target.value.toUpperCase(),
-                            })
-                          }
-                          className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-mono font-semibold text-slate-800 focus:ring-2 focus:ring-purple-500 focus:outline-none bg-white uppercase"
-                        />
-                      </div>
-                    )}
-
-                    <div>
-                      <label className="block text-[10px] font-bold text-slate-700 uppercase tracking-wide mb-0.5">
-                        Expiry Date
-                      </label>
-                      <input
-                        type="date"
-                        onClick={(e) => {
-                          if (typeof e.target.showPicker === 'function') {
-                            try {
-                              e.target.showPicker();
-                            } catch {}
-                          }
-                        }}
-                        value={formData.expiryDate}
-                        onChange={(e) =>
-                          setFormData({ ...formData, expiryDate: e.target.value })
-                        }
-                        className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs text-slate-800 focus:ring-2 focus:ring-emerald-500 focus:outline-none bg-white cursor-pointer"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Packaging Rule Formula Banner */}
-                <div className="bg-emerald-50/90 border border-emerald-200/90 rounded-lg px-2.5 py-1.5 flex items-center justify-between text-xs text-emerald-950 font-medium shadow-2xs">
-                  <span className="flex items-center gap-1.5 truncate">
-                    <span>📦</span>
-                    <span className="text-emerald-800 font-semibold">Rule:</span>
-                    <strong className="text-emerald-950 font-bold">
-                      1 {formData.packagingType || 'Container'} = {formData.packSize ? `${formData.packSize} ${formData.uom}` : `... ${formData.uom}`}
-                    </strong>
-                  </span>
-                  <span className="text-[10px] text-emerald-700 font-medium italic shrink-0">
-                    Auto-totals everywhere
-                  </span>
+                  {isCustomUnit ? (
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. kg / ltr"
+                      value={formData.uom}
+                      onChange={(e) =>
+                        setFormData({ ...formData, uom: e.target.value.toLowerCase() })
+                      }
+                      className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs focus:ring-2 focus:ring-emerald-500 focus:outline-none bg-white font-medium"
+                    />
+                  ) : (
+                    <ScrollDropdown
+                      value={formData.uom}
+                      onChange={(val) =>
+                        setFormData({ ...formData, uom: val })
+                      }
+                      options={DEFAULT_UNITS}
+                      placeholder="-- Select Unit --"
+                      onAddCustom={() => {
+                        setIsCustomUnit(true);
+                        setFormData({ ...formData, uom: '' });
+                      }}
+                    />
+                  )}
                 </div>
 
                 {/* More Details (Code & Low Stock Alert ONLY - NO Company Name!) */}

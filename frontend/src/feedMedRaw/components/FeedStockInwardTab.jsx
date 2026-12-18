@@ -145,7 +145,14 @@ export default function FeedStockInwardTab({
     [activeItems, form.item]
   );
 
-  const effectiveUom = selectedMasterItem?.uom || form.uom || 'kg';
+  const effectiveUom = useMemo(() => {
+    if (!selectedMasterItem) return form.uom || 'kg';
+    if (selectedMasterItem.itemType === 'Raw Material') {
+      const u = String(selectedMasterItem.uom || 'kg').toLowerCase().trim();
+      return u === 'ltr' || u === 'ml' ? 'ltr' : 'kg';
+    }
+    return selectedMasterItem.uom || form.uom || 'kg';
+  }, [selectedMasterItem, form.uom]);
 
   const previewBase = useMemo(
     () => toBasePreview(form.quantity, effectiveUom),
@@ -203,7 +210,14 @@ export default function FeedStockInwardTab({
         return title.toLowerCase().includes(q) || code.toLowerCase().includes(q) || batchMatch;
       });
     }
-    return list;
+    const categoryRank = { FEED_MEDICINE: 0, RAW_MATERIAL: 1, FINISHED_FEED: 2 };
+    return [...list].sort((a, b) => {
+      const rankDiff = (categoryRank[a.stockCategory] ?? 9) - (categoryRank[b.stockCategory] ?? 9);
+      if (rankDiff !== 0) return rankDiff;
+      const nameA = (a.stockCategory === 'FINISHED_FEED' ? a.formulation?.feedName : a.item?.name) || '';
+      const nameB = (b.stockCategory === 'FINISHED_FEED' ? b.formulation?.feedName : b.item?.name) || '';
+      return nameA.localeCompare(nameB, undefined, { sensitivity: 'base' });
+    });
   }, [farmStocks, stockCategoryFilter, stockStatusFilter, stockSearch]);
 
   const toggleExpandStock = (id) => {
@@ -281,9 +295,10 @@ export default function FeedStockInwardTab({
   const handleExportStockExcel = () => {
     const rows = filteredStocks.map((s) => {
       const isFeed = s.stockCategory === 'FINISHED_FEED';
+      const isMed = s.stockCategory === 'FEED_MEDICINE';
       const name = isFeed ? s.formulation?.feedName : s.item?.name;
       const code = isFeed ? s.formulation?.bomNumber : s.item?.code;
-      const packSize = !isFeed ? Number(s.item?.packSize) || 0 : 0;
+      const packSize = isMed ? Number(s.item?.packSize) || 0 : 0;
       const packs =
         packSize > 1 && s.item?.uom === s.baseUom
           ? `${Number((s.currentQty / packSize).toFixed(2))} ${s.item?.packagingType || 'Pack'}`
@@ -344,11 +359,18 @@ export default function FeedStockInwardTab({
   };
 
   const handleSelectItem = (picked) => {
+    const pickedUom = String(picked?.uom || 'kg').toLowerCase().trim();
+    const nextUom =
+      picked?.itemType === 'Raw Material'
+        ? pickedUom === 'ltr' || pickedUom === 'ml'
+          ? 'ltr'
+          : 'kg'
+        : pickedUom || 'kg';
     setForm((prev) => ({
       ...prev,
       item: picked?._id || '',
       itemSearchText: picked?.name || '',
-      uom: picked?.uom || 'kg',
+      uom: nextUom,
       packs: '',
       quantity: '',
       batchNumber: picked?.itemType === 'Feed Medicine' ? prev.batchNumber : '',
@@ -819,10 +841,10 @@ export default function FeedStockInwardTab({
                 ) : (
                   filteredStocks.map((s) => {
                     const isFeed = s.stockCategory === 'FINISHED_FEED';
+                    const isMed = s.stockCategory === 'FEED_MEDICINE';
                     const name = isFeed ? s.formulation?.feedName : s.item?.name;
-                    const code = isFeed ? s.formulation?.bomNumber : s.item?.code;
                     const farmName = s.farm?.name || selectedFarm;
-                    const packSize = !isFeed ? Number(s.item?.packSize) || 0 : 0;
+                    const packSize = isMed ? Number(s.item?.packSize) || 0 : 0;
                     const pkgType = s.item?.packagingType || 'Pack';
                     const packCount =
                       packSize > 1 && s.item?.uom === s.baseUom
@@ -882,7 +904,9 @@ export default function FeedStockInwardTab({
                           </td>
 
                           <td className="py-3 px-4 text-center">
-                            {packCount !== null ? (
+                            {!isMed ? (
+                              <span className="text-slate-400">—</span>
+                            ) : packCount !== null ? (
                               <div className="inline-flex flex-col items-center">
                                 <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold text-[11px]">
                                   📦 {packCount.toLocaleString()} {pkgType}
@@ -1308,8 +1332,15 @@ export default function FeedStockInwardTab({
                                   {it.name}
                                 </span>
                                 <span className="text-[10px] text-slate-500 leading-tight">
-                                  {it.itemType} • Unit: {it.uom}
-                                  {Number(it.packSize) > 1 ? ` • 1 ${it.packagingType || 'Pack'} = ${it.packSize} ${it.uom}` : ''}
+                                  {it.itemType} • Unit:{' '}
+                                  {it.itemType === 'Raw Material'
+                                    ? ['ltr', 'ml'].includes(String(it.uom || '').toLowerCase())
+                                      ? 'ltr'
+                                      : 'kg'
+                                    : it.uom}
+                                  {it.itemType === 'Feed Medicine' && Number(it.packSize) > 1
+                                    ? ` • 1 ${it.packagingType || 'Pack'} = ${it.packSize} ${it.uom}`
+                                    : ''}
                                 </span>
                               </div>
                               {isSelected && <span className="text-emerald-600 font-bold">✓</span>}
@@ -1353,8 +1384,8 @@ export default function FeedStockInwardTab({
                   </div>
                 )}
 
-                {/* Quantity & Packs (UOM comes directly from Item Master) */}
-                {selectedMasterItem &&
+                {/* Quantity & Packs (Packs calculator for Feed Medicine only; Raw Material is direct kg/ltr) */}
+                {selectedMasterItem?.itemType === 'Feed Medicine' &&
                 Number(selectedMasterItem.packSize) > 0 &&
                 Number(selectedMasterItem.packSize) !== 1 ? (
                   <div className="space-y-1.5">

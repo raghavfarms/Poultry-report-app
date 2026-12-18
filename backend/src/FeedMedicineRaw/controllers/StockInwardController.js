@@ -355,6 +355,15 @@ export async function getFarmStocks(req, res) {
       };
     });
 
+    const categoryRank = { FEED_MEDICINE: 0, RAW_MATERIAL: 1, FINISHED_FEED: 2 };
+    enriched.sort((a, b) => {
+      const rankDiff = (categoryRank[a.stockCategory] ?? 9) - (categoryRank[b.stockCategory] ?? 9);
+      if (rankDiff !== 0) return rankDiff;
+      const nameA = (a.stockCategory === 'FINISHED_FEED' ? a.formulation?.feedName : a.item?.name) || '';
+      const nameB = (b.stockCategory === 'FINISHED_FEED' ? b.formulation?.feedName : b.item?.name) || '';
+      return nameA.localeCompare(nameB, undefined, { sensitivity: 'base' });
+    });
+
     return res.json({ success: true, count: enriched.length, stocks: enriched });
   } catch (err) {
     console.error('Error fetching farm stocks:', err);
