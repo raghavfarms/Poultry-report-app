@@ -57,6 +57,7 @@ export default function FeedMedRawHubPage() {
           allItems={allItems}
           allSuppliers={allSuppliers}
           firms={firms}
+          onRefreshMeta={loadMeta}
         />
       )}
     </div>

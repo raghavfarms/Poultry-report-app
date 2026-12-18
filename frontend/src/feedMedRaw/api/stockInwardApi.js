@@ -37,4 +37,11 @@ export async function fetchFarmStocks(params = {}) {
   return await api(`/feed-med-raw/inward/stock${qs}`);
 }
 
+export async function updateFarmStockApi(stockId, payload) {
+  return await api(`/feed-med-raw/inward/stock/${stockId}`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
  

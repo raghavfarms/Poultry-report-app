@@ -7,6 +7,7 @@ import {
   createStockInwardApi,
   cancelStockInwardApi,
   fetchFarmStocks,
+  updateFarmStockApi,
 } from '../api/stockInwardApi.js';
 
 function formatDateDDMMYYYY(d) {
@@ -48,6 +49,7 @@ export default function FeedStockInwardTab({
   allItems = [],
   allSuppliers = [],
   firms = [],
+  onRefreshMeta,
 }) {
   const { user } = useAuth();
   const [selectedFarm, setSelectedFarm] = useState('Raghav');
@@ -74,6 +76,17 @@ export default function FeedStockInwardTab({
   const [submitting, setSubmitting] = useState(false);
   const [modalError, setModalError] = useState('');
   const [cancellingId, setCancellingId] = useState(null);
+
+  // Edit Stock Modal state (Name, Quantity, Batch, Expiry)
+  const [editTarget, setEditTarget] = useState(null); // { stock, batch }
+  const [editForm, setEditForm] = useState({
+    name: '',
+    quantity: '',
+    batchNumber: '',
+    expiryDate: '',
+  });
+  const [editError, setEditError] = useState('');
+  const [editSaving, setEditSaving] = useState(false);
 
   const activeFirm = useMemo(
     () => firms.find((f) => f.name?.toLowerCase().includes(selectedFarm.toLowerCase())) || null,
@@ -195,6 +208,74 @@ export default function FeedStockInwardTab({
 
   const toggleExpandStock = (id) => {
     setExpandedStockIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const openEditStockModal = (stock, batch = null) => {
+    const isFeed = stock.stockCategory === 'FINISHED_FEED';
+    const currentName = isFeed ? stock.formulation?.feedName || '' : stock.item?.name || '';
+    const currentQty = batch ? batch.qty : stock.currentQty;
+    setEditTarget({ stock, batch });
+    setEditForm({
+      name: currentName,
+      quantity: currentQty !== undefined && currentQty !== null ? String(currentQty) : '0',
+      batchNumber: batch?.batchNumber || '',
+      expiryDate: batch?.expiryDate ? String(batch.expiryDate).slice(0, 10) : '',
+    });
+    setEditError('');
+  };
+
+  const handleSaveStockEdit = async (e) => {
+    e.preventDefault();
+    if (!editTarget?.stock) return;
+    const { stock, batch } = editTarget;
+    const isMed = stock.stockCategory === 'FEED_MEDICINE';
+
+    if (!editForm.name.trim()) {
+      setEditError('Item name is required.');
+      return;
+    }
+    const qtyNum = Number(editForm.quantity);
+    if (editForm.quantity === '' || !Number.isFinite(qtyNum) || qtyNum < 0) {
+      setEditError('Quantity must be 0 or greater.');
+      return;
+    }
+    if (isMed && !editForm.batchNumber.trim()) {
+      setEditError('Batch No is required for Feed Medicine.');
+      return;
+    }
+    if (isMed && !editForm.expiryDate) {
+      setEditError('Expiry Date is required for Feed Medicine.');
+      return;
+    }
+
+    try {
+      setEditSaving(true);
+      setEditError('');
+      const payload = {
+        name: editForm.name.trim(),
+        quantity: qtyNum,
+      };
+      if (isMed) {
+        payload.batchNumber = editForm.batchNumber.trim();
+        payload.expiryDate = editForm.expiryDate;
+        if (batch) {
+          payload.oldBatchNumber = batch.batchNumber;
+          payload.oldExpiryDate = batch.expiryDate || '';
+        }
+      }
+
+      const res = await updateFarmStockApi(stock._id, payload);
+      setSuccessMsg(res?.message || 'Stock details updated.');
+      setEditTarget(null);
+      await loadData();
+      if (typeof onRefreshMeta === 'function') {
+        await onRefreshMeta();
+      }
+    } catch (err) {
+      setEditError(err?.message || 'Failed to update stock details.');
+    } finally {
+      setEditSaving(false);
+    }
   };
 
   const handleExportStockExcel = () => {
@@ -577,16 +658,6 @@ export default function FeedStockInwardTab({
                       <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 font-mono text-xs font-bold">
                         +{Number(entry.baseQty).toLocaleString()} {entry.baseUom}
                       </span>
-                      {canManage && (
-                        <button
-                          type="button"
-                          disabled={cancellingId === entry._id}
-                          onClick={() => handleCancelInward(entry)}
-                          className="text-[10px] font-bold text-rose-600 hover:text-rose-800 cursor-pointer disabled:opacity-50"
-                        >
-                          Cancel
-                        </button>
-                      )}
                     </div>
                   </div>
                 );
@@ -886,6 +957,16 @@ export default function FeedStockInwardTab({
                               >
                                 {isExpanded ? '▲' : '▼'} ({batches.length})
                               </button>
+                            ) : canManage ? (
+                              <button
+                                type="button"
+                                onClick={() => openEditStockModal(s, batches[0] || null)}
+                                className="px-2.5 py-1 rounded-md border border-amber-200 bg-amber-50 hover:bg-amber-100 text-[11px] font-bold text-amber-800 cursor-pointer inline-flex items-center gap-1 transition"
+                                title="Edit stock details"
+                              >
+                                <span>✏️</span>
+                                <span>Edit</span>
+                              </button>
                             ) : (
                               <span className="text-slate-300">—</span>
                             )}
@@ -903,6 +984,7 @@ export default function FeedStockInwardTab({
                                       <th className="py-1.5 px-3 text-right">Inward Qty</th>
                                       <th className="py-1.5 px-3 text-center">Expiry Date</th>
                                       <th className="py-1.5 px-3 text-center">Shelf Status</th>
+                                      {canManage && <th className="py-1.5 px-3 text-center">Actions</th>}
                                     </tr>
                                   </thead>
                                   <tbody className="divide-y divide-slate-100">
@@ -930,6 +1012,17 @@ export default function FeedStockInwardTab({
                                             <span className="text-emerald-700 font-bold">Safe</span>
                                           )}
                                         </td>
+                                        {canManage && (
+                                          <td className="py-1.5 px-3 text-center">
+                                            <button
+                                              type="button"
+                                              onClick={() => openEditStockModal(s, b)}
+                                              className="px-2 py-0.5 rounded border border-amber-200 bg-amber-50 hover:bg-amber-100 text-[10px] font-bold text-amber-800 cursor-pointer inline-flex items-center gap-1"
+                                            >
+                                              <span>✏️</span> Edit
+                                            </button>
+                                          </td>
+                                        )}
                                       </tr>
                                     ))}
                                   </tbody>
@@ -985,16 +1078,41 @@ export default function FeedStockInwardTab({
                             ? 'Raw Material'
                             : 'Prepared Feed'}
                       </span>
-                      <span className="font-bold">
-                        {s.shelfStatus === 'EXPIRED'
-                          ? '🔴 Expired'
-                          : s.shelfStatus === 'SOON'
-                            ? '🟡 Soon'
-                            : s.shelfStatus === 'OUT'
-                              ? '⚪ Out'
-                              : '🟢 Safe'}
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold">
+                          {s.shelfStatus === 'EXPIRED'
+                            ? '🔴 Expired'
+                            : s.shelfStatus === 'SOON'
+                              ? '🟡 Soon'
+                              : s.shelfStatus === 'OUT'
+                                ? '⚪ Out'
+                                : '🟢 Safe'}
+                        </span>
+                        {canManage && batches.length <= 1 && (
+                          <button
+                            type="button"
+                            onClick={() => openEditStockModal(s, batches[0] || null)}
+                            className="px-2 py-0.5 rounded border border-amber-200 bg-amber-50 text-amber-800 font-bold cursor-pointer"
+                          >
+                            ✏️ Edit
+                          </button>
+                        )}
+                      </div>
                     </div>
+                    {canManage && batches.length > 1 && (
+                      <div className="flex flex-wrap gap-1 pt-1 border-t border-slate-100">
+                        {batches.map((b, bIdx) => (
+                          <button
+                            key={`${b.batchNumber}-${bIdx}`}
+                            type="button"
+                            onClick={() => openEditStockModal(s, b)}
+                            className="px-2 py-0.5 rounded border border-amber-200 bg-amber-50 text-[10px] font-bold text-amber-800 cursor-pointer"
+                          >
+                            ✏️ #{b.batchNumber} ({b.qty} {b.uom})
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 );
               })
@@ -1385,6 +1503,120 @@ export default function FeedStockInwardTab({
                 >
                   <span>💾</span>
                   <span>{submitting ? 'Saving...' : 'Stock In'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Stock Modal (Name, Quantity, Batch, Expiry) */}
+      {editTarget && (
+        <div
+          onClick={() => setEditTarget(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs cursor-pointer"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-slate-200 overflow-hidden cursor-default"
+          >
+            <div className="px-5 py-3.5 bg-slate-900 text-white flex justify-between items-center">
+              <div className="flex items-center gap-2">
+                <span className="text-lg">✏️</span>
+                <div>
+                  <h3 className="font-bold text-sm">Edit Stock Details</h3>
+                  <p className="text-[10px] text-slate-300">🏢 {selectedFarm} Farm</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditTarget(null)}
+                className="text-white/80 hover:text-white text-lg p-0.5 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveStockEdit} className="p-5 space-y-3.5">
+              {editError && (
+                <div className="p-2.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs font-semibold">
+                  ⚠️ {editError}
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                  Item Name <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editForm.name}
+                  onChange={(e) => setEditForm((p) => ({ ...p, name: e.target.value }))}
+                  className="w-full h-10 px-3 font-semibold text-xs border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:outline-none bg-slate-50"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                  In Stock Quantity ({editTarget.stock?.baseUom || 'kg'}) <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="number"
+                  step="any"
+                  min="0"
+                  required
+                  value={editForm.quantity}
+                  onChange={(e) => setEditForm((p) => ({ ...p, quantity: e.target.value }))}
+                  className="w-full h-10 px-3 font-bold text-xs border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:outline-none bg-slate-50"
+                />
+              </div>
+
+              {editTarget.stock?.stockCategory === 'FEED_MEDICINE' && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                      Batch Number <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={editForm.batchNumber}
+                      onChange={(e) => setEditForm((p) => ({ ...p, batchNumber: e.target.value }))}
+                      className="w-full h-10 px-3 font-mono font-bold text-xs border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:outline-none bg-slate-50"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                      Expiry Date <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      type="date"
+                      required
+                      value={editForm.expiryDate}
+                      onChange={(e) => setEditForm((p) => ({ ...p, expiryDate: e.target.value }))}
+                      onClick={(e) => e.target.showPicker?.()}
+                      className="w-full h-10 px-3 font-mono text-xs border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:outline-none bg-slate-50 cursor-pointer"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="pt-2 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditTarget(null)}
+                  className="px-4 py-2 border border-slate-300 rounded-xl text-xs font-bold text-slate-700 bg-white hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={editSaving}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-xs disabled:opacity-50 cursor-pointer"
+                >
+                  {editSaving ? 'Saving...' : 'Save Changes'}
                 </button>
               </div>
             </form>

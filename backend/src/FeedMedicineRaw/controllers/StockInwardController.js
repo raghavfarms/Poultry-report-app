@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import FeedStockInward from '../models/FeedStockInward.js';
 import FarmStock from '../models/FarmStock.js';
 import FeedMedRawMaster from '../models/FeedMedRawMaster.js';
+import FeedFormulation from '../models/FeedFormulation.js';
 import FeedSupplier from '../models/FeedSupplier.js';
 import Firm from '../../models/Firm.js';
 import { toBaseQuantity, getNextInwardNumber } from '../services/stockUnitService.js';
@@ -357,6 +358,186 @@ export async function getFarmStocks(req, res) {
     return res.json({ success: true, count: enriched.length, stocks: enriched });
   } catch (err) {
     console.error('Error fetching farm stocks:', err);
+    return res.status(500).json({ success: false, message: err.message || 'Internal server error' });
+  }
+}
+
+// 5. UPDATE Farm Stock Details (Name, Quantity, and for Feed Medicine: Batch & Expiry)
+// PATCH /api/feed-med-raw/inward/stock/:id
+export async function updateFarmStock(req, res) {
+  try {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ success: false, message: 'Invalid stock ID.' });
+    }
+
+    const stock = await FarmStock.findById(id);
+    if (!stock) {
+      return res.status(404).json({ success: false, message: 'Farm stock record not found.' });
+    }
+
+    const {
+      name,
+      quantity,
+      batchNumber,
+      expiryDate,
+      oldBatchNumber,
+      oldExpiryDate,
+    } = req.body;
+
+    const qtyNum = Number(quantity);
+    if (!Number.isFinite(qtyNum) || qtyNum < 0) {
+      return res.status(400).json({ success: false, message: 'Quantity must be 0 or greater.' });
+    }
+
+    // 1. Update Item / Formulation Name if changed
+    const trimmedName = typeof name === 'string' ? name.trim() : '';
+    if (name !== undefined && !trimmedName) {
+      return res.status(400).json({ success: false, message: 'Item name cannot be empty.' });
+    }
+
+    if (trimmedName) {
+      if (stock.stockCategory === 'FINISHED_FEED' && stock.formulation) {
+        const currentFormulation = await FeedFormulation.findById(stock.formulation).select('feedName').lean();
+        if (currentFormulation && currentFormulation.feedName !== trimmedName) {
+          await FeedFormulation.findByIdAndUpdate(stock.formulation, { feedName: trimmedName });
+        }
+      } else if (stock.item) {
+        const currentItem = await FeedMedRawMaster.findById(stock.item).select('name itemType').lean();
+        if (currentItem && currentItem.name !== trimmedName) {
+          const duplicate = await FeedMedRawMaster.findOne({
+            _id: { $ne: stock.item },
+            itemType: currentItem.itemType,
+            name: new RegExp(`^${escapeRegex(trimmedName)}$`, 'i'),
+          })
+            .select('_id')
+            .lean();
+          if (duplicate) {
+            return res.status(409).json({
+              success: false,
+              message: `Another ${currentItem.itemType} named "${trimmedName}" already exists.`,
+            });
+          }
+          await FeedMedRawMaster.findByIdAndUpdate(stock.item, { name: trimmedName });
+        }
+      }
+    }
+
+    // 2. Update Quantity + (for Feed Medicine) Batch & Expiry
+    const normalizedQty = Number(qtyNum.toFixed(4));
+
+    if (stock.stockCategory === 'FEED_MEDICINE') {
+      const cleanBatch = String(batchNumber ?? '').trim();
+      const cleanExpiry = String(expiryDate ?? '').trim();
+
+      if (!cleanBatch) {
+        return res.status(400).json({ success: false, message: 'Batch No is required for Feed Medicine.' });
+      }
+      if (!cleanExpiry) {
+        return res.status(400).json({ success: false, message: 'Expiry Date is required for Feed Medicine.' });
+      }
+
+      const prevBatch = String(oldBatchNumber ?? '').trim();
+      const prevExpiry = String(oldExpiryDate ?? '').trim();
+
+      const inwardQuery = {
+        farm: stock.farm,
+        item: stock.item,
+        status: 'ACTIVE',
+        itemType: 'Feed Medicine',
+      };
+      if (prevBatch) {
+        inwardQuery.batchNumber = prevBatch === 'NO-BATCH' ? { $in: ['', null] } : prevBatch;
+      }
+      if (oldExpiryDate !== undefined) {
+        inwardQuery.expiryDate = prevExpiry ? prevExpiry : { $in: ['', null] };
+      }
+
+      const matchingInwards = await FeedStockInward.find(inwardQuery).sort({ createdAt: -1 });
+
+      if (matchingInwards.length > 0) {
+        const oldBatchTotal = matchingInwards.reduce((sum, doc) => sum + (Number(doc.baseQty) || 0), 0);
+        const delta = Number((normalizedQty - oldBatchTotal).toFixed(4));
+
+        // Keep batch metadata updated across all inwards in this batch group
+        for (const doc of matchingInwards) {
+          doc.batchNumber = cleanBatch;
+          doc.expiryDate = cleanExpiry;
+        }
+
+        // Apply quantity delta cleanly without letting any inward doc go negative
+        let remainingDelta = delta;
+        if (remainingDelta >= 0) {
+          const targetDoc = matchingInwards[0];
+          const updatedBase = Number(((Number(targetDoc.baseQty) || 0) + remainingDelta).toFixed(4));
+          targetDoc.baseQty = updatedBase;
+          targetDoc.uom = stock.baseUom;
+          targetDoc.quantity = updatedBase;
+        } else {
+          let toSubtract = Math.abs(remainingDelta);
+          for (const doc of matchingInwards) {
+            if (toSubtract <= 0) break;
+            const currentBase = Number(doc.baseQty) || 0;
+            const take = Math.min(currentBase, toSubtract);
+            const updatedBase = Number((currentBase - take).toFixed(4));
+            doc.baseQty = updatedBase;
+            doc.uom = stock.baseUom;
+            doc.quantity = updatedBase;
+            toSubtract = Number((toSubtract - take).toFixed(4));
+          }
+        }
+
+        await Promise.all(matchingInwards.map((doc) => doc.save()));
+
+        // Sync overall FarmStock currentQty by the exact delta (or exact normalizedQty if single batch)
+        const totalOtherBatches = await FeedStockInward.countDocuments({
+          farm: stock.farm,
+          item: stock.item,
+          status: 'ACTIVE',
+          itemType: 'Feed Medicine',
+          _id: { $nin: matchingInwards.map((d) => d._id) },
+        });
+        stock.currentQty =
+          totalOtherBatches === 0
+            ? normalizedQty
+            : Math.max(0, Number(((Number(stock.currentQty) || 0) + delta).toFixed(4)));
+      } else {
+        stock.currentQty = normalizedQty;
+        if (normalizedQty > 0) {
+          const inwardNumber = await getNextInwardNumber();
+          await FeedStockInward.create({
+            inwardNumber,
+            inwardDate: new Date(),
+            farm: stock.farm,
+            item: stock.item,
+            itemType: 'Feed Medicine',
+            supplier: null,
+            quantity: normalizedQty,
+            uom: stock.baseUom,
+            baseQty: normalizedQty,
+            baseUom: stock.baseUom,
+            batchNumber: cleanBatch,
+            expiryDate: cleanExpiry,
+            receiverName: String(req.user?.name || 'Admin Edit').trim(),
+            status: 'ACTIVE',
+            createdBy: req.user._id,
+          });
+        }
+      }
+    } else {
+      stock.currentQty = normalizedQty;
+    }
+
+    stock.lastUpdatedBy = req.user._id;
+    await stock.save();
+
+    return res.json({
+      success: true,
+      message: 'Stock details updated successfully.',
+      stock,
+    });
+  } catch (err) {
+    console.error('Error updating farm stock:', err);
     return res.status(500).json({ success: false, message: err.message || 'Internal server error' });
   }
 }

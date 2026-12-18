@@ -4,6 +4,7 @@ import {
   getStockInwards,
   cancelStockInward,
   getFarmStocks,
+  updateFarmStock,
 } from '../controllers/StockInwardController.js';
 import { protect, adminOnly, requireModuleAccess } from '../../middleware/auth.js';
 
@@ -12,6 +13,7 @@ const router = express.Router();
 router.use(protect, requireModuleAccess('feed-med-raw'));
 
 router.get('/stock', getFarmStocks);
+router.patch('/stock/:id', adminOnly, updateFarmStock);
 
 router.route('/')
   .get(getStockInwards)
