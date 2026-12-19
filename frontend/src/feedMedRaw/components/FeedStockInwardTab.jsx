@@ -11,6 +11,7 @@ import {
 } from '../api/stockInwardApi.js';
 import { fetchProductionBatches } from '../api/feedProductionApi.js';
 import FeedProductionModal from './FeedProductionModal.jsx';
+import FeedFlockMortalityTab from './FeedFlockMortalityTab.jsx';
 
 function formatDateDDMMYYYY(d) {
   if (!d) return '—';
@@ -50,6 +51,7 @@ export default function FeedStockInwardTab({
   canInward = false,
   allItems = [],
   allFormulations = [],
+  allFlocks = [],
   generalMedicines = [],
   allSuppliers = [],
   firms = [],
@@ -503,18 +505,18 @@ export default function FeedStockInwardTab({
 
   return (
     <div className="space-y-3">
-      {/* Unified Header & 4-Tab Bar (Matches General Med Movement UI) */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-2.5 sm:p-4 shadow-xs space-y-2.5">
+      {/* Unified Header & 2-Tab Bar (Matches General Med Movement UI) */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-3 sm:p-4 shadow-xs space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5 sm:gap-2">
+            <div className="flex items-center gap-2">
               <span className="text-lg sm:text-xl shrink-0">🌾</span>
               <h1 className="text-sm sm:text-lg font-extrabold text-slate-800 truncate">
                 FeedMedRaw Movement
               </h1>
             </div>
             <p className="text-[11px] text-slate-500 mt-0.5">
-              Daily fast In/Out & live stock
+              Daily fast In/Out &amp; live stock
             </p>
           </div>
 
@@ -528,12 +530,25 @@ export default function FeedStockInwardTab({
           </select>
         </div>
 
-        {/* 2-Tab Strip: Stock Report & Item IN/OUT */}
-        <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100/90 rounded-xl w-full sm:w-fit">
+        {/* Full-Width Tab Strip: 1. Item IN/OUT, 2. Stock Report (change grid-cols-2 -> grid-cols-3 & uncomment Tab 3 to unhide) */}
+        <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100/90 rounded-xl">
+          <button
+            type="button"
+            onClick={() => setViewMode('daily')}
+            className={`w-full py-2 px-2 sm:px-3 rounded-lg text-[10px] sm:text-xs font-bold transition flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer ${
+              viewMode === 'daily'
+                ? 'bg-emerald-600 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
+            }`}
+          >
+            <span className="text-xs sm:text-sm">⚡</span>
+            <span>Item IN/OUT</span>
+          </button>
+
           <button
             type="button"
             onClick={() => setViewMode('stock')}
-            className={`py-1.5 sm:py-2 px-3 sm:px-5 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
+            className={`w-full py-2 px-2 sm:px-3 rounded-lg text-[10px] sm:text-xs font-bold transition flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer ${
               viewMode === 'stock'
                 ? 'bg-emerald-600 text-white shadow-xs'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
@@ -548,18 +563,18 @@ export default function FeedStockInwardTab({
             )}
           </button>
 
-          <button
+          {/* <button
             type="button"
-            onClick={() => setViewMode('daily')}
-            className={`py-1.5 sm:py-2 px-3 sm:px-5 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
-              viewMode === 'daily'
+            onClick={() => setViewMode('flock')}
+            className={`w-full py-2 px-2 sm:px-3 rounded-lg text-[10px] sm:text-xs font-bold transition flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer ${
+              viewMode === 'flock'
                 ? 'bg-emerald-600 text-white shadow-xs'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
             }`}
           >
-            <span className="text-xs sm:text-sm">⚡</span>
-            <span>Item IN/OUT</span>
-          </button>
+            <span className="text-xs sm:text-sm">🏠</span>
+            <span>Flock &amp; Mortality</span>
+          </button> */}
         </div>
       </div>
 
@@ -575,7 +590,23 @@ export default function FeedStockInwardTab({
         </div>
       )}
 
-      {viewMode === 'daily' ? (
+      {viewMode === 'flock' ? (
+        <FeedFlockMortalityTab
+          selectedFarm={selectedFarm}
+          activeFirm={activeFirm}
+          allFlocks={allFlocks}
+          farmStocks={farmStocks}
+          productions={productions}
+          canManage={canManage}
+          defaultOperator={user?.name || ''}
+          onRefreshAll={async () => {
+            await loadData();
+            if (typeof onRefreshMeta === 'function') {
+              await onRefreshMeta();
+            }
+          }}
+        />
+      ) : viewMode === 'daily' ? (
         <div className="space-y-2.5 w-full max-w-5xl mx-auto">
         {/* 2 Big IN / OUT Action Cards (Matches General Medicine Daily Action UI) */}
         <div className="grid grid-cols-2 gap-2 sm:gap-2.5">

@@ -4,6 +4,7 @@ import { fetchFeedItems } from '../api/feedMedRawMasterApi.js';
 import { fetchFormulations } from '../api/feedFormulationApi.js';
 import { fetchFeedSuppliers } from '../api/feedSupplierApi.js';
 import { fetchShedFirms } from '../api/shedApi.js';
+import { fetchFlocks } from '../api/flockApi.js';
 import { fetchMedicines } from '../../medicine/api/medicineApi.js';
 import FeedStockInwardTab from '../components/FeedStockInwardTab.jsx';
 
@@ -13,6 +14,7 @@ export default function FeedMedRawHubPage() {
 
   const [allItems, setAllItems] = useState([]);
   const [allFormulations, setAllFormulations] = useState([]);
+  const [allFlocks, setAllFlocks] = useState([]);
   const [generalMedicines, setGeneralMedicines] = useState([]);
   const [allSuppliers, setAllSuppliers] = useState([]);
   const [firms, setFirms] = useState([]);
@@ -23,17 +25,19 @@ export default function FeedMedRawHubPage() {
     try {
       setLoadingMeta(true);
       setError('');
-      const [itemsRes, formulationsRes, suppliersRes, firmList, genMedRes] = await Promise.all([
+      const [itemsRes, formulationsRes, suppliersRes, firmList, flocksRes, genMedRes] = await Promise.all([
         fetchFeedItems({ status: 'active' }),
         fetchFormulations({ status: 'active' }),
         fetchFeedSuppliers(),
         fetchShedFirms(),
+        fetchFlocks({ status: 'Active' }),
         fetchMedicines({ status: 'active' }).catch(() => ({ medicines: [] })),
       ]);
       setAllItems(itemsRes?.data || []);
       setAllFormulations(formulationsRes?.data || []);
       setAllSuppliers(suppliersRes?.suppliers || []);
       setFirms(Array.isArray(firmList) ? firmList : []);
+      setAllFlocks(flocksRes?.flocks || []);
       setGeneralMedicines(genMedRes?.medicines || []);
     } catch (err) {
       setError(err?.message || 'Failed to load FeedMedRaw module data.');
@@ -64,6 +68,7 @@ export default function FeedMedRawHubPage() {
           canInward
           allItems={allItems}
           allFormulations={allFormulations}
+          allFlocks={allFlocks}
           generalMedicines={generalMedicines}
           allSuppliers={allSuppliers}
           firms={firms}

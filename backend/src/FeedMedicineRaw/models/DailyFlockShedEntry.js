@@ -1,0 +1,130 @@
+import mongoose from 'mongoose';
+
+const shedFeedMortalityLineSchema = new mongoose.Schema(
+  {
+    shed: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Shed',
+      required: true,
+    },
+    shedName: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+    formulation: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'FeedFormulation',
+      default: null,
+    },
+    feedName: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    feedQtyKg: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    femaleMortality: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    maleMortality: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    totalMortality: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    liveBirdsAfter: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+  },
+  { _id: false }
+);
+
+const dailyFlockShedEntrySchema = new mongoose.Schema(
+  {
+    entryNumber: {
+      type: String,
+      required: true,
+      unique: true,
+      uppercase: true,
+      trim: true,
+    },
+    entryDate: {
+      type: String,
+      required: true,
+      default: () => new Date().toISOString().slice(0, 10),
+      index: true,
+    },
+    farm: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Firm',
+      required: [true, 'Farm is required'],
+      index: true,
+    },
+    flock: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Flock',
+      required: [true, 'Flock is required'],
+      index: true,
+    },
+    shedEntries: {
+      type: [shedFeedMortalityLineSchema],
+      default: [],
+    },
+    totalFeedKg: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    totalFemaleMortality: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    totalMaleMortality: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    totalMortality: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    recordedByName: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    notes: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    status: {
+      type: String,
+      enum: ['COMPLETED', 'CANCELLED'],
+      default: 'COMPLETED',
+      index: true,
+    },
+    createdBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      required: true,
+    },
+  },
+  { timestamps: true }
+);
+
+export default mongoose.model('DailyFlockShedEntry', dailyFlockShedEntrySchema);

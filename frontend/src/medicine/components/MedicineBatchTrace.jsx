@@ -624,7 +624,10 @@ export default function MedicineBatchTrace({
                         OUT
                       </span>
                       <div className="min-w-0 break-words">
-                        <div className="font-semibold text-slate-800">-{iss.issuedQuantity} {unit} to {iss.shed || 'Shed'}</div>
+                        <div className="font-semibold text-slate-800">
+                          -{iss.issuedQuantity} {unit} to {iss.shed || 'Shed'}
+                          {iss.feedMillBatchNumber ? ` (${iss.feedMillBatchNumber})` : ''}
+                        </div>
                         <div className="text-[10.5px] text-slate-600">
                           Received by: <strong>{iss.issuedTo || 'Not recorded'}</strong>
                         </div>

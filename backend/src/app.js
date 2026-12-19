@@ -28,6 +28,7 @@ import shedRoutes from './FeedMedicineRaw/routes/shedRoutes.js';
 import flockRoutes from './FeedMedicineRaw/routes/flockRoutes.js';
 import stockInwardRoutes from './FeedMedicineRaw/routes/stockInwardRoutes.js';
 import feedProductionRoutes from './FeedMedicineRaw/routes/feedProductionRoutes.js';
+import dailyFlockShedRoutes from './FeedMedicineRaw/routes/dailyFlockShedRoutes.js';
 import { errorHandler, notFound } from './middleware/error.js';
 
 
@@ -69,6 +70,7 @@ app.use('/api/temperature/spots', temperatureSpotRoutes);
 app.use('/api/temperature/logs', TemperatureLogRoutes);
 app.use('/api/feed-med-raw/inward', stockInwardRoutes);
 app.use('/api/feed-med-raw/production', feedProductionRoutes);
+app.use('/api/feed-med-raw/flock-entries', dailyFlockShedRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/roles', roleRoutes);
 app.use(notFound);
