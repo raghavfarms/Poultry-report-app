@@ -1,0 +1,396 @@
+import { useState, useMemo, useEffect } from 'react';
+import { createProductionBatchApi } from '../api/feedProductionApi.js';
+
+function toBasePreview(quantity, uom = 'kg') {
+  const qty = Number(quantity) || 0;
+  const u = String(uom || 'kg').toLowerCase().trim();
+  if (u === 'ton') return { baseQty: Number((qty * 1000).toFixed(3)), baseUom: 'kg' };
+  if (u === 'gm') return { baseQty: Number((qty / 1000).toFixed(4)), baseUom: 'kg' };
+  if (u === 'ml') return { baseQty: Number((qty / 1000).toFixed(4)), baseUom: 'ltr' };
+  if (u === 'ltr') return { baseQty: Number(qty.toFixed(3)), baseUom: 'ltr' };
+  return { baseQty: Number(qty.toFixed(3)), baseUom: 'kg' };
+}
+
+export default function FeedProductionModal({
+  isOpen,
+  onClose,
+  selectedFarm,
+  activeFirm,
+  formulations = [],
+  farmStocks = [],
+  generalMedicines = [],
+  defaultOperator = '',
+  onSuccess,
+}) {
+  const [formulationId, setFormulationId] = useState('');
+  const [batchTons, setBatchTons] = useState('1');
+  const [preparedBy, setPreparedBy] = useState(defaultOperator);
+  const [extraMeds, setExtraMeds] = useState([]);
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+
+  const eligibleFormulations = useMemo(() => {
+    return formulations.filter((f) => {
+      if (f.isActive === false) return false;
+      return !f.farm || f.farm === 'All Farms' || f.farm.toLowerCase() === selectedFarm.toLowerCase();
+    });
+  }, [formulations, selectedFarm]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setFormulationId(eligibleFormulations[0]?._id || '');
+    setBatchTons('1');
+    setPreparedBy(defaultOperator);
+    setExtraMeds([]);
+    setErrorMsg('');
+  }, [isOpen, eligibleFormulations, defaultOperator]);
+
+  const selectedFormulation = useMemo(
+    () => eligibleFormulations.find((f) => String(f._id) === String(formulationId)) || null,
+    [eligibleFormulations, formulationId]
+  );
+
+  const stockByItemId = useMemo(() => {
+    const map = new Map();
+    for (const s of farmStocks) {
+      if (!s.item?._id) continue;
+      let usableQty = Number(s.currentQty) || 0;
+      if (s.stockCategory === 'FEED_MEDICINE' && Array.isArray(s.batches) && s.batches.length > 0) {
+        const validSum = s.batches
+          .filter((b) => b.status !== 'EXPIRED')
+          .reduce((acc, b) => acc + (Number(b.qty) || 0), 0);
+        usableQty = Math.min(usableQty, Number(validSum.toFixed(4)));
+      }
+      map.set(String(s.item._id), usableQty);
+    }
+    return map;
+  }, [farmStocks]);
+
+  const tonsNum = Number(batchTons) || 0;
+  const totalProducedKg = Number((tonsNum * 1000).toFixed(3));
+
+  const scaledPreview = useMemo(() => {
+    if (!selectedFormulation || tonsNum <= 0) return [];
+    const targetKg = Number(selectedFormulation.targetBatchSize) || 1000;
+    const scaleFactor = (tonsNum * 1000) / targetKg;
+
+    return (selectedFormulation.items || []).map((it) => {
+      const rawScaled = Number((Number(it.quantity || 0) * scaleFactor).toFixed(4));
+      const { baseQty, baseUom } = toBasePreview(rawScaled, it.uom || 'kg');
+      const available = stockByItemId.get(String(it.itemId)) || 0;
+      const isOk = available + 0.0001 >= baseQty;
+
+      return {
+        itemId: it.itemId,
+        itemName: it.itemName,
+        itemType: it.itemType,
+        usedQty: baseQty,
+        baseUom,
+        available,
+        isOk,
+      };
+    });
+  }, [selectedFormulation, tonsNum, stockByItemId]);
+
+  const hasShortage = scaledPreview.some((row) => !row.isOk);
+
+  const activeGeneralMedicines = useMemo(
+    () => generalMedicines.filter((m) => m.active !== false),
+    [generalMedicines]
+  );
+
+  const addExtraMedRow = () => {
+    setExtraMeds((prev) => [...prev, { medicineId: '', quantity: '' }]);
+  };
+
+  const updateExtraMedRow = (idx, field, value) => {
+    setExtraMeds((prev) => prev.map((row, i) => (i === idx ? { ...row, [field]: value } : row)));
+  };
+
+  const removeExtraMedRow = (idx) => {
+    setExtraMeds((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    try {
+      setSubmitting(true);
+      setErrorMsg('');
+
+      if (!selectedFormulation) throw new Error('Please select a Feed Formulation recipe.');
+      if (!Number.isFinite(tonsNum) || tonsNum < 0.5) {
+        throw new Error('Batch size must be at least 0.5 Ton.');
+      }
+
+      const cleanExtras = [];
+      for (const row of extraMeds) {
+        if (!row.medicineId && !row.quantity) continue;
+        if (!row.medicineId) throw new Error('Select a General Medicine or remove the blank row.');
+        const q = Number(row.quantity);
+        if (!Number.isFinite(q) || q <= 0) {
+          throw new Error('Extra General Medicine quantity must be greater than 0.');
+        }
+        cleanExtras.push({ medicineId: row.medicineId, quantity: q });
+      }
+
+      const res = await createProductionBatchApi({
+        farm: activeFirm?._id || selectedFarm,
+        formulationId: selectedFormulation._id,
+        batchTons: tonsNum,
+        extraGeneralMedicines: cleanExtras,
+        preparedBy: preparedBy.trim(),
+      });
+
+      onSuccess?.(res?.message || 'Feed production batch recorded!');
+      onClose();
+    } catch (err) {
+      setErrorMsg(err?.message || 'Failed to record feed production batch.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (!isOpen) return null;
+
+  return (
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-black/60 backdrop-blur-xs overflow-y-auto cursor-pointer"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="bg-white w-full max-w-lg rounded-2xl shadow-2xl border border-slate-200 overflow-hidden max-h-[92vh] flex flex-col cursor-default"
+      >
+        {/* Header */}
+        <div className="px-4 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 text-white flex justify-between items-center shrink-0">
+          <div className="flex items-center gap-2">
+            <span className="text-base">🥣</span>
+            <div>
+              <h3 className="text-xs sm:text-sm font-bold leading-tight">
+                Feed Production (OUT)
+              </h3>
+              <p className="text-[10px] text-blue-100">
+                Mix batch from {selectedFarm} stock &amp; add Prepared Feed
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-white/80 hover:text-white text-base font-bold leading-none p-1 cursor-pointer"
+          >
+            ✕
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="flex-1 min-h-0 flex flex-col overflow-hidden">
+          <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 space-y-3">
+            {errorMsg && (
+              <div className="p-2.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-lg text-xs font-semibold">
+                ⚠ {errorMsg}
+              </div>
+            )}
+
+            {/* Farm Store Banner */}
+            <div className="flex items-center justify-between px-2.5 py-1.5 bg-blue-50 border border-blue-200 rounded-lg text-xs font-bold text-blue-900">
+              <span>🏢 FeedMill Store:</span>
+              <span className="bg-blue-600 text-white px-2 py-0.5 rounded text-[11px] font-black">
+                {activeFirm?.name || selectedFarm}
+              </span>
+            </div>
+
+            {/* Recipe + Tons */}
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+              <div className="sm:col-span-7">
+                <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1 whitespace-nowrap">
+                  Feed Formulation Recipe <span className="text-rose-500">*</span>
+                </label>
+                <select
+                  required
+                  value={formulationId}
+                  onChange={(e) => setFormulationId(e.target.value)}
+                  className="w-full h-9 px-2.5 border border-slate-300 rounded-lg text-xs font-bold text-slate-800 bg-white focus:ring-1 focus:ring-blue-500 focus:outline-none"
+                >
+                  {eligibleFormulations.length === 0 ? (
+                    <option value="">No active recipes for {selectedFarm}</option>
+                  ) : (
+                    eligibleFormulations.map((f) => (
+                      <option key={f._id} value={f._id}>
+                        {f.feedName} ({f.feedType})
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
+
+              <div className="sm:col-span-5">
+                <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1 whitespace-nowrap">
+                  Batch Size (Ton) <span className="text-rose-500">*</span>
+                </label>
+                <div className="flex items-center h-9 border border-slate-300 rounded-lg bg-white overflow-hidden focus-within:ring-1 focus-within:ring-blue-500">
+                  <input
+                    type="number"
+                    step="any"
+                    min="0.5"
+                    required
+                    value={batchTons}
+                    onChange={(e) => setBatchTons(e.target.value)}
+                    placeholder="e.g. 1.5"
+                    className="w-full min-w-0 h-full px-2.5 text-xs font-bold text-slate-900 focus:outline-none bg-transparent"
+                  />
+                  <span className="px-2 h-full flex items-center bg-blue-50 border-l border-slate-200 text-[10px] font-bold text-blue-800 font-mono whitespace-nowrap shrink-0">
+                    +{totalProducedKg.toLocaleString()} kg
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Optional Extra General Medicine Section (Placed right below Recipe & Tons) */}
+            <div className="rounded-xl border border-slate-200 p-2.5 bg-slate-50/60 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-[10px] font-bold text-slate-700 uppercase">
+                    💊 Extra General Medicine <span className="text-slate-400 font-normal lowercase">(opt)</span>
+                  </p>
+                  <p className="text-[10px] text-slate-500">
+                    Deducted from General Medicine stock (FEFO) for this batch
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={addExtraMedRow}
+                  className="px-2.5 py-1 rounded-lg bg-white border border-blue-200 text-blue-700 hover:bg-blue-50 text-[10px] font-bold cursor-pointer shrink-0"
+                >
+                  + Add Medicine
+                </button>
+              </div>
+
+              {extraMeds.map((row, idx) => {
+                const pickedMed = activeGeneralMedicines.find(
+                  (m) => String(m._id) === String(row.medicineId)
+                );
+                return (
+                  <div key={idx} className="grid grid-cols-12 gap-1.5 items-center">
+                    <select
+                      value={row.medicineId}
+                      onChange={(e) => updateExtraMedRow(idx, 'medicineId', e.target.value)}
+                      className="col-span-7 h-8 px-2 border border-slate-300 rounded-md text-xs font-semibold bg-white focus:ring-1 focus:ring-blue-500 focus:outline-none"
+                    >
+                      <option value="">-- Select Medicine --</option>
+                      {activeGeneralMedicines.map((m) => (
+                        <option key={m._id} value={m._id}>
+                          {m.name} ({m.unit})
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="number"
+                      step="any"
+                      min="0.001"
+                      placeholder={pickedMed?.unit || 'Qty'}
+                      value={row.quantity}
+                      onChange={(e) => updateExtraMedRow(idx, 'quantity', e.target.value)}
+                      className="col-span-4 h-8 px-2 border border-slate-300 rounded-md text-xs font-bold bg-white focus:ring-1 focus:ring-blue-500 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => removeExtraMedRow(idx)}
+                      className="col-span-1 h-8 text-rose-500 hover:text-rose-700 font-bold text-xs cursor-pointer"
+                      title="Remove"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Scaled Ingredients Preview */}
+            {scaledPreview.length > 0 && (
+              <div className="rounded-xl border border-slate-200 overflow-hidden">
+                <div className="px-3 py-1.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                  <span className="text-[10px] font-bold text-slate-700 uppercase">
+                    Ingredients to Deduct ({scaledPreview.length})
+                  </span>
+                  {hasShortage ? (
+                    <span className="text-[10px] font-bold text-rose-700">
+                      ⚠ Insufficient stock for some items
+                    </span>
+                  ) : (
+                    <span className="text-[10px] font-bold text-emerald-700">
+                      ✓ All stock available
+                    </span>
+                  )}
+                </div>
+                <div className="max-h-44 overflow-y-auto divide-y divide-slate-100 text-[11px]">
+                  {scaledPreview.map((row, idx) => (
+                    <div
+                      key={`${row.itemId}-${idx}`}
+                      className={`px-3 py-1.5 flex items-center justify-between gap-2 ${
+                        row.isOk ? 'bg-white' : 'bg-rose-50/70'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <p className="font-bold text-slate-800 truncate">{row.itemName}</p>
+                        <p className="text-[10px] text-slate-500">
+                          Available: {row.available.toLocaleString()} {row.baseUom}
+                        </p>
+                      </div>
+                      <div className="text-right shrink-0 flex items-center gap-2">
+                        <span className="font-mono font-bold text-slate-900">
+                          -{row.usedQty} {row.baseUom}
+                        </span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
+                            row.isOk
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-rose-100 text-rose-700'
+                          }`}
+                        >
+                          {row.isOk ? 'OK' : 'Short'}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Prepared By */}
+            <div>
+              <label className="block text-[10px] font-bold text-slate-700 uppercase mb-0.5">
+                Prepared By <span className="text-slate-400 font-normal lowercase">(opt)</span>
+              </label>
+              <input
+                type="text"
+                placeholder="Operator name"
+                value={preparedBy}
+                onChange={(e) => setPreparedBy(e.target.value)}
+                className="w-full h-8 px-2 border border-slate-300 rounded-md text-xs font-semibold bg-white focus:ring-1 focus:ring-blue-500 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          {/* Footer */}
+          <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-200 flex justify-end gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-3.5 py-1.5 border border-slate-300 rounded-lg text-xs font-bold text-slate-700 bg-white hover:bg-slate-100 cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={submitting || !selectedFormulation || tonsNum < 0.5 || hasShortage}
+              className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold shadow-xs disabled:opacity-50 cursor-pointer flex items-center gap-1"
+            >
+              <span>🥣</span>
+              <span>{submitting ? 'Producing...' : 'Produce Feed'}</span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

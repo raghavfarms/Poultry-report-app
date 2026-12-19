@@ -266,7 +266,7 @@ export async function updateShed(req, res) {
 // 5. TOGGLE Active / Inactive Status
 export async function toggleShedStatus(req, res) {
   try {
-    if (!canManageSheds(req.user)) {
+    if (!canManageSheds(req.user )) {
       return res.status(403).json({
         success: false,
         message: 'Only Admin and Developer accounts can manage sheds.',
@@ -294,3 +294,7 @@ export async function toggleShedStatus(req, res) {
      });
   }
 }
+
+
+
+  

@@ -9,6 +9,8 @@ import {
   fetchFarmStocks,
   updateFarmStockApi,
 } from '../api/stockInwardApi.js';
+import { fetchProductionBatches } from '../api/feedProductionApi.js';
+import FeedProductionModal from './FeedProductionModal.jsx';
 
 function formatDateDDMMYYYY(d) {
   if (!d) return '—';
@@ -47,6 +49,8 @@ export default function FeedStockInwardTab({
   canManage,
   canInward = false,
   allItems = [],
+  allFormulations = [],
+  generalMedicines = [],
   allSuppliers = [],
   firms = [],
   onRefreshMeta,
@@ -54,10 +58,11 @@ export default function FeedStockInwardTab({
   const { user } = useAuth();
   const [selectedFarm, setSelectedFarm] = useState('Raghav');
   const [viewMode, setViewMode] = useState('daily'); // 'daily' | 'stock'
-  const [productionNotice, setProductionNotice] = useState('');
 
   const [farmStocks, setFarmStocks] = useState([]);
   const [inwards, setInwards] = useState([]);
+  const [productions, setProductions] = useState([]);
+  const [isProductionModalOpen, setIsProductionModalOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
@@ -108,12 +113,14 @@ export default function FeedStockInwardTab({
     try {
       setLoading(true);
       setErrorMsg('');
-      const [inwardRes, stockRes] = await Promise.all([
+      const [inwardRes, stockRes, prodRes] = await Promise.all([
         fetchStockInwards({ farm: activeFirm._id }),
         fetchFarmStocks({ farm: activeFirm._id }),
+        fetchProductionBatches({ farm: activeFirm._id }),
       ]);
       setInwards(inwardRes?.inwards || []);
       setFarmStocks(stockRes?.stocks || []);
+      setProductions(prodRes?.batches || []);
     } catch (err) {
       setErrorMsg(err?.message || 'Failed to load stock data.');
     } finally {
@@ -338,7 +345,7 @@ export default function FeedStockInwardTab({
     });
   };
 
-  // Today's active inwards for the Movement Log
+  // Today's active inwards & productions for the Movement Log
   const todayInwards = useMemo(() => {
     const todayKey = new Date().toISOString().slice(0, 10);
     return inwards.filter((entry) => {
@@ -347,6 +354,58 @@ export default function FeedStockInwardTab({
       return d === todayKey;
     });
   }, [inwards]);
+
+  const todayProductions = useMemo(() => {
+    const todayKey = new Date().toISOString().slice(0, 10);
+    return productions.filter((b) => {
+      if (b.status === 'CANCELLED') return false;
+      const d = b.productionDate ? new Date(b.productionDate).toISOString().slice(0, 10) : '';
+      return d === todayKey;
+    });
+  }, [productions]);
+
+  const todayMovements = useMemo(() => {
+    const inItems = todayInwards.map((entry) => ({
+      kind: 'IN',
+      id: entry._id,
+      sortTime: new Date(entry.createdAt || entry.inwardDate || 0).getTime(),
+      title: entry.item?.name || '—',
+      subtitle: [
+        entry.inwardNumber,
+        entry.createdAt
+          ? new Date(entry.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+          : '',
+        entry.supplier?.name || 'Direct',
+        entry.batchNumber ? `Batch: ${entry.batchNumber}` : '',
+      ]
+        .filter(Boolean)
+        .join(' · '),
+      qtyLabel: `+${Number(entry.baseQty).toLocaleString()} ${entry.baseUom}`,
+    }));
+
+    const outItems = todayProductions.map((b) => ({
+      kind: 'OUT',
+      id: b._id,
+      sortTime: new Date(b.createdAt || b.productionDate || 0).getTime(),
+      title: b.formulation?.feedName || 'Prepared Feed',
+      subtitle: [
+        b.batchNumber,
+        `${b.batchTons} Ton`,
+        b.createdAt
+          ? new Date(b.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+          : '',
+        b.preparedBy || '',
+        b.extraGeneralMedicines?.length
+          ? `+${b.extraGeneralMedicines.length} Gen Med`
+          : '',
+      ]
+        .filter(Boolean)
+        .join(' · '),
+      qtyLabel: `+${Number(b.totalProducedKg).toLocaleString()} kg`,
+    }));
+
+    return [...inItems, ...outItems].sort((a, b) => b.sortTime - a.sortTime);
+  }, [todayInwards, todayProductions]);
 
   const handleOpenModal = () => {
     setForm({
@@ -515,18 +574,6 @@ export default function FeedStockInwardTab({
           ⚠ {errorMsg}
         </div>
       )}
-      {productionNotice && (
-        <div className="p-3 bg-blue-50 border border-blue-200 text-blue-800 rounded-lg text-xs sm:text-sm font-medium flex items-center justify-between gap-2">
-          <span>🥣 {productionNotice}</span>
-          <button
-            type="button"
-            onClick={() => setProductionNotice('')}
-            className="text-blue-600 hover:text-blue-900 font-bold text-xs cursor-pointer"
-          >
-            ✕
-          </button>
-        </div>
-      )}
 
       {viewMode === 'daily' ? (
         <div className="space-y-2.5 w-full max-w-5xl mx-auto">
@@ -561,12 +608,9 @@ export default function FeedStockInwardTab({
           {/* Button B: Feed Production (OUT) */}
           <button
             type="button"
-            onClick={() =>
-              setProductionNotice(
-                `Feed Production (OUT) for ${selectedFarm} is Step 2 — ready to build next using your Feed Formulation recipes!`
-              )
-            }
-            className="group p-2 sm:p-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 active:scale-[0.98] text-white shadow-2xs hover:shadow-xs transition flex items-center gap-2 cursor-pointer text-left"
+            disabled={!canInward && !canManage}
+            onClick={() => setIsProductionModalOpen(true)}
+            className="group p-2 sm:p-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 active:scale-[0.98] text-white shadow-2xs hover:shadow-xs transition flex items-center gap-2 cursor-pointer text-left disabled:opacity-50"
           >
             <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white/20 flex items-center justify-center text-sm sm:text-base shrink-0">
               🥣
@@ -598,7 +642,7 @@ export default function FeedStockInwardTab({
               <span>📥</span> {todayInwards.length} In
             </span>
             <span className="inline-flex items-center gap-1 font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded text-[11px]">
-              <span>🥣</span> 0 Out
+              <span>🥣</span> {todayProductions.length} Out
             </span>
           </div>
           <button
@@ -622,7 +666,7 @@ export default function FeedStockInwardTab({
             </div>
               <div className="flex items-center gap-2">
                 <span className="text-[10px] font-bold text-slate-500 bg-slate-200/60 px-2 py-0.5 rounded-full">
-                  {todayInwards.length} transactions
+                  {todayMovements.length} transactions
                 </span>
                 <button
                   type="button"
@@ -638,7 +682,7 @@ export default function FeedStockInwardTab({
             <div className="p-6 text-center text-xs text-slate-400">
               Loading today's activity...
             </div>
-          ) : todayInwards.length === 0 ? (
+          ) : todayMovements.length === 0 ? (
             <div className="p-6 text-center text-slate-400 space-y-1">
               <p className="text-xs font-semibold text-slate-600">No movements recorded today</p>
               <p className="text-[11px]">
@@ -648,42 +692,39 @@ export default function FeedStockInwardTab({
             </div>
           ) : (
             <div className="divide-y divide-slate-100">
-              {todayInwards.map((entry) => {
-                const timeStr = entry.createdAt
-                  ? new Date(entry.createdAt).toLocaleTimeString([], {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })
-                  : '';
-                return (
-                  <div
-                    key={entry._id}
-                    className="px-3 py-2.5 flex items-center justify-between gap-2 hover:bg-slate-50/70"
-                  >
-                    <div className="min-w-0 flex items-center gap-2.5">
-                      <span className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center text-xs shrink-0">
-                        📥
-                      </span>
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-slate-900 truncate">
-                          {entry.item?.name || '—'}
-                        </p>
-                        <p className="text-[10px] text-slate-500 truncate">
-                          {entry.inwardNumber}
-                          {timeStr ? ` · ${timeStr}` : ''}
-                          {entry.supplier?.name ? ` · ${entry.supplier.name}` : ' · Direct'}
-                          {entry.batchNumber ? ` · Batch: ${entry.batchNumber}` : ''}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 font-mono text-xs font-bold">
-                        +{Number(entry.baseQty).toLocaleString()} {entry.baseUom}
-                      </span>
+              {todayMovements.map((m) => (
+                <div
+                  key={`${m.kind}-${m.id}`}
+                  className="px-3 py-2.5 flex items-center justify-between gap-2 hover:bg-slate-50/70"
+                >
+                  <div className="min-w-0 flex items-center gap-2.5">
+                    <span
+                      className={`w-7 h-7 rounded-lg border flex items-center justify-center text-xs shrink-0 ${
+                        m.kind === 'IN'
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          : 'bg-blue-50 text-blue-700 border-blue-200'
+                      }`}
+                    >
+                      {m.kind === 'IN' ? '📥' : '🥣'}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-slate-900 truncate">{m.title}</p>
+                      <p className="text-[10px] text-slate-500 truncate">{m.subtitle}</p>
                     </div>
                   </div>
-                );
-              })}
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span
+                      className={`px-2 py-0.5 rounded-md border font-mono text-xs font-bold ${
+                        m.kind === 'IN'
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                          : 'bg-blue-50 border-blue-200 text-blue-800'
+                      }`}
+                    >
+                      {m.qtyLabel}
+                    </span>
+                  </div>
+                </div>
+              ))}
             </div>
           )}
         </div>
@@ -1654,6 +1695,22 @@ export default function FeedStockInwardTab({
           </div>
         </div>
       )}
+      {/* Feed Production (OUT) Modal */}
+      <FeedProductionModal
+        isOpen={isProductionModalOpen}
+        onClose={() => setIsProductionModalOpen(false)}
+        selectedFarm={selectedFarm}
+        activeFirm={activeFirm}
+        formulations={allFormulations}
+        farmStocks={farmStocks}
+        generalMedicines={generalMedicines}
+        defaultOperator={user?.name || ''}
+        onSuccess={async (msg) => {
+          setSuccessMsg(msg);
+          await loadData();
+          setTimeout(() => setSuccessMsg(''), 4000);
+        }}
+      />
     </div>
   );
 }

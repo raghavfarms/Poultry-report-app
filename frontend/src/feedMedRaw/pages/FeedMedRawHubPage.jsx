@@ -1,8 +1,10 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { fetchFeedItems } from '../api/feedMedRawMasterApi.js';
+import { fetchFormulations } from '../api/feedFormulationApi.js';
 import { fetchFeedSuppliers } from '../api/feedSupplierApi.js';
 import { fetchShedFirms } from '../api/shedApi.js';
+import { fetchMedicines } from '../../medicine/api/medicineApi.js';
 import FeedStockInwardTab from '../components/FeedStockInwardTab.jsx';
 
 export default function FeedMedRawHubPage() {
@@ -10,6 +12,8 @@ export default function FeedMedRawHubPage() {
   const canManage = ['admin', 'developer'].includes(user?.role);
 
   const [allItems, setAllItems] = useState([]);
+  const [allFormulations, setAllFormulations] = useState([]);
+  const [generalMedicines, setGeneralMedicines] = useState([]);
   const [allSuppliers, setAllSuppliers] = useState([]);
   const [firms, setFirms] = useState([]);
   const [loadingMeta, setLoadingMeta] = useState(true);
@@ -19,14 +23,18 @@ export default function FeedMedRawHubPage() {
     try {
       setLoadingMeta(true);
       setError('');
-      const [itemsRes, suppliersRes, firmList] = await Promise.all([
+      const [itemsRes, formulationsRes, suppliersRes, firmList, genMedRes] = await Promise.all([
         fetchFeedItems({ status: 'active' }),
+        fetchFormulations({ status: 'active' }),
         fetchFeedSuppliers(),
         fetchShedFirms(),
+        fetchMedicines({ status: 'active' }).catch(() => ({ medicines: [] })),
       ]);
       setAllItems(itemsRes?.data || []);
+      setAllFormulations(formulationsRes?.data || []);
       setAllSuppliers(suppliersRes?.suppliers || []);
       setFirms(Array.isArray(firmList) ? firmList : []);
+      setGeneralMedicines(genMedRes?.medicines || []);
     } catch (err) {
       setError(err?.message || 'Failed to load FeedMedRaw module data.');
     } finally {
@@ -55,6 +63,8 @@ export default function FeedMedRawHubPage() {
           canManage={canManage}
           canInward
           allItems={allItems}
+          allFormulations={allFormulations}
+          generalMedicines={generalMedicines}
           allSuppliers={allSuppliers}
           firms={firms}
           onRefreshMeta={loadMeta}
