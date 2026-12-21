@@ -36,9 +36,7 @@ export default function MedicineExcelImportModal({
         'Pack Size': 1,
         'Unit': 'Litre (L)',
         'Alias Name': 'Dolo Vet',
-        'Stock Available': 10,
         'Batch No': 'BATCH-01',
-        'Expiry': '2027-12-31',
       },
     ];
 
@@ -50,9 +48,7 @@ export default function MedicineExcelImportModal({
       { wch: 12 }, // Pack Size
       { wch: 16 }, // Unit
       { wch: 14 }, // Alias Name
-      { wch: 16 }, // Stock Available
       { wch: 14 }, // Batch No
-      { wch: 14 }, // Expiry
     ];
 
     const wb = XLSX.utils.book_new();
@@ -430,9 +426,7 @@ export default function MedicineExcelImportModal({
                       <th className="py-2 px-2">Packaging</th>
                       <th className="py-2 px-2">Pack Size</th>
                       <th className="py-2 px-2">Unit</th>
-                      <th className="py-2 px-2 text-right">Stock</th>
                       <th className="py-2 px-2">Batch No</th>
-                      <th className="py-2 px-2">Expiry</th>
                       <th className="py-2 px-2 text-center">Status</th>
                     </tr>
                   </thead>
@@ -466,14 +460,8 @@ export default function MedicineExcelImportModal({
                           <td className="py-1.5 px-2 text-slate-600">{r.packagingType}</td>
                           <td className="py-1.5 px-2 font-mono text-slate-700">{r.packSize}</td>
                           <td className="py-1.5 px-2 text-slate-700 font-medium">{r.unit}</td>
-                          <td className="py-1.5 px-2 text-right font-mono text-slate-700">
-                            {r.stockAvailable || 0}
-                          </td>
                           <td className="py-1.5 px-2 font-mono text-[11px] text-slate-600">
                             {r.batchNo || '-'}
-                          </td>
-                          <td className="py-1.5 px-2 font-mono text-[11px] text-slate-600">
-                            {r.expiry || '-'}
                           </td>
                           <td className="py-1.5 px-2 text-center">
                             {r.status === 'VALID' ? (

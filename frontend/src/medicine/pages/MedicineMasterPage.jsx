@@ -20,7 +20,7 @@ import { api } from '../../api/client.js';
 import MedicineTransferAuditReport from '../components/MedicineTransferAuditReport.jsx';
 import MedicineTransferModal from '../components/MedicineTransferModal.jsx';
 import MedicineBatchTrace from '../components/MedicineBatchTrace.jsx';
-import { DEFAULT_PACKAGING_TYPES, DEFAULT_MEASUREMENT_UNITS, formatStockDisplay } from '../utils/packagingHelper.js';
+import { DEFAULT_PACKAGING_TYPES, DEFAULT_MEASUREMENT_UNITS, formatStockDisplay, getCategoryShortCode, formatMedicineNameWithCategory } from '../utils/packagingHelper.js';
 import { exportReportToPdf } from '../../utils/exportPdf.js';
 import * as XLSX from 'xlsx';
 import { bulkImportSuppliersApi } from '../api/supplierApi.js';
@@ -334,6 +334,43 @@ export default function MedicineMasterPage() {
     .map((m) => m?.unit)
     .filter((u) => u && !['Bottle', 'Vial', 'Can', 'Packet', 'Box', 'Bag', 'Sachet / Packet', 'Tablet / Strip', 'Sachet', 'Strip'].includes(u));
   const availableUnits = Array.from(new Set([...DEFAULT_UNITS, ...dbUnits]));
+
+  // Export All Master Medicines to Excel (.xlsx)
+  const handleExportAllMedicinesExcel = () => {
+    if (medicines.length === 0) return;
+    try {
+      const excelRows = medicines.map((med) => ({
+        'Name': formatMedicineNameWithCategory(med.name || '', med.category),
+        'Alias Name': med.aliasName || '',
+        'Code': med.code || '',
+        'Category': med.category || '',
+        'Packing': med.packagingType || 'Bottle',
+        'Pack Size': med.packSize || 1,
+        'Unit': med.unit || '',
+      }));
+
+      const ws = XLSX.utils.json_to_sheet(excelRows);
+      ws['!cols'] = [
+        { wch: 32 },  // Name
+        { wch: 16 },  // Alias Name
+        { wch: 12 },  // Code
+        { wch: 14 },  // Category
+        { wch: 12 },  // Packing
+        { wch: 10 },  // Pack Size
+        { wch: 16 },  // Unit
+      ];
+
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Medicine Master');
+
+      const today = new Date();
+      const dateStr = `${String(today.getDate()).padStart(2, '0')}-${String(today.getMonth() + 1).padStart(2, '0')}-${today.getFullYear()}`;
+      XLSX.writeFile(wb, `Medicine_Master_Catalog_${dateStr}.xlsx`);
+    } catch (err) {
+      console.error('Master catalog Excel export failed:', err);
+      alert('Failed to generate Excel file. Please try again.');
+    }
+  };
 
   // Export All Master Medicines to PDF (.pdf)
   const handleExportAllMedicinesPdf = async () => {
@@ -811,7 +848,18 @@ export default function MedicineMasterPage() {
           <h1 className="text-base sm:text-2xl font-bold text-slate-800">Medicine Master</h1>
           <p className="text-xs text-slate-500 hidden sm:block">Manage general medicine catalog, specifications, and stock alert levels</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center flex-wrap justify-end gap-2">
+          <button
+            type="button"
+            disabled={medicines.length === 0}
+            onClick={handleExportAllMedicinesExcel}
+            className="bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-800 font-bold px-3 sm:px-4 py-1.5 sm:py-2.5 rounded-lg shadow-2xs transition flex items-center gap-1.5 cursor-pointer text-xs sm:text-sm shrink-0 disabled:opacity-50"
+            title="Download all master medicines as Excel (.xlsx)"
+          >
+            <span>📥</span>
+            <span>Export Excel</span>
+          </button>
+
           <button
             type="button"
             disabled={exportingPdf || medicines.length === 0}
@@ -937,7 +985,19 @@ export default function MedicineMasterPage() {
                       <tr key={med._id} className="hover:bg-slate-50 transition">
                         <td className="py-3 px-4 font-mono font-bold text-slate-800">{med.code}</td>
                         <td className="py-3 px-4 font-semibold text-slate-900">
-                          {med.name}
+                          {(() => {
+                            const shortCat = getCategoryShortCode(med.category);
+                            const displayName = formatMedicineNameWithCategory(med.name, med.category);
+                            const showSuffix = shortCat && displayName !== String(med.name || '').trim();
+                            return (
+                              <>
+                                {med.name}
+                                {showSuffix && (
+                                  <span className="font-semibold text-slate-500"> - {shortCat}</span>
+                                )}
+                              </>
+                            );
+                          })()}
                         </td>
                         <td className="py-3 px-4 font-medium">
                           {med.aliasName ? (
@@ -1069,7 +1129,19 @@ export default function MedicineMasterPage() {
                           {med.code}
                         </span>
                         <span className="font-bold text-xs text-slate-900 truncate">
-                          {med.name}
+                          {(() => {
+                            const shortCat = getCategoryShortCode(med.category);
+                            const displayName = formatMedicineNameWithCategory(med.name, med.category);
+                            const showSuffix = shortCat && displayName !== String(med.name || '').trim();
+                            return (
+                              <>
+                                {med.name}
+                                {showSuffix && (
+                                  <span className="font-semibold text-slate-500"> - {shortCat}</span>
+                                )}
+                              </>
+                            );
+                          })()}
                         </span>
                         {med.aliasName && (
                           <span className="text-[10px] text-emerald-700 italic truncate shrink-0">
@@ -1280,7 +1352,9 @@ export default function MedicineMasterPage() {
               <tr key={med._id || idx} className={idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/60'}>
                 <td className="py-2 px-2 text-center font-bold text-slate-500 border-b border-slate-100">{idx + 1}</td>
                 <td className="py-2 px-3 font-mono font-bold text-slate-800 border-b border-slate-100">{med.code}</td>
-                <td className="py-2 px-3 font-bold text-slate-900 border-b border-slate-100">{med.name}</td>
+                <td className="py-2 px-3 font-bold text-slate-900 border-b border-slate-100">
+                  {formatMedicineNameWithCategory(med.name, med.category)}
+                </td>
                 <td className="py-2 px-3 font-semibold text-slate-700 border-b border-slate-100">{med.aliasName || '—'}</td>
                 <td className="py-2 px-3 border-b border-slate-100">
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
