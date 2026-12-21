@@ -104,6 +104,7 @@ const DEFAULT_FIXED_SALARY_SCALE = {
 
 const DEFAULT_ISSUE_POLICY = {
   reportingDeadline: '08:15',
+  uiReportingDeadline: '08:15',
   latePenaltyAmount: 50,
   lunchWithoutInformingPenaltyDays: 2,
   alcoholPenaltyDays: 3,

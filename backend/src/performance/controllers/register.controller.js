@@ -145,8 +145,11 @@ async function getPolicyConfig(firmId) {
     Array.isArray(config.issueQuestions) && config.issueQuestions.length > 0
       ? config.issueQuestions
       : DEFAULT_ISSUE_QUESTIONS;
+  const reportingDeadline = config.issuePolicy?.reportingDeadline || '08:15';
+  const uiReportingDeadline = config.issuePolicy?.uiReportingDeadline || reportingDeadline;
   return {
-    reportingDeadline: config.issuePolicy?.reportingDeadline || '08:15',
+    reportingDeadline,
+    uiReportingDeadline,
     latePenaltyAmount: config.issuePolicy?.latePenaltyAmount ?? 50,
     lunchWithoutInformingPenaltyDays: config.issuePolicy?.lunchWithoutInformingPenaltyDays ?? 2,
     alcoholPenaltyDays: config.issuePolicy?.alcoholPenaltyDays ?? 3,
@@ -207,7 +210,7 @@ export async function getDailyWorkerRegister(req, res) {
     penaltiesByWorker.get(wId).push(p);
   }
 
-  const baseDeadlineMins = parseTimeToMinutes(policy.reportingDeadline);
+  const uiBaseDeadlineMins = parseTimeToMinutes(policy.uiReportingDeadline);
   const rows = [];
 
   for (const w of workers) {
@@ -241,11 +244,11 @@ export async function getDailyWorkerRegister(req, res) {
 
     const relaxRec = relaxationByWorker.get(wId);
     const hasLateDutyRelaxation = Boolean(relaxRec);
-    const effectiveDeadlineMins = hasLateDutyRelaxation
-      ? baseDeadlineMins + (relaxRec.configuredRelaxationMinutes || 0)
-      : baseDeadlineMins;
+    const effectiveUiDeadlineMins = hasLateDutyRelaxation
+      ? uiBaseDeadlineMins + (relaxRec.configuredRelaxationMinutes || 0)
+      : uiBaseDeadlineMins;
 
-    const isLateByAttendance = isAutoLateCheckIn(checkInMins, effectiveDeadlineMins);
+    const isLateByAttendance = isAutoLateCheckIn(checkInMins, effectiveUiDeadlineMins);
 
     const reg = registerByWorker.get(wId);
     const wPenalties = penaltiesByWorker.get(wId) || [];
@@ -262,7 +265,7 @@ export async function getDailyWorkerRegister(req, res) {
       checkInTimeText,
       isLateByAttendance,
       hasLateDutyRelaxation,
-      effectiveDeadlineText: minutesToDisplayTime(effectiveDeadlineMins),
+      effectiveDeadlineText: minutesToDisplayTime(effectiveUiDeadlineMins),
       isLateDutyMarkedToday: todayLateDutySet.has(wId),
       dailyStatus: reg?.dailyStatus || 'PENDING',
       selectedIssues: reg?.selectedIssues || [],
@@ -289,13 +292,20 @@ export async function getDailyWorkerRegister(req, res) {
       forAbsent: Boolean(q.forAbsent) || /छुट्टी|chhutti|chutti/i.test(q.questionText || ''),
     }));
 
+  const uiDeadlineText = minutesToDisplayTime(uiBaseDeadlineMins);
+
   res.json({
     success: true,
     firm,
     date,
     policy: {
-      ...policy,
-      baseDeadlineText: minutesToDisplayTime(baseDeadlineMins),
+      uiReportingDeadline: policy.uiReportingDeadline,
+      latePenaltyAmount: policy.latePenaltyAmount,
+      lunchWithoutInformingPenaltyDays: policy.lunchWithoutInformingPenaltyDays,
+      alcoholPenaltyDays: policy.alcoholPenaltyDays,
+      lateDutyRelaxationMinutes: policy.lateDutyRelaxationMinutes,
+      baseDeadlineText: uiDeadlineText,
+      uiDeadlineText,
     },
     issueOptions,
     summary: {

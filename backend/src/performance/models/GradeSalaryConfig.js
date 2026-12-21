@@ -28,7 +28,8 @@ const schema = new mongoose.Schema({
 
   // Daily Worker Register & Penalty Policy Rules
   issuePolicy: {
-    reportingDeadline: { type: String, default: '08:15' }, // HH:mm IST
+    reportingDeadline: { type: String, default: '08:15' }, // HH:mm IST (Actual Backend Penalty Cutoff)
+    uiReportingDeadline: { type: String, default: '08:15' }, // HH:mm IST (UI Display Deadline shown to Incharge)
     latePenaltyAmount: { type: Number, default: 50, min: 0 },
     lunchWithoutInformingPenaltyDays: { type: Number, default: 2, min: 0 },
     alcoholPenaltyDays: { type: Number, default: 3, min: 0 },

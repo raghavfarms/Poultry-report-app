@@ -403,6 +403,11 @@ export default function DailyWorkerRegisterTab({ firms, selectedFirmId, onFirmCh
             </span>
             <span className="truncate sm:whitespace-normal">
               Select issue (if any), else No Issue
+              {data?.policy?.uiDeadlineText && (
+                <span className="ml-1.5 font-bold text-sky-700">
+                  • Reporting Time: {data.policy.uiDeadlineText}
+                </span>
+              )}
             </span>
           </div>
 

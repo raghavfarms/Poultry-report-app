@@ -22,6 +22,7 @@ export default function GradeSalaryMasterModal({ isOpen, onClose }) {
 
   const [issuePolicy, setIssuePolicy] = useState({
     reportingDeadline: '08:15',
+    uiReportingDeadline: '08:15',
     latePenaltyAmount: 50,
     lunchWithoutInformingPenaltyDays: 2,
     alcoholPenaltyDays: 3,
@@ -77,8 +78,10 @@ export default function GradeSalaryMasterModal({ isOpen, onClose }) {
       const p = res.config?.issuePolicy;
       if (p) {
         const relaxMins = p.lateDutyRelaxationMinutes ?? 60;
+        const backendDeadline = p.reportingDeadline || '08:15';
         setIssuePolicy({
-          reportingDeadline: p.reportingDeadline || '08:15',
+          reportingDeadline: backendDeadline,
+          uiReportingDeadline: p.uiReportingDeadline || backendDeadline,
           latePenaltyAmount: p.latePenaltyAmount ?? 50,
           lunchWithoutInformingPenaltyDays: p.lunchWithoutInformingPenaltyDays ?? 2,
           alcoholPenaltyDays: p.alcoholPenaltyDays ?? 3,
@@ -133,6 +136,7 @@ export default function GradeSalaryMasterModal({ isOpen, onClose }) {
         },
         issuePolicy: {
           reportingDeadline: issuePolicy.reportingDeadline || '08:15',
+          uiReportingDeadline: issuePolicy.uiReportingDeadline || issuePolicy.reportingDeadline || '08:15',
           latePenaltyAmount: Number(issuePolicy.latePenaltyAmount) || 0,
           lunchWithoutInformingPenaltyDays: Number(issuePolicy.lunchWithoutInformingPenaltyDays) || 0,
           alcoholPenaltyDays: Number(issuePolicy.alcoholPenaltyDays) || 0,
@@ -356,7 +360,14 @@ export default function GradeSalaryMasterModal({ isOpen, onClose }) {
               {activeTab === 'policy' && (
                 <div className="space-y-2 text-xs">
                   <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2">
-                    <span className="font-semibold text-slate-700">Reporting Deadline (IST)</span>
+                    <div>
+                      <div className="font-semibold text-slate-700">
+                        Penalty Cutoff — Backend (IST)
+                      </div>
+                      <div className="text-[10px] text-slate-500">
+                        Actual salary penalty applies after this time (e.g. 08:20 → ₹50 from 08:21).
+                      </div>
+                    </div>
                     <input
                       type="time"
                       value={issuePolicy.reportingDeadline}
@@ -364,6 +375,25 @@ export default function GradeSalaryMasterModal({ isOpen, onClose }) {
                         setIssuePolicy((prev) => ({ ...prev, reportingDeadline: e.target.value }))
                       }
                       className="h-8 w-28 rounded-lg border border-slate-300 bg-white px-2 text-xs font-bold text-slate-900 shrink-0"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-indigo-200 bg-indigo-50/50 px-3 py-2">
+                    <div>
+                      <div className="font-semibold text-slate-700">
+                        UI Display Deadline — Incharge View (IST)
+                      </div>
+                      <div className="text-[10px] text-slate-500">
+                        Dummy deadline shown to Incharge on UI (e.g. 08:15 → flags 08:16+ on register, no salary deduction until backend cutoff).
+                      </div>
+                    </div>
+                    <input
+                      type="time"
+                      value={issuePolicy.uiReportingDeadline}
+                      onChange={(e) =>
+                        setIssuePolicy((prev) => ({ ...prev, uiReportingDeadline: e.target.value }))
+                      }
+                      className="h-8 w-28 rounded-lg border border-indigo-300 bg-white px-2 text-xs font-bold text-slate-900 shrink-0"
                     />
                   </div>
 

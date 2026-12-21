@@ -228,7 +228,7 @@ export async function getMonthlySalarySummary(req, res) {
               _id: `auto_late_${wId}_${fullDateStr}`,
               incidentDate: fullDateStr,
               issueType: 'LATE_ARRIVAL',
-              issueLabel: 'देर से आना (08:15 AM के बाद)',
+              issueLabel: `देर से आना (${minutesToDisplayTime(baseDeadlineMins)} के बाद)`,
               penaltyType: 'AMOUNT',
               penaltyDays: 0,
               penaltyAmount: autoLatePenaltyAmount,
@@ -427,6 +427,12 @@ export async function revertAutoLatePenalty(req, res) {
 
   const category = classifyWorkerCategory(worker) || 'MALE_WORKER';
 
+  const config = await GradeSalaryConfig.findOne({ $or: [{ firm: firmId }, { firm: null }], active: true })
+    .sort({ firm: -1 })
+    .select('issuePolicy.reportingDeadline')
+    .lean();
+  const actualDeadlineMins = parseTimeToMinutes(config?.issuePolicy?.reportingDeadline || '08:15');
+
   const penalty = await PenaltyTransaction.findOneAndUpdate(
     { worker: workerId, incidentDate, issueType: 'LATE_ARRIVAL' },
     {
@@ -440,7 +446,7 @@ export async function revertAutoLatePenalty(req, res) {
         incidentDate,
         payrollMonth: month,
         issueType: 'LATE_ARRIVAL',
-        issueLabelSnapshot: 'देर से आना (08:15 AM के बाद)',
+        issueLabelSnapshot: `देर से आना (${minutesToDisplayTime(actualDeadlineMins)} के बाद)`,
         penaltyType: 'AMOUNT',
         penaltyDays: 0,
         penaltyAmount: Number(penaltyAmount) || 0,
