@@ -247,8 +247,8 @@ export function computeIssuedPacks(issuedQty, issuedUnit = '', medicine = null) 
 }
 
 /**
- * Return a short uppercase category code for display/export after medicine names.
- * e.g. General -> GM, Vaccination -> VAC, Spray -> SPR, Injection -> INJ.
+ * Return a short category code for display/export after medicine names.
+ * General -> GM, Spray -> SM, Injection -> GM, Vaccination -> Vac.
  */
 export function getCategoryShortCode(category = '') {
   const cleaned = String(category || '').trim();
@@ -256,9 +256,9 @@ export function getCategoryShortCode(category = '') {
   const lower = cleaned.toLowerCase();
 
   if (lower === 'general' || lower === 'general medicine' || lower === 'gm') return 'GM';
-  if (lower === 'vaccination' || lower === 'vaccine' || lower === 'vaccines' || lower === 'vac') return 'VAC';
-  if (lower === 'spray' || lower === 'sprays' || lower === 'spr') return 'SPR';
-  if (lower === 'injection' || lower === 'injections' || lower === 'inj') return 'INJ';
+  if (lower === 'spray' || lower === 'sprays' || lower === 'sm' || lower === 'spr') return 'SM';
+  if (lower === 'injection' || lower === 'injections' || lower === 'inj') return 'GM';
+  if (lower === 'vaccination' || lower === 'vaccine' || lower === 'vaccines' || lower === 'vac') return 'Vac';
 
   const words = cleaned.replace(/[^a-zA-Z0-9\s]/g, ' ').trim().split(/\s+/).filter(Boolean);
   if (words.length > 1) {
