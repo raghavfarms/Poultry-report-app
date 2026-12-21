@@ -11,6 +11,19 @@ function getCurrentMonthString() {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date()).slice(0, 7);
 }
 
+function renderIncidentDescription(description) {
+  const text = String(description || '');
+  const match = text.match(/^(.*?Check-in\s+)(\d{1,2}:\d{2}\s*(?:AM|PM))(.*)$/i);
+  if (!match) return text;
+  return (
+    <>
+      {match[1]}
+      <strong className="font-extrabold text-slate-950">{match[2]}</strong>
+      {match[3]}
+    </>
+  );
+}
+
 const ISSUE_LABELS = {
   LEFT_AFTER_LUNCH: 'Left after lunch without informing',
   LATE_ARRIVAL: 'Came late after 8:15 AM',
@@ -425,8 +438,8 @@ export default function WorkersSalaryTab({ firms, selectedFirmId, onFirmChange, 
                       {(inc.description || canEdit) && (
                         <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-1.5 sm:gap-2 sm:pt-0.5">
                           {inc.description ? (
-                            <p className="flex-1 min-w-0 text-[9.5px] sm:text-[10px] text-slate-700 bg-white rounded px-1.5 py-0.5 sm:px-2 sm:py-1 border border-slate-200 truncate sm:whitespace-normal">
-                              {inc.description}
+                            <p className="flex-1 min-w-0 text-[9.5px] sm:text-[10px] text-slate-800 bg-white rounded px-1.5 py-0.5 sm:px-2 sm:py-1 border border-slate-200 whitespace-normal break-words">
+                              {renderIncidentDescription(inc.description)}
                             </p>
                           ) : (
                             <span />
