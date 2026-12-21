@@ -245,3 +245,42 @@ export function computeIssuedPacks(issuedQty, issuedUnit = '', medicine = null) 
     unit: medicine.unit || issuedUnit,
   };
 }
+
+/**
+ * Return a short uppercase category code for display/export after medicine names.
+ * e.g. General -> GM, Vaccination -> VAC, Spray -> SPR, Injection -> INJ.
+ */
+export function getCategoryShortCode(category = '') {
+  const cleaned = String(category || '').trim();
+  if (!cleaned) return '';
+  const lower = cleaned.toLowerCase();
+
+  if (lower === 'general' || lower === 'general medicine' || lower === 'gm') return 'GM';
+  if (lower === 'vaccination' || lower === 'vaccine' || lower === 'vaccines' || lower === 'vac') return 'VAC';
+  if (lower === 'spray' || lower === 'sprays' || lower === 'spr') return 'SPR';
+  if (lower === 'injection' || lower === 'injections' || lower === 'inj') return 'INJ';
+
+  const words = cleaned.replace(/[^a-zA-Z0-9\s]/g, ' ').trim().split(/\s+/).filter(Boolean);
+  if (words.length > 1) {
+    return words.map((w) => w[0]).join('').slice(0, 4).toUpperCase();
+  }
+  const single = words[0] || '';
+  if (!single) return '';
+  return single.length <= 4 ? single.toUpperCase() : single.slice(0, 3).toUpperCase();
+}
+
+/**
+ * Format a medicine name with its short category code suffix: "Bio Tox - GM".
+ * Avoids double-appending if the name already ends with the same suffix.
+ */
+export function formatMedicineNameWithCategory(name = '', category = '') {
+  const trimmedName = String(name || '').trim();
+  const shortCode = getCategoryShortCode(category);
+  if (!trimmedName || !shortCode) return trimmedName;
+
+  const escapedCode = shortCode.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (new RegExp(`\\s*-\\s*${escapedCode}$`, 'i').test(trimmedName)) {
+    return trimmedName;
+  }
+  return `${trimmedName} - ${shortCode}`;
+}

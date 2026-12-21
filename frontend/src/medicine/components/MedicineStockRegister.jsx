@@ -3,6 +3,7 @@ import * as XLSX from 'xlsx';
 import { exportReportToPdf } from '../../utils/exportPdf.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { fetchStockRegister, saveStockAuditApi } from '../api/reportApi.js';
+import { getCategoryShortCode, formatMedicineNameWithCategory } from '../utils/packagingHelper.js';
 
 function formatUnit(unit = '') {
   if (!unit) return '';
@@ -328,7 +329,7 @@ export default function MedicineStockRegister({
       const packDiff = hasPhys ? Number((diff / packSize).toFixed(2)) : '';
 
       return [
-        it.name || '',
+        formatMedicineNameWithCategory(it.name || '', it.category),
         it.packagingType || 'Bottle',
         it.packSize || 1,
         formatUnit(it.unit) || '',
@@ -391,7 +392,7 @@ export default function MedicineStockRegister({
     ];
 
     ws['!cols'] = [
-      { wch: 22 },
+      { wch: 30 },
       { wch: 10 },
       { wch: 9 },
       { wch: 8 },
@@ -648,7 +649,7 @@ export default function MedicineStockRegister({
                 {/* Name of Medicine: rowSpan 2 so only this single column is sticky on the left */}
                 <th
                   rowSpan="2"
-                  className="sticky left-0 z-30 py-1.5 px-2 text-left border-r border-slate-200 min-w-[140px] sm:min-w-[150px] bg-slate-100 font-extrabold text-slate-800 shadow-[1px_0_0_0_#e2e8f0]"
+                  className="sticky left-0 z-30 py-1.5 px-2 text-left border-r border-slate-200 min-w-[160px] sm:min-w-[185px] bg-slate-100 font-extrabold text-slate-800 shadow-[1px_0_0_0_#e2e8f0]"
                 >
                   Name of Medicine
                 </th>
@@ -775,10 +776,22 @@ export default function MedicineStockRegister({
                             : 'bg-white text-slate-800'
                         }`}
                       >
-                        <div className="flex flex-col leading-tight">
-                          <span className="truncate">{it.name}</span>
-                          {it.code && <span className="text-[9px] text-slate-400 font-normal">{it.code}</span>}
-                        </div>
+                        {(() => {
+                          const shortCat = getCategoryShortCode(it.category);
+                          const displayName = formatMedicineNameWithCategory(it.name, it.category);
+                          const showSuffix = shortCat && displayName !== String(it.name || '').trim();
+                          return (
+                            <div className="flex flex-col leading-tight">
+                              <span className="truncate" title={displayName}>
+                                {it.name}
+                                {showSuffix && (
+                                  <span className="text-slate-500 font-semibold"> - {shortCat}</span>
+                                )}
+                              </span>
+                              {it.code && <span className="text-[9px] text-slate-400 font-normal">{it.code}</span>}
+                            </div>
+                          );
+                        })()}
                       </td>
 
                       {/* Packing */}

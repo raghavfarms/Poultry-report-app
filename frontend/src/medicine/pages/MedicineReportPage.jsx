@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import { exportReportToPdf } from '../../utils/exportPdf.js';
-import { formatStockDisplay, formatUnit, getPackagingPlural, formatPackAndLoose } from '../utils/packagingHelper.js';
+import { formatStockDisplay, formatUnit, getPackagingPlural, formatPackAndLoose, getCategoryShortCode, formatMedicineNameWithCategory } from '../utils/packagingHelper.js';
 import { fetchDashboardStats, fetchBatchTraceability, updateBatchApi, deleteBatchApi, fetchPendingAuditsApi } from '../api/reportApi.js';
 import { fetchMedicines } from '../api/medicineApi.js';
 import { api } from '../../api/client.js';
@@ -423,7 +423,8 @@ export default function MedicineReportPage() {
 
         excelRows.push({
           'S.No': sNo++,
-          'Medicine Name': m.medicineName || 'Medicine',
+          'Medicine Name': formatMedicineNameWithCategory(m.medicineName || 'Medicine', m.category),
+          'Category': m.category || 'General',
           'Alias': m.medicineAlias || '—',
           'Code': m.medicineCode || '—',
           'Farm': m.farm?.name || firms.find((f) => f._id === selectedFarm)?.name || 'Raghav',
@@ -442,7 +443,8 @@ export default function MedicineReportPage() {
       const worksheet = XLSX.utils.json_to_sheet(excelRows);
       worksheet['!cols'] = [
         { wch: 6 },   // S.No
-        { wch: 24 },  // Medicine Name
+        { wch: 30 },  // Medicine Name
+        { wch: 14 },  // Category
         { wch: 14 },  // Alias
         { wch: 12 },  // Code
         { wch: 14 },  // Farm
@@ -1567,17 +1569,27 @@ export default function MedicineReportPage() {
                                   <span className="w-2 shrink-0 text-slate-300 text-center text-[10px]">•</span>
                                 )}
                                 <div className="min-w-0 flex-1">
-                                  <div
-                                    className="font-bold text-slate-900 text-xs hover:text-blue-700 transition leading-snug break-words"
-                                    title={m.medicineName + (m.medicineAlias ? ` (${m.medicineAlias})` : '')}
-                                  >
-                                    {m.medicineName}
-                                    {m.medicineAlias && (
-                                      <span className="font-normal text-slate-500 ml-1 text-[10.5px]">
-                                        ({m.medicineAlias})
-                                      </span>
-                                    )}
-                                  </div>
+                                  {(() => {
+                                    const shortCat = getCategoryShortCode(m.category);
+                                    const displayName = formatMedicineNameWithCategory(m.medicineName, m.category);
+                                    const showSuffix = shortCat && displayName !== String(m.medicineName || '').trim();
+                                    return (
+                                      <div
+                                        className="font-bold text-slate-900 text-xs hover:text-blue-700 transition leading-snug break-words"
+                                        title={displayName + (m.medicineAlias ? ` (${m.medicineAlias})` : '')}
+                                      >
+                                        {m.medicineName}
+                                        {showSuffix && (
+                                          <span className="font-semibold text-slate-500"> - {shortCat}</span>
+                                        )}
+                                        {m.medicineAlias && (
+                                          <span className="font-normal text-slate-500 ml-1 text-[10.5px]">
+                                            ({m.medicineAlias})
+                                          </span>
+                                        )}
+                                      </div>
+                                    );
+                                  })()}
                                   <div className="flex items-center gap-1 mt-0.5 text-[10px] text-slate-500 flex-wrap">
                                     {m.farm?.name && (
                                       <span

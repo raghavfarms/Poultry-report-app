@@ -33,6 +33,7 @@ const DEFAULT_CATEGORIES = [
   'General',
   'Vaccination',
   'Spray',
+  'Injection',
 ];
 
 const DEFAULT_PACKAGINGS = DEFAULT_PACKAGING_TYPES;

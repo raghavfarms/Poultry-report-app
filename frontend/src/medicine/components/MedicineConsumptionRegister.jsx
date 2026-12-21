@@ -4,7 +4,7 @@ import * as XLSX from 'xlsx';
 import { fetchIssues, deleteIssueApi } from '../api/issueApi.js';
 import { fetchMedicineLocations } from '../api/dailyActionApi.js';
 import { exportReportToPdf } from '../../utils/exportPdf.js';
-import { getPackagingPlural, formatUnit, computeIssuedPacks } from '../utils/packagingHelper.js';
+import { getPackagingPlural, formatUnit, computeIssuedPacks, formatMedicineNameWithCategory } from '../utils/packagingHelper.js';
 import { fetchMedicines } from '../api/medicineApi.js';
 
 // In-memory instant cache for zero-millisecond tab switching
@@ -275,7 +275,7 @@ export default function MedicineConsumptionRegister({
 
         return {
           'S.No': idx + 1,
-          'Medicine Name': iss.medicine?.name || 'Medicine',
+          'Medicine Name': formatMedicineNameWithCategory(iss.medicine?.name || 'Medicine', iss.medicine?.category),
           'Category': iss.medicine?.category || '—',
           'Date': dateStr,
           'Time': timeStr,
@@ -299,7 +299,7 @@ export default function MedicineConsumptionRegister({
 
       worksheet['!cols'] = [
         { wch: 6 },
-        { wch: 22 },
+        { wch: 30 },
         { wch: 14 },
         { wch: 14 },
         { wch: 10 },
