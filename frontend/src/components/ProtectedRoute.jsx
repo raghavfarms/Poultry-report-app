@@ -1,4 +1,4 @@
-import { canAccessModule, canAccessTemperatureMaster } from "../utils/moduleAccess.js";
+import { canAccessModule, canAccessTemperatureMaster, canTakeAttendance } from "../utils/moduleAccess.js";
 import { Navigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext.jsx";
 import { Spinner } from "./Ui.jsx";
@@ -60,12 +60,7 @@ export default function ProtectedRoute({
 
   if (isAdminOrDev) return children;
 
-  if (
-    attendanceStaff &&
-    !user.permissions?.attendance_scan &&
-    !user.permissions?.attendance_report &&
-    !["office", "supervisor", "security", "farm_incharge"].includes(user.role)
-  ) {
+  if (attendanceStaff && !canTakeAttendance(user)) {
     return <Navigate to="/" replace />;
   }
 

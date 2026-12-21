@@ -163,6 +163,22 @@ export function attendanceStaffOnly(req, res, next) {
   return res.status(403).json({ message: 'Attendance staff access is required.' });
 }
 
+export function attendanceScanOnly(req, res, next) {
+  if (['admin', 'developer'].includes(req.user?.role)) {
+    return next();
+  }
+  if (req.user?.permissions?.attendance_scan === false) {
+    return res.status(403).json({ message: 'Take Attendance (Camera Scan) permission is required.' });
+  }
+  const hasAttendanceModule = Array.isArray(req.user?.allowedModules)
+    ? req.user.allowedModules.includes('attendance')
+    : ['office', 'supervisor', 'security', 'farm_incharge'].includes(req.user?.role);
+  if (hasAttendanceModule) {
+    return next();
+  }
+  return res.status(403).json({ message: 'Take Attendance (Camera Scan) permission is required.' });
+}
+
 export function supervisorOrAdminOnly(req, res, next) {
   if (
     ['admin', 'developer'].includes(req.user?.role) ||

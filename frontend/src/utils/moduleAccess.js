@@ -42,6 +42,13 @@ export function canAccessMonthlyAttendance(user) {
   );
 }
 
+export function canTakeAttendance(user) {
+  return canAccessModule(user, 'attendance') && (
+    ['admin', 'developer'].includes(user.role) ||
+    user.permissions?.attendance_scan !== false
+  );
+}
+
 export function canEditAttendance(user) {
   return canAccessReport(user, 'attendance') && (
     ['admin', 'developer'].includes(user.role) || user.permissions?.attendance_edit === true

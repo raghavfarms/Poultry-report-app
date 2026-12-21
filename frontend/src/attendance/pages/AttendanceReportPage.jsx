@@ -9,7 +9,7 @@ import { attendancePath, sortFirmsOrder, getStoredAttendanceFirm, setStoredAtten
 import LiveDashboardView from '../components/LiveDashboardView.jsx';
 import AttendanceApprovalModal from '../components/AttendanceApprovalModal.jsx';
 import { exportReportToPdf } from '../../utils/exportPdf.js';
-import { canApproveAttendance } from '../../utils/moduleAccess.js';
+import { canApproveAttendance, canTakeAttendance } from '../../utils/moduleAccess.js';
 
 function getTodayString() {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
@@ -25,6 +25,7 @@ export default function AttendanceReportPage() {
   const isAdminOrDev = ['admin', 'developer'].includes(user?.role);
   const canViewMonthlyReport = isAdminOrDev || user?.permissions?.attendance_report === true;
   const canApprove = canApproveAttendance(user);
+  const canTakeAtt = canTakeAttendance(user);
 
   const [activeTab, setActiveTab] = useState('live');
   const [firms, setFirms] = useState([]);
@@ -288,7 +289,7 @@ export default function AttendanceReportPage() {
 
         {/* Row 2: Left Half (Firm & Date/Month) | Right Half (Take Attendance & Just Below Refresh) */}
         <div className="pt-2 border-t border-slate-100">
-          <div className="grid grid-cols-[1.05fr_0.95fr] sm:flex sm:flex-wrap sm:items-end gap-2 sm:gap-3">
+          <div className={`${(canTakeAtt || activeTab === 'daily') ? 'grid grid-cols-[1.05fr_0.95fr]' : 'grid grid-cols-1'} sm:flex sm:flex-wrap sm:items-end gap-2 sm:gap-3`}>
             {/* Left Half on Mobile: Firm on top, Date/Month below */}
             <div className="flex flex-col gap-1.5 sm:flex-row sm:items-end sm:gap-3 w-full sm:w-auto">
               {/* Firm Selector */}
@@ -378,55 +379,59 @@ export default function AttendanceReportPage() {
             </div>
 
             {/* Right Half on Mobile: Take Attendance on top, and just below show Refresh */}
-            <div className="flex flex-col justify-between sm:flex-row sm:items-end gap-1.5 sm:gap-2 w-full sm:w-auto">
-              {/* Take Attendance Button */}
-              <div>
-                <label className="block text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-transparent mb-0.5 select-none pointer-events-none">
-                  &nbsp;
-                </label>
-                <Link
-                  to={`/attendance/scan${firmId && firmId !== 'all' ? `?firmId=${firmId}&date=${date}` : `?date=${date}`}`}
-                  className={`flex ${
-                    activeTab === 'daily'
-                      ? 'flex-row min-h-[45px] h-[45px]'
-                      : 'flex-col justify-center min-h-[76px] h-[76px] gap-1'
-                  } sm:flex-row sm:min-h-9 sm:h-9 items-center justify-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white px-2.5 sm:px-3 font-bold transition shadow-xs cursor-pointer text-center border border-emerald-600 text-xs tracking-tight sm:tracking-normal w-full max-w-[146px] sm:w-auto sm:max-w-none whitespace-nowrap`}
-                  title="Open camera face scanner to take attendance"
-                >
-                  <span className={activeTab === 'daily' ? '' : 'text-base sm:text-xs'}>📷</span>
-                  <span>Take Attendance</span>
-                </Link>
-              </div>
+            {(canTakeAtt || activeTab === 'daily') && (
+              <div className="flex flex-col justify-between sm:flex-row sm:items-end gap-1.5 sm:gap-2 w-full sm:w-auto">
+                {/* Take Attendance Button */}
+                {canTakeAtt && (
+                  <div>
+                    <label className="block text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-transparent mb-0.5 select-none pointer-events-none">
+                      &nbsp;
+                    </label>
+                    <Link
+                      to={`/attendance/scan${firmId && firmId !== 'all' ? `?firmId=${firmId}&date=${date}` : `?date=${date}`}`}
+                      className={`flex ${
+                        activeTab === 'daily'
+                          ? 'flex-row min-h-[45px] h-[45px]'
+                          : 'flex-col justify-center min-h-[76px] h-[76px] gap-1'
+                      } sm:flex-row sm:min-h-9 sm:h-9 items-center justify-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white px-2.5 sm:px-3 font-bold transition shadow-xs cursor-pointer text-center border border-emerald-600 text-xs tracking-tight sm:tracking-normal w-full max-w-[146px] sm:w-auto sm:max-w-none whitespace-nowrap`}
+                      title="Open camera face scanner to take attendance"
+                    >
+                      <span className={activeTab === 'daily' ? '' : 'text-base sm:text-xs'}>📷</span>
+                      <span>Take Attendance</span>
+                    </Link>
+                  </div>
+                )}
 
-              {/* Just Below / Adjacent: Daily Actions (Export PDF & Print) */}
-              {activeTab === 'daily' && (
-                <div className="grid grid-cols-2 gap-1.5 sm:flex sm:items-center sm:gap-1.5 pt-1 sm:pt-0 w-full sm:w-auto">
-                  <button
-                    type="button"
-                    onClick={handleExportPdf}
-                    disabled={exportingPdf}
-                    title="Export Daily Report to PDF"
-                    className="inline-flex items-center justify-center gap-1.5 !h-8 !min-h-8 sm:!h-9 sm:!min-h-9 px-2 sm:px-3 text-xs font-bold text-slate-700 bg-white border border-slate-300 hover:border-slate-400 hover:bg-slate-50 active:scale-95 disabled:opacity-50 rounded-lg cursor-pointer shadow-2xs transition whitespace-nowrap"
-                  >
-                    <svg className="w-3.5 h-3.5 text-rose-600 shrink-0" fill="currentColor" viewBox="0 0 20 20">
-                      <path fillRule="evenodd" d="M4 4a2 2 0 012-2h4.586A2 2 0 0112 2.586L15.414 6A2 2 0 0116 7.414V16a2 2 0 01-2 2H6a2 2 0 01-2-2V4zm2 6a1 1 0 011-1h6a1 1 0 110 2H7a1 1 0 01-1-1zm1 3a1 1 0 100 2h6a1 1 0 100-2H7z" clipRule="evenodd" />
-                    </svg>
-                    <span>{exportingPdf ? 'Exporting…' : 'PDF'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => window.print()}
-                    title="Print Daily Report"
-                    className="inline-flex items-center justify-center gap-1.5 !h-8 !min-h-8 sm:!h-9 sm:!min-h-9 px-2 sm:px-3 text-xs font-bold text-slate-700 bg-white border border-slate-300 hover:border-slate-400 hover:bg-slate-50 active:scale-95 cursor-pointer shadow-2xs transition whitespace-nowrap"
-                  >
-                    <svg className="w-3.5 h-3.5 text-slate-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
-                    </svg>
-                    <span>Print</span>
-                  </button>
-                </div>
-              )}
-            </div>
+                {/* Just Below / Adjacent: Daily Actions (Export PDF & Print) */}
+                {activeTab === 'daily' && (
+                  <div className="grid grid-cols-2 gap-1.5 sm:flex sm:items-center sm:gap-1.5 pt-1 sm:pt-0 w-full sm:w-auto">
+                    <button
+                      type="button"
+                      onClick={handleExportPdf}
+                      disabled={exportingPdf}
+                      title="Export Daily Report to PDF"
+                      className="inline-flex items-center justify-center gap-1.5 !h-8 !min-h-8 sm:!h-9 sm:!min-h-9 px-2 sm:px-3 text-xs font-bold text-slate-700 bg-white border border-slate-300 hover:border-slate-400 hover:bg-slate-50 active:scale-95 disabled:opacity-50 rounded-lg cursor-pointer shadow-2xs transition whitespace-nowrap"
+                    >
+                      <svg className="w-3.5 h-3.5 text-rose-600 shrink-0" fill="currentColor" viewBox="0 0 20 20">
+                        <path fillRule="evenodd" d="M4 4a2 2 0 012-2h4.586A2 2 0 0112 2.586L15.414 6A2 2 0 0116 7.414V16a2 2 0 01-2 2H6a2 2 0 01-2-2V4zm2 6a1 1 0 011-1h6a1 1 0 110 2H7a1 1 0 01-1-1zm1 3a1 1 0 100 2h6a1 1 0 100-2H7z" clipRule="evenodd" />
+                      </svg>
+                      <span>{exportingPdf ? 'Exporting…' : 'PDF'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => window.print()}
+                      title="Print Daily Report"
+                      className="inline-flex items-center justify-center gap-1.5 !h-8 !min-h-8 sm:!h-9 sm:!min-h-9 px-2 sm:px-3 text-xs font-bold text-slate-700 bg-white border border-slate-300 hover:border-slate-400 hover:bg-slate-50 active:scale-95 cursor-pointer shadow-2xs transition whitespace-nowrap"
+                    >
+                      <svg className="w-3.5 h-3.5 text-slate-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
+                      </svg>
+                      <span>Print</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </div>

@@ -1,5 +1,5 @@
 import express, { Router } from 'express';
-import { protect, requireModuleAccess, attendanceEditOnly, attendanceAutoCutOnly, attendanceFaceProofOnly, attendanceApprovalOnly, attendanceReportsOnly, attendanceStaffOnly, supervisorOrAdminOnly, attendanceAdminOnly, attendanceFullMasterOnly, adminOnly, developerOnly } from '../middleware/auth.js';
+import { protect, requireModuleAccess, attendanceEditOnly, attendanceAutoCutOnly, attendanceFaceProofOnly, attendanceApprovalOnly, attendanceReportsOnly, attendanceStaffOnly, attendanceScanOnly, supervisorOrAdminOnly, attendanceAdminOnly, attendanceFullMasterOnly, adminOnly, developerOnly } from '../middleware/auth.js';
 import { firmScope, sortFirms } from './authorization.js';
 import Firm from '../models/Firm.js';
 import User from '../models/User.js';
@@ -169,7 +169,7 @@ router.get('/face-descriptors', async (req, res) => res.json(await faceService.l
 // Live Attendance Tracking & Events
 router.get('/workers/:id/status', async (req, res) => res.json(await attendanceService.getWorkerAttendanceStatus(req.user, req.params.id, req.query.at ? new Date(req.query.at) : undefined)));
 router.get('/events', requireModuleAccess('attendance'), async (req, res) => res.json(await attendanceService.listAttendanceEvents(req.user, req.query)));
-router.post('/events', async (req, res) => res.status(201).json(await attendanceService.recordAttendance(req.user, req.body)));
+router.post('/events', attendanceScanOnly, async (req, res) => res.status(201).json(await attendanceService.recordAttendance(req.user, req.body)));
 router.get('/sessions', requireModuleAccess('attendance'), async (req, res) => res.json(await attendanceService.listAttendanceSessions(req.user, req.query)));
 router.post('/sessions/correct', attendanceEditOnly, async (req, res) => res.json(await attendanceService.correctAttendanceSession(req.user, req.body)));
 router.post('/sessions/auto-cut', attendanceAutoCutOnly, async (req, res) => res.json(await attendanceService.manualAutoCutSession(req.user, req.body)));

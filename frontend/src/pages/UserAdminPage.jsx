@@ -246,7 +246,7 @@ function renderAllowedMasters(permissions = {}, role, allowedModules = []) {
   if (unrestricted || permissions.medicine_transfer) allowed.push("Medicine Transfer");
   if (unrestricted || permissions.medicine_stock_report) allowed.push("Med Stock Report (View)");
   if (unrestricted || permissions.medicine_movement_report) allowed.push("Med Movement Report (View)");
-  if (unrestricted || permissions.attendance_scan) allowed.push("Camera Scan");
+  if (unrestricted || permissions.attendance_scan) allowed.push("Take Attendance (Camera Scan)");
   if (unrestricted || permissions.worker_master) allowed.push("Worker Master");
   if (unrestricted || permissions.attendance_admin_master) allowed.push("Attendance Master");
   if (unrestricted || permissions.attendance_report) allowed.push("Monthly Attendance Report");
@@ -1709,7 +1709,7 @@ export default function UserAdminPage() {
                       onChange={() => toggleUserPermission("attendance_scan")}
                       className="h-3.5 w-3.5 rounded text-emerald-700 focus:ring-emerald-500 shrink-0"
                     />
-                    <span className="truncate text-xs">Camera Scan</span>
+                    <span className="truncate text-xs">Take Attendance (Camera Scan)</span>
                   </label>
 
                   <label
@@ -1993,7 +1993,7 @@ export default function UserAdminPage() {
                       onChange={() => toggleRolePermission("attendance_scan")}
                       className="h-3.5 w-3.5 rounded text-emerald-700 focus:ring-emerald-500 shrink-0"
                     />
-                    <span className="truncate text-xs">Camera Scan</span>
+                    <span className="truncate text-xs">Take Attendance (Camera Scan)</span>
                   </label>
 
                   <label
