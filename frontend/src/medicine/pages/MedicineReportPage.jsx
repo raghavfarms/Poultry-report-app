@@ -407,7 +407,6 @@ export default function MedicineReportPage() {
       setExportingExcel(true);
 
       const excelRows = [];
-      let sNo = 1;
 
       filteredMedicines.forEach((m) => {
         const packaging = formatPackAndLoose(m.totalStock, m.packSize, m.packagingType, m.unit);
@@ -415,48 +414,28 @@ export default function MedicineReportPage() {
 
         const batchNumbers = m.batches.map((b) => b.batchNumber).join(', ');
         const earliestExpiry = formatExpiryDDMMYYYY(m.earliestBatch?.expiryDate);
-        const daysLeft = m.earliestBatch?.daysLeft;
-        let shelfStatusText = 'Safe';
-        if (m.urgency === 'EXPIRED') shelfStatusText = `Expired (${Math.abs(daysLeft ?? 0)}d ago)`;
-        else if (['CRITICAL', 'CAUTION', 'WARNING'].includes(m.urgency)) shelfStatusText = `Soon (${daysLeft ?? 0}d left)`;
-        else if (daysLeft !== null && daysLeft !== undefined) shelfStatusText = `Safe (${daysLeft}d left)`;
+
+        const medLabel = formatMedicineNameWithCategory(m.medicineName || 'Medicine', m.category);
+        const farmLabel = m.farm?.name || firms.find((f) => f._id === selectedFarm)?.name || '';
+        const unitLabel = formatUnit(m.unit);
+        const totalQty = Number(Number(m.totalStock || 0).toFixed(3));
 
         excelRows.push({
-          'S.No': sNo++,
-          'Medicine Name': formatMedicineNameWithCategory(m.medicineName || 'Medicine', m.category),
-          'Category': m.category || 'General',
-          'Alias': m.medicineAlias || '—',
-          'Code': m.medicineCode || '—',
-          'Farm': m.farm?.name || firms.find((f) => f._id === selectedFarm)?.name || 'Raghav',
-          'Packaging': packagingStr,
-          'Total In Stock': Number(Number(m.totalStock || 0).toFixed(3)),
-          'Unit': formatUnit(m.unit),
-          'Batch Count': m.batches.length,
-          'Batch No(s)': batchNumbers || '—',
+          'Medicine & Farm': farmLabel ? `${medLabel} (${farmLabel})` : medLabel,
+          'Packaging (Packs)': packagingStr,
+          'Total In Stock': unitLabel ? `${totalQty} ${unitLabel}` : String(totalQty),
+          'Batch No': batchNumbers || '—',
           'Next Expiry': earliestExpiry,
-          'Days Left': daysLeft ?? '—',
-          'Shelf Status': shelfStatusText,
-          'Stock Status': m.isLowStock ? 'Low Stock' : 'Normal',
         });
       });
 
       const worksheet = XLSX.utils.json_to_sheet(excelRows);
       worksheet['!cols'] = [
-        { wch: 6 },   // S.No
-        { wch: 30 },  // Medicine Name
-        { wch: 14 },  // Category
-        { wch: 14 },  // Alias
-        { wch: 12 },  // Code
-        { wch: 14 },  // Farm
-        { wch: 26 },  // Packaging
-        { wch: 14 },  // Total Stock
-        { wch: 10 },  // Unit
-        { wch: 12 },  // Batch Count
-        { wch: 22 },  // Batch No(s)
+        { wch: 36 },  // Medicine & Farm
+        { wch: 26 },  // Packaging (Packs)
+        { wch: 16 },  // Total In Stock
+        { wch: 24 },  // Batch No
         { wch: 14 },  // Next Expiry
-        { wch: 12 },  // Days Left
-        { wch: 20 },  // Shelf Status
-        { wch: 14 },  // Stock Status
       ];
 
       const workbook = XLSX.utils.book_new();
@@ -1497,12 +1476,12 @@ export default function MedicineReportPage() {
                         Next Expiry
                       </th>
                       {/* 6. Shelf Status (FEFO) */}
-                      <th className="sticky top-0 z-30 bg-slate-100 py-2.5 px-3 text-center border-b border-slate-200 whitespace-nowrap min-w-[100px]">
+                      <th className="no-print sticky top-0 z-30 bg-slate-100 py-2.5 px-3 text-center border-b border-slate-200 whitespace-nowrap min-w-[100px]">
                         Shelf Status (FEFO)
                       </th>
                       {/* 7. Actions (Admin & Developer Only) */}
                       {canAccessTraceAndAction && (
-                        <th className="sticky top-0 z-30 bg-slate-100 py-2.5 px-3 text-center min-w-[65px] border-b border-slate-200 whitespace-nowrap">
+                        <th className="no-print sticky top-0 z-30 bg-slate-100 py-2.5 px-3 text-center min-w-[65px] border-b border-slate-200 whitespace-nowrap">
                           Actions
                         </th>
                       )}
@@ -1660,22 +1639,27 @@ export default function MedicineReportPage() {
                             {/* Column 4: Batch No (Batch no) */}
                             <td className="py-2 px-3 text-center whitespace-nowrap min-w-[90px]">
                               {isMultiBatch ? (
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    toggleExpand(m.key);
-                                  }}
-                                  className={`px-2 py-0.5 rounded-full text-[11px] font-bold border inline-flex items-center gap-1 transition cursor-pointer ${
-                                    isExpanded
-                                      ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
-                                      : 'bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100'
-                                  }`}
-                                  title="Click to view all batches"
-                                >
-                                  <span>📦 {m.batches.length} Batches</span>
-                                  <span className="text-[9px]">{isExpanded ? '▲' : '▼'}</span>
-                                </button>
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      toggleExpand(m.key);
+                                    }}
+                                    className={`px-2 py-0.5 rounded-full text-[11px] font-bold border inline-flex items-center gap-1 transition cursor-pointer ${
+                                      isExpanded
+                                        ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                                        : 'bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100'
+                                    }`}
+                                    title="Click to view all batches"
+                                  >
+                                    <span>📦 {m.batches.length} Batches</span>
+                                    <span className="text-[9px]">{isExpanded ? '▲' : '▼'}</span>
+                                  </button>
+                                  <span className="hidden pdf-only font-mono font-bold text-[11px] text-slate-800 whitespace-normal">
+                                    {m.batches.map((b) => `#${b.batchNumber}`).join(', ')}
+                                  </span>
+                                </>
                               ) : (
                                 <span className="font-mono font-bold text-[11px] text-slate-800 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
                                   #{singleBatch?.batchNumber || '—'}
@@ -1689,7 +1673,7 @@ export default function MedicineReportPage() {
                             </td>
 
                             {/* Column 6: Shelf Status (FEFO) */}
-                            <td className="py-2 px-3 text-center whitespace-nowrap min-w-[100px]">
+                            <td className="no-print py-2 px-3 text-center whitespace-nowrap min-w-[100px]">
                               {renderShelfBadge(m.urgency, m.earliestBatch?.daysLeft)}
                             </td>
 

@@ -371,6 +371,9 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 .report-export-content.pdf-exporting .pdf-print-header {
   display: block !important;
 }
+.report-export-content.pdf-exporting .pdf-only {
+  display: inline !important;
+}
 .report-export-content.pdf-exporting .attendance-table thead th,
 .report-export-content.pdf-exporting .attendance-month-table thead th {
   background-color: #f1f5f9 !important;
