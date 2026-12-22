@@ -240,12 +240,16 @@ export default function FeedProductionModal({
                 </label>
                 <div className="flex items-center h-8 border border-slate-300 rounded-lg bg-white overflow-hidden focus-within:ring-1 focus-within:ring-blue-500">
                   <input
-                    type="number"
-                    step="any"
-                    min="0.5"
+                    type="text"
+                    inputMode="decimal"
                     required
                     value={batchTons}
-                    onChange={(e) => setBatchTons(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === '' || /^\d*\.?\d*$/.test(val)) {
+                        setBatchTons(val);
+                      }
+                    }}
                     placeholder="e.g. 1.5"
                     className="w-full min-w-0 h-full px-2 text-[11px] font-bold text-slate-900 focus:outline-none bg-transparent"
                   />
@@ -295,12 +299,16 @@ export default function FeedProductionModal({
                       ))}
                     </select>
                     <input
-                      type="number"
-                      step="any"
-                      min="0.001"
+                      type="text"
+                      inputMode="decimal"
                       placeholder={pickedMed?.unit || 'Qty'}
                       value={row.quantity}
-                      onChange={(e) => updateExtraMedRow(idx, 'quantity', e.target.value)}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val === '' || /^\d*\.?\d*$/.test(val)) {
+                          updateExtraMedRow(idx, 'quantity', val);
+                        }
+                      }}
                       className="col-span-4 h-8 px-2 border border-slate-300 rounded-md text-xs font-bold bg-white focus:ring-1 focus:ring-blue-500 focus:outline-none"
                     />
                     <button
@@ -381,12 +389,16 @@ export default function FeedProductionModal({
                   Loss (kg):
                 </label>
                 <input
-                  type="number"
-                  step="any"
-                  min="0"
+                  type="text"
+                  inputMode="decimal"
                   placeholder="0"
                   value={lossKg}
-                  onChange={(e) => setLossKg(e.target.value)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val === '' || /^\d*\.?\d*$/.test(val)) {
+                      setLossKg(val);
+                    }
+                  }}
                   className={`w-20 h-7 px-2 border rounded-md text-xs font-bold bg-white text-center focus:outline-none ${
                     isLossInvalid
                       ? 'border-rose-400 text-rose-700 focus:ring-1 focus:ring-rose-500'
