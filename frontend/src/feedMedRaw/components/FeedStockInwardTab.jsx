@@ -531,8 +531,8 @@ export default function FeedStockInwardTab({
           </select>
         </div>
 
-        {/* Full-Width Tab Strip: 1. Item IN/OUT, 2. Stock Report (change grid-cols-2 -> grid-cols-3 & uncomment Tab 3 to unhide) */}
-        <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100/90 rounded-xl">
+        {/* Full-Width 3-Tab Strip: 1. Item IN/OUT, 2. Stock Report, 3. Flock & Mortality */}
+        <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-100/90 rounded-xl">
           <button
             type="button"
             onClick={() => setViewMode('daily')}
@@ -564,7 +564,7 @@ export default function FeedStockInwardTab({
             )}
           </button>
 
-          {/* <button
+          <button
             type="button"
             onClick={() => setViewMode('flock')}
             className={`w-full py-2 px-2 sm:px-3 rounded-lg text-[10px] sm:text-xs font-bold transition flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer ${
@@ -575,7 +575,7 @@ export default function FeedStockInwardTab({
           >
             <span className="text-xs sm:text-sm">🏠</span>
             <span>Flock &amp; Mortality</span>
-          </button> */}
+          </button>
         </div>
       </div>
 
