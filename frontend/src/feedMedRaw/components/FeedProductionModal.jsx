@@ -170,17 +170,17 @@ export default function FeedProductionModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="bg-white w-full max-w-lg rounded-2xl shadow-2xl border border-slate-200 overflow-hidden max-h-[92vh] flex flex-col cursor-default"
+        className="bg-white w-full max-w-lg rounded-2xl shadow-2xl border border-slate-200 overflow-hidden max-h-[95vh] flex flex-col cursor-default"
       >
         {/* Header */}
-        <div className="px-4 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 text-white flex justify-between items-center shrink-0">
+        <div className="px-3.5 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 text-white flex justify-between items-center shrink-0">
           <div className="flex items-center gap-2">
-            <span className="text-base">🥣</span>
+            <span className="text-sm">🥣</span>
             <div>
-              <h3 className="text-xs sm:text-sm font-bold leading-tight">
+              <h3 className="text-xs font-bold leading-tight">
                 Feed Production (OUT)
               </h3>
-              <p className="text-[10px] text-blue-100">
+              <p className="text-[9px] text-blue-100 leading-tight">
                 Mix batch from {selectedFarm} stock &amp; add Prepared Feed
               </p>
             </div>
@@ -188,39 +188,39 @@ export default function FeedProductionModal({
           <button
             type="button"
             onClick={onClose}
-            className="text-white/80 hover:text-white text-base font-bold leading-none p-1 cursor-pointer"
+            className="text-white/80 hover:text-white text-sm font-bold leading-none p-1 cursor-pointer"
           >
             ✕
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="flex-1 min-h-0 flex flex-col overflow-hidden">
-          <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 space-y-3">
+          <div className="flex-1 min-h-0 overflow-y-auto p-2.5 space-y-1.5">
             {errorMsg && (
-              <div className="p-2.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-lg text-xs font-semibold">
+              <div className="p-2 bg-rose-50 border border-rose-200 text-rose-800 rounded-lg text-[11px] font-semibold">
                 ⚠ {errorMsg}
               </div>
             )}
 
             {/* Farm Store Banner */}
-            <div className="flex items-center justify-between px-2.5 py-1.5 bg-blue-50 border border-blue-200 rounded-lg text-xs font-bold text-blue-900">
+            <div className="flex items-center justify-between px-2.5 py-1 bg-blue-50 border border-blue-200 rounded-lg text-[11px] font-bold text-blue-900">
               <span>🏢 FeedMill Store:</span>
-              <span className="bg-blue-600 text-white px-2 py-0.5 rounded text-[11px] font-black">
+              <span className="bg-blue-600 text-white px-2 py-0.2 rounded text-[10px] font-black">
                 {activeFirm?.name || selectedFarm}
               </span>
             </div>
 
             {/* Recipe + Tons */}
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
               <div className="sm:col-span-7">
-                <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1 whitespace-nowrap">
+                <label className="block text-[9px] font-bold text-slate-700 uppercase mb-0.5 whitespace-nowrap">
                   Feed Formulation Recipe <span className="text-rose-500">*</span>
                 </label>
                 <select
                   required
                   value={formulationId}
                   onChange={(e) => setFormulationId(e.target.value)}
-                  className="w-full h-9 px-2.5 border border-slate-300 rounded-lg text-xs font-bold text-slate-800 bg-white focus:ring-1 focus:ring-blue-500 focus:outline-none"
+                  className="w-full h-8 px-2 border border-slate-300 rounded-lg text-[11px] font-bold text-slate-800 bg-white focus:ring-1 focus:ring-blue-500 focus:outline-none"
                 >
                   {eligibleFormulations.length === 0 ? (
                     <option value="">No active recipes for {selectedFarm}</option>
@@ -235,10 +235,10 @@ export default function FeedProductionModal({
               </div>
 
               <div className="sm:col-span-5">
-                <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1 whitespace-nowrap">
+                <label className="block text-[9px] font-bold text-slate-700 uppercase mb-0.5 whitespace-nowrap">
                   Batch Size (Ton) <span className="text-rose-500">*</span>
                 </label>
-                <div className="flex items-center h-9 border border-slate-300 rounded-lg bg-white overflow-hidden focus-within:ring-1 focus-within:ring-blue-500">
+                <div className="flex items-center h-8 border border-slate-300 rounded-lg bg-white overflow-hidden focus-within:ring-1 focus-within:ring-blue-500">
                   <input
                     type="number"
                     step="any"
@@ -247,7 +247,7 @@ export default function FeedProductionModal({
                     value={batchTons}
                     onChange={(e) => setBatchTons(e.target.value)}
                     placeholder="e.g. 1.5"
-                    className="w-full min-w-0 h-full px-2.5 text-xs font-bold text-slate-900 focus:outline-none bg-transparent"
+                    className="w-full min-w-0 h-full px-2 text-[11px] font-bold text-slate-900 focus:outline-none bg-transparent"
                   />
                   <span className="px-2 h-full flex items-center bg-blue-50 border-l border-slate-200 text-[10px] font-bold text-blue-800 font-mono whitespace-nowrap shrink-0">
                     +{totalProducedKg.toLocaleString()} kg
@@ -256,21 +256,21 @@ export default function FeedProductionModal({
               </div>
             </div>
 
-            {/* Optional Extra General Medicine Section (Placed right below Recipe & Tons) */}
-            <div className="rounded-xl border border-slate-200 p-2.5 bg-slate-50/60 space-y-2">
+            {/* Optional Extra General Medicine Section */}
+            <div className="rounded-lg border border-slate-200 px-2.5 py-1.5 bg-slate-50/60 space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <p className="text-[10px] font-bold text-slate-700 uppercase">
+                  <p className="text-[9px] font-bold text-slate-700 uppercase leading-tight">
                     💊 Extra General Medicine <span className="text-slate-400 font-normal lowercase">(opt)</span>
                   </p>
-                  <p className="text-[10px] text-slate-500">
+                  <p className="text-[9px] text-slate-500 leading-tight">
                     Deducted from General Medicine stock (FEFO) for this batch
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={addExtraMedRow}
-                  className="px-2.5 py-1 rounded-lg bg-white border border-blue-200 text-blue-700 hover:bg-blue-50 text-[10px] font-bold cursor-pointer shrink-0"
+                  className="px-2 py-0.5 rounded-md bg-white border border-blue-200 text-blue-700 hover:bg-blue-50 text-[10px] font-bold cursor-pointer shrink-0"
                 >
                   + Add Medicine
                 </button>
@@ -333,26 +333,26 @@ export default function FeedProductionModal({
                     </span>
                   )}
                 </div>
-                <div className="max-h-44 overflow-y-auto divide-y divide-slate-100 text-[11px]">
+                <div className="max-h-44 sm:max-h-48 overflow-y-auto divide-y divide-slate-100 text-[11px]">
                   {scaledPreview.map((row, idx) => (
                     <div
                       key={`${row.itemId}-${idx}`}
-                      className={`px-3 py-1.5 flex items-center justify-between gap-2 ${
+                      className={`px-2.5 py-1 flex items-center justify-between gap-2 ${
                         row.isOk ? 'bg-white' : 'bg-rose-50/70'
                       }`}
                     >
-                      <div className="min-w-0">
-                        <p className="font-bold text-slate-800 truncate">{row.itemName}</p>
-                        <p className="text-[10px] text-slate-500">
-                          Available: {row.available.toLocaleString()} {row.baseUom}
-                        </p>
+                      <div className="min-w-0 flex items-center gap-1.5 truncate">
+                        <span className="font-bold text-slate-800 truncate">{row.itemName}</span>
+                        <span className="text-[10px] text-slate-400 shrink-0">
+                          (Avail: {row.available.toLocaleString()} {row.baseUom})
+                        </span>
                       </div>
-                      <div className="text-right shrink-0 flex items-center gap-2">
+                      <div className="text-right shrink-0 flex items-center gap-1.5">
                         <span className="font-mono font-bold text-slate-900">
                           -{row.usedQty} {row.baseUom}
                         </span>
                         <span
-                          className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
+                          className={`px-1.5 py-0.2 rounded text-[9px] font-bold ${
                             row.isOk
                               ? 'bg-emerald-100 text-emerald-800'
                               : 'bg-rose-100 text-rose-700'
@@ -367,20 +367,18 @@ export default function FeedProductionModal({
               </div>
             )}
 
-            {/* Total Mixed, Process Loss & Net Output Summary */}
-            <div className="rounded-xl border border-blue-200 bg-blue-50/50 p-2.5 grid grid-cols-3 gap-2 items-center">
-              <div>
-                <span className="block text-[9px] font-bold text-slate-500 uppercase">
-                  Total Mixed
-                </span>
-                <span className="text-xs font-extrabold font-mono text-slate-800">
+            {/* Compact Responsive Mixed / Loss / Net Summary Bar */}
+            <div className="rounded-lg border border-blue-200 bg-blue-50/50 px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <div className="flex items-center gap-1.5">
+                <span className="text-[10px] font-bold text-slate-500 uppercase">Mixed:</span>
+                <span className="font-extrabold font-mono text-slate-800">
                   {grossProducedKg.toLocaleString()} kg
                 </span>
               </div>
 
-              <div>
-                <label className="block text-[9px] font-bold text-amber-800 uppercase mb-0.5">
-                  Loss (kg) <span className="font-normal text-slate-400 lowercase">(opt)</span>
+              <div className="flex items-center gap-1.5">
+                <label className="text-[10px] font-bold text-amber-800 uppercase whitespace-nowrap">
+                  Loss (kg):
                 </label>
                 <input
                   type="number"
@@ -389,7 +387,7 @@ export default function FeedProductionModal({
                   placeholder="0"
                   value={lossKg}
                   onChange={(e) => setLossKg(e.target.value)}
-                  className={`w-full h-8 px-2 border rounded-md text-xs font-bold bg-white focus:outline-none ${
+                  className={`w-20 h-7 px-2 border rounded-md text-xs font-bold bg-white text-center focus:outline-none ${
                     isLossInvalid
                       ? 'border-rose-400 text-rose-700 focus:ring-1 focus:ring-rose-500'
                       : 'border-amber-300 text-amber-900 focus:ring-1 focus:ring-blue-500'
@@ -397,33 +395,31 @@ export default function FeedProductionModal({
                 />
               </div>
 
-              <div className="text-right">
-                <span className="block text-[9px] font-bold text-blue-700 uppercase">
-                  Net (To Shed/Flock)
-                </span>
-                <span className="text-xs font-black font-mono text-blue-900">
+              <div className="flex items-center gap-1 px-2 py-0.5 rounded bg-blue-100/80 border border-blue-200">
+                <span className="text-[10px] font-bold text-blue-800 uppercase">Net:</span>
+                <span className="font-black font-mono text-blue-950">
                   +{totalProducedKg.toLocaleString()} kg
                 </span>
               </div>
             </div>
 
             {/* Prepared By */}
-            <div>
-              <label className="block text-[10px] font-bold text-slate-700 uppercase mb-0.5">
-                Prepared By <span className="text-slate-400 font-normal lowercase">(opt)</span>
+            <div className="flex items-center gap-2">
+              <label className="text-[9px] font-bold text-slate-700 uppercase whitespace-nowrap shrink-0">
+                Prepared By <span className="text-slate-400 font-normal lowercase">(opt)</span>:
               </label>
               <input
                 type="text"
                 placeholder="Operator name"
                 value={preparedBy}
                 onChange={(e) => setPreparedBy(e.target.value)}
-                className="w-full h-8 px-2 border border-slate-300 rounded-md text-xs font-semibold bg-white focus:ring-1 focus:ring-blue-500 focus:outline-none"
+                className="w-full h-7 px-2 border border-slate-300 rounded-md text-[11px] font-semibold bg-white focus:ring-1 focus:ring-blue-500 focus:outline-none"
               />
             </div>
           </div>
 
           {/* Footer */}
-          <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-200 flex justify-end gap-2 shrink-0">
+          <div className="px-3.5 py-2 bg-slate-50 border-t border-slate-200 flex justify-end gap-2 shrink-0">
             <button
               type="button"
               onClick={onClose}
