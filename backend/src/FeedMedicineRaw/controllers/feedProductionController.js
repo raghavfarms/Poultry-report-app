@@ -40,6 +40,7 @@ export async function createProductionBatch(req, res) {
       farm,
       formulationId,
       batchTons,
+      lossKg = 0,
       extraGeneralMedicines = [],
       preparedBy = '',
       notes = '',
@@ -59,7 +60,7 @@ export async function createProductionBatch(req, res) {
       return res.status(404).json({ success: false, message: 'Active Feed Formulation recipe not found.' });
     }
 
-    // 1. Validate minimum 0.5 Ton batch size
+    // 1. Validate minimum 0.5 Ton batch size & optional milling loss
     const tons = Number(batchTons);
     if (!Number.isFinite(tons) || tons < 0.5) {
       return res.status(400).json({
@@ -67,7 +68,21 @@ export async function createProductionBatch(req, res) {
         message: 'Batch size must be at least 0.5 Ton.',
       });
     }
-    const totalProducedKg = Number((tons * 1000).toFixed(3));
+    const grossProducedKg = Number((tons * 1000).toFixed(3));
+    const lossNum = lossKg === '' || lossKg === null || lossKg === undefined ? 0 : Number(lossKg);
+    if (!Number.isFinite(lossNum) || lossNum < 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Loss (kg) cannot be negative.',
+      });
+    }
+    if (lossNum >= grossProducedKg) {
+      return res.status(400).json({
+        success: false,
+        message: `Loss (${lossNum} kg) must be less than total mixed feed (${grossProducedKg} kg).`,
+      });
+    }
+    const totalProducedKg = Number((grossProducedKg - lossNum).toFixed(3));
 
     // 2. Scale recipe & verify ALL stock (FarmStock + non-expired FEFO + extra General Medicines) BEFORE deducting
     const scaledIngredients = calculateScaledIngredients(formulation, tons);
@@ -142,6 +157,8 @@ export async function createProductionBatch(req, res) {
       farm: farmId,
       formulation: formulation._id,
       batchTons: tons,
+      grossProducedKg,
+      lossKg: Number(lossNum.toFixed(3)),
       totalProducedKg,
       ingredientsUsed: scaledIngredients,
       extraGeneralMedicines: extraSnapshots,
@@ -159,7 +176,7 @@ export async function createProductionBatch(req, res) {
 
     return res.status(201).json({
       success: true,
-      message: `Feed batch ${batchNumber} produced (+${totalProducedKg} kg ${formulation.feedName}).`,
+      message: `Feed batch ${batchNumber} produced (+${totalProducedKg} kg ${formulation.feedName}${lossNum > 0 ? `, Loss: ${lossNum} kg` : ''}).`,
       batch: populatedBatch,
       finishedStock,
     });

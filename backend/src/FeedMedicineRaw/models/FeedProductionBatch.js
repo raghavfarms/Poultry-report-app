@@ -134,10 +134,20 @@ const feedProductionBatchSchema = new mongoose.Schema(
       required: true,
       min: [0.5, 'Minimum feed production batch size is 0.5 Ton'],
     },
+    grossProducedKg: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    lossKg: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
     totalProducedKg: {
       type: Number,
       required: true,
-      min: 1,
+      min: 0.001,
     },
     ingredientsUsed: {
       type: [ingredientUsedSchema],

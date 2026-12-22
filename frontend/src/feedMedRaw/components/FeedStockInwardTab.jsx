@@ -393,6 +393,7 @@ export default function FeedStockInwardTab({
       subtitle: [
         b.batchNumber,
         `${b.batchTons} Ton`,
+        Number(b.lossKg) > 0 ? `Loss: ${b.lossKg} kg` : '',
         b.createdAt
           ? new Date(b.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
           : '',

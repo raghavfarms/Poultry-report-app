@@ -24,6 +24,7 @@ export default function FeedProductionModal({
 }) {
   const [formulationId, setFormulationId] = useState('');
   const [batchTons, setBatchTons] = useState('1');
+  const [lossKg, setLossKg] = useState('');
   const [preparedBy, setPreparedBy] = useState(defaultOperator);
   const [extraMeds, setExtraMeds] = useState([]);
   const [submitting, setSubmitting] = useState(false);
@@ -40,6 +41,7 @@ export default function FeedProductionModal({
     if (!isOpen) return;
     setFormulationId(eligibleFormulations[0]?._id || '');
     setBatchTons('1');
+    setLossKg('');
     setPreparedBy(defaultOperator);
     setExtraMeds([]);
     setErrorMsg('');
@@ -67,7 +69,12 @@ export default function FeedProductionModal({
   }, [farmStocks]);
 
   const tonsNum = Number(batchTons) || 0;
-  const totalProducedKg = Number((tonsNum * 1000).toFixed(3));
+  const grossProducedKg = Number((tonsNum * 1000).toFixed(3));
+  const lossNum = lossKg === '' ? 0 : Number(lossKg);
+  const isLossInvalid = !Number.isFinite(lossNum) || lossNum < 0 || (grossProducedKg > 0 && lossNum >= grossProducedKg);
+  const totalProducedKg = isLossInvalid
+    ? grossProducedKg
+    : Number((grossProducedKg - lossNum).toFixed(3));
 
   const scaledPreview = useMemo(() => {
     if (!selectedFormulation || tonsNum <= 0) return [];
@@ -121,6 +128,9 @@ export default function FeedProductionModal({
       if (!Number.isFinite(tonsNum) || tonsNum < 0.5) {
         throw new Error('Batch size must be at least 0.5 Ton.');
       }
+      if (isLossInvalid) {
+        throw new Error(`Loss must be 0 or greater and less than ${grossProducedKg} kg.`);
+      }
 
       const cleanExtras = [];
       for (const row of extraMeds) {
@@ -137,6 +147,7 @@ export default function FeedProductionModal({
         farm: activeFirm?._id || selectedFarm,
         formulationId: selectedFormulation._id,
         batchTons: tonsNum,
+        lossKg: Number(lossNum.toFixed(3)),
         extraGeneralMedicines: cleanExtras,
         preparedBy: preparedBy.trim(),
       });
@@ -356,6 +367,46 @@ export default function FeedProductionModal({
               </div>
             )}
 
+            {/* Total Mixed, Process Loss & Net Output Summary */}
+            <div className="rounded-xl border border-blue-200 bg-blue-50/50 p-2.5 grid grid-cols-3 gap-2 items-center">
+              <div>
+                <span className="block text-[9px] font-bold text-slate-500 uppercase">
+                  Total Mixed
+                </span>
+                <span className="text-xs font-extrabold font-mono text-slate-800">
+                  {grossProducedKg.toLocaleString()} kg
+                </span>
+              </div>
+
+              <div>
+                <label className="block text-[9px] font-bold text-amber-800 uppercase mb-0.5">
+                  Loss (kg) <span className="font-normal text-slate-400 lowercase">(opt)</span>
+                </label>
+                <input
+                  type="number"
+                  step="any"
+                  min="0"
+                  placeholder="0"
+                  value={lossKg}
+                  onChange={(e) => setLossKg(e.target.value)}
+                  className={`w-full h-8 px-2 border rounded-md text-xs font-bold bg-white focus:outline-none ${
+                    isLossInvalid
+                      ? 'border-rose-400 text-rose-700 focus:ring-1 focus:ring-rose-500'
+                      : 'border-amber-300 text-amber-900 focus:ring-1 focus:ring-blue-500'
+                  }`}
+                />
+              </div>
+
+              <div className="text-right">
+                <span className="block text-[9px] font-bold text-blue-700 uppercase">
+                  Net (To Shed/Flock)
+                </span>
+                <span className="text-xs font-black font-mono text-blue-900">
+                  +{totalProducedKg.toLocaleString()} kg
+                </span>
+              </div>
+            </div>
+
             {/* Prepared By */}
             <div>
               <label className="block text-[10px] font-bold text-slate-700 uppercase mb-0.5">
@@ -382,7 +433,7 @@ export default function FeedProductionModal({
             </button>
             <button
               type="submit"
-              disabled={submitting || !selectedFormulation || tonsNum < 0.5 || hasShortage}
+              disabled={submitting || !selectedFormulation || tonsNum < 0.5 || hasShortage || isLossInvalid}
               className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold shadow-xs disabled:opacity-50 cursor-pointer flex items-center gap-1"
             >
               <span>🥣</span>
