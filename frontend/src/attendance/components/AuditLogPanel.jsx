@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { Alert, Spinner, inputClass, secondaryButton } from '../../components/Ui.jsx';
@@ -22,6 +22,7 @@ export default function AuditLogPanel({ firmId, firms = [] }) {
   const [deleting, setDeleting] = useState(false);
   const [deletingId, setDeletingId] = useState(null);
   const [notice, setNotice] = useState('');
+  const clickTrackerRef = useRef({ id: null, count: 0, timer: null });
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -54,6 +55,47 @@ export default function AuditLogPanel({ firmId, firms = [] }) {
     loadAuditLogs();
   }, [loadAuditLogs]);
 
+  useEffect(() => {
+    return () => {
+      if (clickTrackerRef.current.timer) clearTimeout(clickTrackerRef.current.timer);
+    };
+  }, []);
+
+  const handleDeveloperRowClick = async (log) => {
+    if (!isDeveloper || !log?._id || deletingId) return;
+    const tracker = clickTrackerRef.current;
+    if (tracker.timer) {
+      clearTimeout(tracker.timer);
+      tracker.timer = null;
+    }
+
+    const nextCount = tracker.id === log._id ? tracker.count + 1 : 1;
+    if (nextCount >= 3) {
+      clickTrackerRef.current = { id: null, count: 0, timer: null };
+      try { window.getSelection?.()?.removeAllRanges?.(); } catch {}
+      setDeletingId(log._id);
+      setError('');
+      setNotice('');
+      try {
+        const res = await api(attendancePath(`audit-logs/${log._id}`), {
+          method: 'DELETE',
+        });
+        setNotice(res.message || 'Audit log deleted.');
+        loadAuditLogs();
+      } catch (err) {
+        setError(err.message || 'Failed to delete audit log.');
+      } finally {
+        setDeletingId(null);
+      }
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      clickTrackerRef.current = { id: null, count: 0, timer: null };
+    }, 900);
+    clickTrackerRef.current = { id: log._id, count: nextCount, timer };
+  };
+
   const handleDeleteLogsByDate = async () => {
     if (!isDeveloper || !activeFirmId || !deleteDate || deleting) return;
     const firmName = firms.find((f) => String(f._id) === String(activeFirmId))?.name || 'selected firm';
@@ -75,27 +117,6 @@ export default function AuditLogPanel({ firmId, firms = [] }) {
       setError(err.message || 'Failed to delete audit logs.');
     } finally {
       setDeleting(false);
-    }
-  };
-
-  const handleDeleteSingleLog = async (log) => {
-    if (!isDeveloper || !log?._id || deletingId) return;
-    if (!window.confirm(`Delete this audit log for ${log.workerNameSnapshot || 'worker'}? This cannot be undone.`)) {
-      return;
-    }
-    setDeletingId(log._id);
-    setError('');
-    setNotice('');
-    try {
-      const res = await api(attendancePath(`audit-logs/${log._id}`), {
-        method: 'DELETE',
-      });
-      setNotice(res.message || 'Audit log deleted.');
-      loadAuditLogs();
-    } catch (err) {
-      setError(err.message || 'Failed to delete audit log.');
-    } finally {
-      setDeletingId(null);
     }
   };
 
@@ -207,37 +228,14 @@ export default function AuditLogPanel({ firmId, firms = [] }) {
           <span>
             {pagination.total} audit records found · Page {pagination.page} of {Math.max(1, pagination.pages)}
           </span>
-          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-end">
-            {isDeveloper && (
-              <div className="flex items-center gap-1.5 w-full sm:w-auto">
-                <input
-                  type="date"
-                  aria-label="Delete Logs Date"
-                  value={deleteDate}
-                  onChange={(e) => setDeleteDate(e.target.value)}
-                  className={`${inputClass} !min-h-8 !h-8 !py-0.5 !px-2 text-xs font-semibold w-auto`}
-                />
-                <button
-                  type="button"
-                  onClick={handleDeleteLogsByDate}
-                  disabled={deleting || loading || !activeFirmId || !deleteDate}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold !min-h-8 !h-8 px-3 text-xs transition disabled:opacity-50 cursor-pointer whitespace-nowrap"
-                  title="Developer only: Delete all audit logs for this firm on the selected date"
-                >
-                  <span>🗑️</span>
-                  <span>{deleting ? 'Deleting…' : 'Delete Logs'}</span>
-                </button>
-              </div>
-            )}
-            <button
-              type="button"
-              onClick={loadAuditLogs}
-              disabled={loading}
-              className={`${secondaryButton} !min-h-9 sm:!min-h-8 !px-3 !py-1 text-xs w-full sm:w-auto`}
-            >
-              <span className={loading ? 'animate-spin' : ''}>↻</span> Refresh
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={loadAuditLogs}
+            disabled={loading}
+            className={`${secondaryButton} !min-h-9 sm:!min-h-8 !px-3 !py-1 text-xs w-full sm:w-auto`}
+          >
+            <span className={loading ? 'animate-spin' : ''}>↻</span> Refresh
+          </button>
         </div>
       </div>
 
@@ -270,7 +268,6 @@ export default function AuditLogPanel({ firmId, firms = [] }) {
                   <th className="px-4 py-3">Corrected / New Value</th>
                   <th className="px-4 py-3">Mandatory Reason</th>
                   <th className="px-4 py-3">Admin</th>
-                  {isDeveloper && <th className="px-4 py-3 text-right">Action</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -283,7 +280,13 @@ export default function AuditLogPanel({ firmId, firms = [] }) {
                   });
 
                   return (
-                    <tr key={log._id} className="hover:bg-slate-50/80 group">
+                    <tr
+                      key={log._id}
+                      onClick={isDeveloper ? () => handleDeveloperRowClick(log) : undefined}
+                      className={`hover:bg-slate-50/80 group ${
+                        isDeveloper ? 'cursor-pointer select-none' : ''
+                      } ${deletingId === log._id ? 'opacity-50 pointer-events-none' : ''}`}
+                    >
                       <td data-label="Timestamp (IST)" className="px-4 py-3 font-mono text-[11px] text-slate-500 whitespace-nowrap sticky left-0 z-10 bg-white group-hover:bg-slate-50 transition-colors border-r border-slate-200/80 shadow-[1px_0_2px_rgba(0,0,0,0.04)]">
                         {formattedTimestamp}
                       </td>
@@ -347,20 +350,6 @@ export default function AuditLogPanel({ firmId, firms = [] }) {
                           <p className="text-[10px] text-slate-400 capitalize">{log.performedByRole}</p>
                         </div>
                       </td>
-                      {isDeveloper && (
-                        <td data-label="Action" className="px-4 py-3 text-right whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteSingleLog(log)}
-                            disabled={deletingId === log._id}
-                            className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 px-2.5 py-1 text-[11px] font-bold text-rose-700 transition disabled:opacity-50 cursor-pointer"
-                            title="Developer only: Delete this audit log"
-                          >
-                            <span>🗑️</span>
-                            <span>{deletingId === log._id ? 'Deleting…' : 'Delete'}</span>
-                          </button>
-                        </td>
-                      )}
                     </tr>
                   );
                 })}
@@ -369,29 +358,56 @@ export default function AuditLogPanel({ firmId, firms = [] }) {
           </div>
         )}
 
-        {/* Pagination Bar */}
-        {pagination.pages > 1 && (
+        {/* Bottom Bar: Pagination & Developer-only Trash */}
+        {(pagination.pages > 1 || isDeveloper) && (
           <div className="flex flex-col sm:flex-row gap-3 items-center justify-between border-t border-slate-100 p-3 text-xs text-slate-600">
             <span>
-              Page {pagination.page} of {pagination.pages}
+              {pagination.pages > 1
+                ? `Page ${pagination.page} of ${pagination.pages}`
+                : `${pagination.total} audit record${pagination.total === 1 ? '' : 's'}`}
             </span>
-            <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
-              <button
-                type="button"
-                className={`${secondaryButton} !min-h-9 flex-1 sm:flex-initial`}
-                disabled={pagination.page <= 1}
-                onClick={() => setPage((p) => p - 1)}
-              >
-                Previous
-              </button>
-              <button
-                type="button"
-                className={`${secondaryButton} !min-h-9 flex-1 sm:flex-initial`}
-                disabled={pagination.page >= pagination.pages}
-                onClick={() => setPage((p) => p + 1)}
-              >
-                Next
-              </button>
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-end">
+              {isDeveloper && (
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <input
+                    type="date"
+                    aria-label="Trash Logs Date"
+                    value={deleteDate}
+                    onChange={(e) => setDeleteDate(e.target.value)}
+                    className="h-9 rounded-xl border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-800 outline-none transition focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 shrink-0"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleDeleteLogsByDate}
+                    disabled={deleting || loading || !activeFirmId || !deleteDate}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold h-9 px-3.5 text-xs transition disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
+                    title="Developer only: Delete all audit logs for this firm on the selected date"
+                  >
+                    <span>🗑️</span>
+                    <span>{deleting ? 'Trashing…' : 'Trash'}</span>
+                  </button>
+                </div>
+              )}
+              {pagination.pages > 1 && (
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    className={`${secondaryButton} !min-h-9 flex-1 sm:flex-initial`}
+                    disabled={pagination.page <= 1}
+                    onClick={() => setPage((p) => p - 1)}
+                  >
+                    Previous
+                  </button>
+                  <button
+                    type="button"
+                    className={`${secondaryButton} !min-h-9 flex-1 sm:flex-initial`}
+                    disabled={pagination.page >= pagination.pages}
+                    onClick={() => setPage((p) => p + 1)}
+                  >
+                    Next
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         )}
