@@ -192,7 +192,7 @@ router.post('/exceptions/resolve-batch', attendanceApprovalOnly, async (req, res
 // Audit Logs
 router.get('/audit-logs', attendanceFullMasterOnly, async (req, res) => res.json(await auditService.listAuditLogs(req.user, req.query)));
 router.delete('/audit-logs', developerOnly, async (req, res) => res.json(await auditService.deleteAuditLogsByDate(req.user, req.body)));
-router.delete('/audit-logs', developerOnly, async (req, res) => res.json(await auditService.deleteAuditLogs(req.user, req.body)));
+router.delete('/audit-logs/:id', developerOnly, async (req, res) => res.json(await auditService.deleteAuditLogById(req.user, req.params.id)));
 
 // Error handling
 router.use((error, req, res, next) => {

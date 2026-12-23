@@ -1,6 +1,7 @@
 import AttendanceAuditLog from '../models/AttendanceAuditLog.js';
 import { firmScope } from '../authorization.js';
 import { objectId, pagination, dateOnly } from '../validation.js';
+import { notFoundError } from '../../utils/http.js';
 
 /**
  * Lists paginated audit logs for administrative transfers, corrections, and modifications.
@@ -56,5 +57,21 @@ export async function deleteAuditLogsByDate(user, payload = {}) {
   return {
     deletedCount: res.deletedCount || 0,
     message: `Erased ${res.deletedCount || 0} audit log(s) for ${cleanDate}.`,
+  };
+}
+
+/**
+ * Deletes a single audit log entry by ID.
+ * Strictly restricted to developer role at the route level.
+ */
+export async function deleteAuditLogById(user, logId) {
+  const id = objectId(logId, 'Audit log');
+  const existing = await AttendanceAuditLog.findById(id).lean();
+  if (!existing) throw notFoundError('Audit log not found.');
+  firmScope(user, existing.firm);
+  await AttendanceAuditLog.deleteOne({ _id: id });
+  return {
+    deletedCount: 1,
+    message: 'Audit log deleted.',
   };
 }
