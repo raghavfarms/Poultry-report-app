@@ -3,6 +3,7 @@ import {
   createFlockApi,
   updateFlockApi,
   updateFlockStatusApi,
+  assignFlockToShedsApi,
   shiftBrToBpApi,
   deleteFlockApi,
 } from '../api/flockApi.js';
@@ -44,6 +45,36 @@ function calculateBirdAge(placementDate, endDate = null) {
     days: diffDays,
     label: remDays > 0 ? `${weeks}w ${remDays}d (Day ${diffDays})` : `${weeks}w (Day ${diffDays})`,
   };
+}
+
+function getUnplacedLive(fl) {
+  if (!fl) return { uLiveF: 0, uLiveM: 0, uLiveTotal: 0 };
+  if ((fl.placements || []).length === 0) {
+    const f =
+      fl.liveFemaleBirds !== undefined
+        ? Number(fl.liveFemaleBirds) || 0
+        : Math.max(0, (Number(fl.totalFemaleBirds) || 0) - (Number(fl.cumulativeMortalityFemale) || 0) - (Number(fl.shiftedOutFemale) || 0));
+    const m =
+      fl.liveMaleBirds !== undefined
+        ? Number(fl.liveMaleBirds) || 0
+        : Math.max(0, (Number(fl.totalMaleBirds) || 0) - (Number(fl.cumulativeMortalityMale) || 0) - (Number(fl.shiftedOutMale) || 0));
+    return { uLiveF: f, uLiveM: m, uLiveTotal: f + m };
+  }
+  const uLiveF = Math.max(
+    0,
+    (Number(fl.unplacedFemaleBirds) || 0) -
+      (Number(fl.unplacedOpeningMortalityFemale) || 0) -
+      (Number(fl.unplacedDailyMortalityFemale) || 0) -
+      (Number(fl.unplacedShiftedOutFemale) || 0)
+  );
+  const uLiveM = Math.max(
+    0,
+    (Number(fl.unplacedMaleBirds) || 0) -
+      (Number(fl.unplacedOpeningMortalityMale) || 0) -
+      (Number(fl.unplacedDailyMortalityMale) || 0) -
+      (Number(fl.unplacedShiftedOutMale) || 0)
+  );
+  return { uLiveF, uLiveM, uLiveTotal: uLiveF + uLiveM };
 }
 
 function createEmptyPlacementRow(defaultDate, defaultFarm = 'Raghav') {
@@ -105,14 +136,17 @@ export default function FeedFlocksTab({
   const [placements, setPlacements] = useState([createEmptyPlacementRow(getTodayStr())]);
   const [submitting, setSubmitting] = useState(false);
 
-  // Shift BR -> BP Modal states
+  // Shift Modal states (supports BOTH 'SAME_SHED' placement and 'BR_TO_BP' multi-day batch shifts)
   const [isShiftModalOpen, setIsShiftModalOpen] = useState(false);
+  const [shiftMode, setShiftMode] = useState('BR_TO_BP');
   const [shiftSourceFlock, setShiftSourceFlock] = useState(null);
+  const [targetBpMode, setTargetBpMode] = useState('new'); // 'existing' | 'new'
+  const [targetBpFlockId, setTargetBpFlockId] = useState('');
   const [shiftBpCode, setShiftBpCode] = useState('');
   const [shiftBpName, setShiftBpName] = useState('');
   const [shiftDate, setShiftDate] = useState(getTodayStr());
   const [shiftStage, setShiftStage] = useState('Laying');
-  const [shiftCloseSource, setShiftCloseSource] = useState(true);
+  const [shiftCloseSource, setShiftCloseSource] = useState(false);
   const [shiftPlacements, setShiftPlacements] = useState([createEmptyPlacementRow(getTodayStr())]);
   const [shiftError, setShiftError] = useState('');
   const [shifting, setShifting] = useState(false);
@@ -186,7 +220,13 @@ export default function FeedFlocksTab({
     for (const fl of allFlocks) {
       if (fl.status !== 'Active') continue;
       if (editingFlockId && String(fl._id) === String(editingFlockId)) continue;
-      if (isShiftModalOpen && shiftCloseSource && shiftSourceFlock && String(fl._id) === String(shiftSourceFlock._id)) {
+      if (
+        isShiftModalOpen &&
+        shiftMode === 'BR_TO_BP' &&
+        shiftCloseSource &&
+        shiftSourceFlock &&
+        String(fl._id) === String(shiftSourceFlock._id)
+      ) {
         continue;
       }
       for (const p of fl.placements || []) {
@@ -274,6 +314,8 @@ export default function FeedFlocksTab({
         rowInitialTotal,
         rowDailyTotal: dailyF + dailyM,
         rowMortTotal,
+        rowLiveFemale: liveF,
+        rowLiveMale: liveM,
         rowLiveTotal,
         shedObj,
         shedCap,
@@ -289,7 +331,9 @@ export default function FeedFlocksTab({
     const openingMortTotal = openingMortFemale + openingMortMale;
     const dailyMortTotal = dailyMortFemale + dailyMortMale;
     const mortTotal = mortFemale + mortMale;
-    const liveTotal = Math.max(0, initialTotal - mortTotal);
+    const liveFemale = Math.max(0, initialFemale - mortFemale);
+    const liveMale = Math.max(0, initialMale - mortMale);
+    const liveTotal = liveFemale + liveMale;
 
     return {
       initialFemale,
@@ -304,6 +348,8 @@ export default function FeedFlocksTab({
       mortFemale,
       mortMale,
       mortTotal,
+      liveFemale,
+      liveMale,
       liveTotal,
       hasError,
       rowChecks,
@@ -347,7 +393,7 @@ export default function FeedFlocksTab({
     setIsCustomStage(Boolean(isCustom));
     setFlockStatus(flock.status || 'Active');
     setIsActive(flock.isActive !== undefined ? flock.isActive : flock.status === 'Active');
-    setIsMultiShedFlock(Boolean(flock.parentFlock || (flock.placements && flock.placements.length > 1)));
+    setIsMultiShedFlock(Boolean(flock.parentFlock || (flock.placements && flock.placements.length > 0)));
     setNotes(flock.notes || '');
     setPlacements(
       flock.placements && flock.placements.length > 0
@@ -556,28 +602,77 @@ export default function FeedFlocksTab({
     }
   };
 
-  // Shift BR -> BP Modal Handlers & Totals
-  const handleOpenShiftModal = (flock) => {
+  // Child BP flocks linked to current shift source flock (for multi-day top-ups Day 2..5)
+  const existingChildBpFlocks = useMemo(() => {
+    if (!shiftSourceFlock || shiftMode !== 'BR_TO_BP') return [];
+    const srcId = String(shiftSourceFlock._id);
+    return allFlocks.filter(
+      (f) => f.status === 'Active' && String(f.parentFlock?._id || f.parentFlock) === srcId
+    );
+  }, [allFlocks, shiftSourceFlock, shiftMode]);
+
+  // Shift Modal Handlers (SAME_SHED & BR_TO_BP)
+  const handleOpenShiftModal = (flock, mode = 'BR_TO_BP') => {
     const today = getTodayStr();
+    const unplaced = getUnplacedLive(flock);
+
+    if (mode === 'SAME_SHED') {
+      setShiftMode('SAME_SHED');
+      setShiftSourceFlock({
+        ...flock,
+        availF: unplaced.uLiveF,
+        availM: unplaced.uLiveM,
+        availTotal: unplaced.uLiveTotal,
+      });
+      setTargetBpMode('new');
+      setTargetBpFlockId('');
+      setShiftBpCode('');
+      setShiftBpName(flock.flockName || '');
+      setShiftDate(today);
+      setShiftStage(flock.stage || 'Brooding');
+      setShiftCloseSource(false);
+      setShiftPlacements([createEmptyPlacementRow(today, selectedFarm)]);
+      setShiftError('');
+      setIsShiftModalOpen(true);
+      return;
+    }
+
+    const availF =
+      flock.liveFemaleBirds !== undefined
+        ? Number(flock.liveFemaleBirds)
+        : Math.max(
+            0,
+            (Number(flock.totalFemaleBirds) || 0) -
+              (Number(flock.cumulativeMortalityFemale) || 0) -
+              (Number(flock.shiftedOutFemale) || 0)
+          );
+    const availM =
+      flock.liveMaleBirds !== undefined
+        ? Number(flock.liveMaleBirds)
+        : Math.max(
+            0,
+            (Number(flock.totalMaleBirds) || 0) -
+              (Number(flock.cumulativeMortalityMale) || 0) -
+              (Number(flock.shiftedOutMale) || 0)
+          );
+
+    const existingChildren = allFlocks.filter(
+      (f) => f.status === 'Active' && String(f.parentFlock?._id || f.parentFlock) === String(flock._id)
+    );
     const suggestedCode = flock.code?.includes('BR') ? flock.code.replace(/BR/gi, 'BP') : '';
     const suggestedName = /br/i.test(flock.flockName || '')
       ? flock.flockName.replace(/br/gi, 'BP')
       : `${flock.flockName} (BP)`;
-    const availF =
-      flock.liveFemaleBirds !== undefined
-        ? Number(flock.liveFemaleBirds)
-        : Math.max(0, (Number(flock.totalFemaleBirds) || 0) - (Number(flock.cumulativeMortalityFemale) || 0));
-    const availM =
-      flock.liveMaleBirds !== undefined
-        ? Number(flock.liveMaleBirds)
-        : Math.max(0, (Number(flock.totalMaleBirds) || 0) - (Number(flock.cumulativeMortalityMale) || 0));
 
+    setShiftMode('BR_TO_BP');
     setShiftSourceFlock({ ...flock, availF, availM, availTotal: availF + availM });
+    setTargetBpMode(existingChildren.length > 0 ? 'existing' : 'new');
+    setTargetBpFlockId(existingChildren[0]?._id || '');
     setShiftBpCode(suggestedCode);
     setShiftBpName(suggestedName);
     setShiftDate(today);
     setShiftStage('Laying');
-    setShiftCloseSource(true);
+    setShiftCloseSource(false);
     setShiftPlacements([createEmptyPlacementRow(today, selectedFarm)]);
     setShiftError('');
     setIsShiftModalOpen(true);
@@ -597,7 +692,9 @@ export default function FeedFlocksTab({
       const mf = Math.max(0, Number(row.mortalityFemale) || 0);
       const mm = Math.max(0, Number(row.mortalityMale) || 0);
       const rowTotal = f + m;
-      const rowLiveTotal = Math.max(0, rowTotal - (mf + mm));
+      const rowLiveFemale = Math.max(0, f - mf);
+      const rowLiveMale = Math.max(0, m - mm);
+      const rowLiveTotal = rowLiveFemale + rowLiveMale;
 
       female += f;
       male += m;
@@ -613,12 +710,24 @@ export default function FeedFlocksTab({
       if (overCapacity) hasCapacityError = true;
       if (mortExceeds) hasMortError = true;
 
-      return { rowTotal, rowLiveTotal, shedObj, shedCap, remaining, overCapacity, mortExceeds };
+      return {
+        rowTotal,
+        rowLiveFemale,
+        rowLiveMale,
+        rowLiveTotal,
+        shedObj,
+        shedCap,
+        remaining,
+        overCapacity,
+        mortExceeds,
+      };
     });
 
     const exceedsFemale = shiftSourceFlock ? female > shiftSourceFlock.availF : false;
     const exceedsMale = shiftSourceFlock ? male > shiftSourceFlock.availM : false;
     const mortTotal = mortFemale + mortMale;
+    const liveFemale = Math.max(0, female - mortFemale);
+    const liveMale = Math.max(0, male - mortMale);
 
     return {
       female,
@@ -627,7 +736,9 @@ export default function FeedFlocksTab({
       mortFemale,
       mortMale,
       mortTotal,
-      liveTotal: Math.max(0, female + male - mortTotal),
+      liveFemale,
+      liveMale,
+      liveTotal: liveFemale + liveMale,
       hasCapacityError,
       hasMortError,
       exceedsFemale,
@@ -648,7 +759,15 @@ export default function FeedFlocksTab({
       setShifting(true);
       setShiftError('');
 
-      if (!shiftBpName.trim()) throw new Error('BP Flock Name is required.');
+      if (shiftMode === 'BR_TO_BP') {
+        if (targetBpMode === 'existing' && !targetBpFlockId) {
+          throw new Error('Select an existing BP flock or switch to Create New BP.');
+        }
+        if (targetBpMode === 'new' && !shiftBpName.trim()) {
+          throw new Error('BP Flock Name is required.');
+        }
+      }
+
       const selectedSheds = shiftPlacements.map((p) => p.shed).filter(Boolean);
       if (selectedSheds.length !== shiftPlacements.length) {
         throw new Error('Please select a Shed for every row.');
@@ -663,32 +782,178 @@ export default function FeedFlocksTab({
         throw new Error('Please fix capacity or live bird limit errors.');
       }
 
-      const res = await shiftBrToBpApi(shiftSourceFlock._id, {
-        ...(shiftBpCode.trim() ? { bpCode: shiftBpCode.trim().toUpperCase() } : {}),
-        bpFlockName: shiftBpName.trim(),
-        shiftDate,
-        stage: shiftStage,
-        closeSourceFlock: shiftCloseSource,
-        placements: shiftPlacements.map((p) => ({
-          shed: p.shed,
-          placementDate: shiftDate,
-          femaleBirds: Math.max(0, Number(p.femaleBirds) || 0),
-          maleBirds: Math.max(0, Number(p.maleBirds) || 0),
-          openingMortalityFemale: Math.max(0, Number(p.mortalityFemale) || 0),
-          openingMortalityMale: Math.max(0, Number(p.mortalityMale) || 0),
-        })),
-      });
+      const formattedPlacements = shiftPlacements.map((p) => ({
+        shed: p.shed,
+        placementDate: shiftDate,
+        femaleBirds: Math.max(0, Number(p.femaleBirds) || 0),
+        maleBirds: Math.max(0, Number(p.maleBirds) || 0),
+        openingMortalityFemale: Math.max(0, Number(p.mortalityFemale) || 0),
+        openingMortalityMale: Math.max(0, Number(p.mortalityMale) || 0),
+      }));
+
+      let res;
+      if (shiftMode === 'SAME_SHED') {
+        res = await assignFlockToShedsApi(shiftSourceFlock._id, {
+          shiftDate,
+          stage: shiftStage,
+          placements: formattedPlacements,
+        });
+      } else {
+        const useExisting = targetBpMode === 'existing' && targetBpFlockId;
+        res = await shiftBrToBpApi(shiftSourceFlock._id, {
+          ...(useExisting
+            ? { targetBpFlockId }
+            : {
+                ...(shiftBpCode.trim() ? { bpCode: shiftBpCode.trim().toUpperCase() } : {}),
+                bpFlockName: shiftBpName.trim(),
+              }),
+          shiftDate,
+          stage: shiftStage,
+          closeSourceFlock:
+            shiftTotals.total >= (shiftSourceFlock.availTotal || 0) ? true : shiftCloseSource,
+          placements: formattedPlacements,
+        });
+      }
 
       setIsShiftModalOpen(false);
       setShiftSourceFlock(null);
-      setSuccessMsg(res.message || 'Shifted BR -> BP successfully!');
+      setSuccessMsg(res.message || 'Shift saved successfully!');
       await loadFlocks();
-      setTimeout(() => setSuccessMsg(''), 4000);
+      setTimeout(() => setSuccessMsg(''), 4500);
     } catch (err) {
-      setShiftError(err?.message || 'Failed to shift BR -> BP');
+      setShiftError(err?.message || 'Failed to shift birds');
     } finally {
       setShifting(false);
     }
+  };
+
+  // Shared 3-dot action menu for Desktop & Mobile
+  const renderFlockActionMenu = (fl, isExpanded) => {
+    const unplaced = getUnplacedLive(fl);
+    const hasDetails = (fl.placements?.length || 0) > 0 || (fl.shiftHistory?.length || 0) > 0;
+    return (
+      <div className="relative inline-block text-left" onClick={(e) => e.stopPropagation()}>
+        <button
+          type="button"
+          onClick={(e) => {
+            if (openMenuId === fl._id) {
+              setOpenMenuId(null);
+              return;
+            }
+            const rect = e.currentTarget.getBoundingClientRect();
+            const spaceBelow = window.innerHeight - rect.bottom;
+            const openUpward = spaceBelow < 250;
+            setMenuPos({
+              top: openUpward ? undefined : rect.bottom + 4,
+              bottom: openUpward ? window.innerHeight - rect.top + 4 : undefined,
+              right: Math.max(8, window.innerWidth - rect.right),
+            });
+            setOpenMenuId(fl._id);
+          }}
+          className="w-7 h-7 inline-flex items-center justify-center rounded-lg hover:bg-slate-200/70 text-slate-500 hover:text-slate-900 transition cursor-pointer text-base font-bold leading-none"
+          title="Actions"
+        >
+          <span className="block mb-0.5 font-mono">⋮</span>
+        </button>
+
+        {openMenuId === fl._id && (
+          <div
+            style={{ top: menuPos.top, bottom: menuPos.bottom, right: menuPos.right }}
+            className="fixed w-48 bg-white rounded-xl shadow-2xl border border-slate-200 py-1.5 z-50 animate-in fade-in zoom-in-95 duration-100 text-left"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setOpenMenuId(null);
+                handleOpenEditModal(fl);
+              }}
+              className="w-full text-left px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+            >
+              <span>✏️</span>
+              <span>Edit Flock</span>
+            </button>
+            {hasDetails && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOpenMenuId(null);
+                  setExpandedFlockId(isExpanded ? null : fl._id);
+                }}
+                className="w-full text-left px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+              >
+                <span>👁️</span>
+                <span>{isExpanded ? 'Hide Details' : 'View Details'}</span>
+              </button>
+            )}
+            {fl.status === 'Active' && unplaced.uLiveTotal > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOpenMenuId(null);
+                  handleOpenShiftModal(fl, 'SAME_SHED');
+                }}
+                className="w-full text-left px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 flex items-center gap-2 cursor-pointer"
+              >
+                <span>🏠</span>
+                <span>Shift to Sheds (Same Flock)</span>
+              </button>
+            )}
+            {fl.status === 'Active' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOpenMenuId(null);
+                  handleOpenShiftModal(fl, 'BR_TO_BP');
+                }}
+                className="w-full text-left px-3 py-1.5 text-xs font-semibold text-teal-700 hover:bg-teal-50 flex items-center gap-2 cursor-pointer"
+              >
+                <span>🔄</span>
+                <span>Shift BR → BP</span>
+              </button>
+            )}
+            {fl.status !== 'Completed' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOpenMenuId(null);
+                  handleChangeStatus(fl, 'Completed');
+                }}
+                className="w-full text-left px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50 flex items-center gap-2 cursor-pointer"
+              >
+                <span>🏁</span>
+                <span>Mark Completed</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setOpenMenuId(null);
+                handleChangeStatus(fl, fl.status === 'Active' ? 'Inactive' : 'Active');
+              }}
+              className={`w-full text-left px-3 py-1.5 text-xs font-semibold flex items-center gap-2 cursor-pointer ${
+                fl.status === 'Active'
+                  ? 'text-amber-700 hover:bg-amber-50'
+                  : 'text-emerald-600 hover:bg-emerald-50'
+              }`}
+            >
+              <span>{fl.status === 'Active' ? '🚫' : '🟢'}</span>
+              <span>{fl.status === 'Active' ? 'Deactivate' : 'Activate'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setOpenMenuId(null);
+                handleDeleteFlock(fl);
+              }}
+              className="w-full text-left px-3 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 flex items-center gap-2 cursor-pointer border-t border-slate-100 mt-1 pt-1.5"
+            >
+              <span>🗑️</span>
+              <span>Delete Flock</span>
+            </button>
+          </div>
+        )}
+      </div>
+    );
   };
 
   const selectedShedSet = useMemo(
@@ -806,17 +1071,6 @@ export default function FeedFlocksTab({
           <div className="flex gap-1 overflow-x-auto no-scrollbar whitespace-nowrap py-0.5">
             <button
               type="button"
-              onClick={() => setStatusFilter('all')}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer shrink-0 ${
-                statusFilter === 'all'
-                  ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
-                  : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200'
-              }`}
-            >
-              All ({farmFlocks.length})
-            </button>
-            <button
-              type="button"
               onClick={() => setStatusFilter('Active')}
               className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition flex items-center gap-1 cursor-pointer shrink-0 ${
                 statusFilter === 'Active'
@@ -861,12 +1115,12 @@ export default function FeedFlocksTab({
               <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase text-[10px] tracking-wider">
                 <th className="py-2.5 px-3">Flock No</th>
                 <th className="py-2.5 px-3">Flock Name</th>
-                <th className="py-2.5 px-3">Start / End Date</th>
+                <th className="py-2.5 px-3">Start Date &amp; Age</th>
                 <th className="py-2.5 px-3 text-center">Sheds</th>
-                <th className="py-2.5 px-3 text-right">Initial (F / M)</th>
-                <th className="py-2.5 px-3 text-right">Cum. Mortality (F / M)</th>
+                <th className="py-2.5 px-3 text-right">Placed (F / M)</th>
+                <th className="py-2.5 px-3 text-right">Mortality (F / M)</th>
                 <th className="py-2.5 px-3 text-right">Live Birds</th>
-                <th className="py-2.5 px-3 text-center">Is Active</th>
+                <th className="py-2.5 px-3 text-center">Status</th>
                 {canManage && <th className="py-2.5 px-3 text-center w-14">Actions</th>}
               </tr>
             </thead>
@@ -894,8 +1148,16 @@ export default function FeedFlocksTab({
                   const mortF = Number(fl.cumulativeMortalityFemale) || 0;
                   const mortM = Number(fl.cumulativeMortalityMale) || 0;
                   const mortTot = Number(fl.cumulativeMortalityTotal) || mortF + mortM;
+                  const liveF =
+                    fl.liveFemaleBirds !== undefined
+                      ? Number(fl.liveFemaleBirds)
+                      : Math.max(0, initF - mortF);
+                  const liveM =
+                    fl.liveMaleBirds !== undefined
+                      ? Number(fl.liveMaleBirds)
+                      : Math.max(0, initM - mortM);
                   const liveTot =
-                    fl.liveTotalBirds !== undefined ? Number(fl.liveTotalBirds) : initTot - mortTot;
+                    fl.liveTotalBirds !== undefined ? Number(fl.liveTotalBirds) : liveF + liveM;
                   const activeFlag =
                     fl.isActive !== undefined ? fl.isActive : fl.status === 'Active';
 
@@ -940,14 +1202,21 @@ export default function FeedFlocksTab({
                           {fl.placements?.length > 0 ? (
                             <>
                               <span className="font-bold text-slate-800">
-                                {fl.placements.length} Shed(s)
+                                {fl.placements.length} {fl.placements.length === 1 ? 'Shed' : 'Sheds'}
                               </span>
+                              {getUnplacedLive(fl).uLiveTotal > 0 && (
+                                <div className="text-[10px] text-amber-700 font-semibold">
+                                  +{getUnplacedLive(fl).uLiveTotal.toLocaleString()} pending shed
+                                </div>
+                              )}
                               <div className="text-[10px] text-teal-700 font-semibold">
                                 {isExpanded ? '▲ Hide' : '▼ View'}
                               </div>
                             </>
                           ) : (
-                            <span className="text-[11px] text-slate-400 italic">Flock Only</span>
+                            <span className="text-[11px] text-amber-700 font-semibold">
+                              No Shed Yet
+                            </span>
                           )}
                         </td>
                         <td className="py-2.5 px-3 text-right whitespace-nowrap">
@@ -967,8 +1236,14 @@ export default function FeedFlocksTab({
                             {mortF.toLocaleString()} / {mortM.toLocaleString()}
                           </div>
                         </td>
-                        <td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-800 whitespace-nowrap">
-                          {liveTot.toLocaleString()}
+                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                          <div className="font-mono font-bold text-emerald-800">
+                            {liveTot.toLocaleString()}
+                          </div>
+                          <div className="text-[10px] font-mono text-slate-500">
+                            <span className="text-pink-700">{liveF.toLocaleString()}</span> /{' '}
+                            <span className="text-sky-700">{liveM.toLocaleString()}</span>
+                          </div>
                         </td>
                         <td className="py-2.5 px-3 text-center whitespace-nowrap">
                           <span
@@ -984,137 +1259,21 @@ export default function FeedFlocksTab({
                           </span>
                         </td>
                         {canManage && (
-                          <td
-                            className="py-2.5 px-3 text-center"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            <div className="relative inline-block text-left">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  if (openMenuId === fl._id) {
-                                    setOpenMenuId(null);
-                                    return;
-                                  }
-                                  const rect = e.currentTarget.getBoundingClientRect();
-                                  const spaceBelow = window.innerHeight - rect.bottom;
-                                  const openUpward = spaceBelow < 220;
-                                  setMenuPos({
-                                    top: openUpward ? undefined : rect.bottom + 4,
-                                    bottom: openUpward ? window.innerHeight - rect.top + 4 : undefined,
-                                    right: Math.max(8, window.innerWidth - rect.right),
-                                  });
-                                  setOpenMenuId(fl._id);
-                                }}
-                                className="w-7 h-7 inline-flex items-center justify-center rounded-lg hover:bg-slate-200/70 text-slate-500 hover:text-slate-900 transition cursor-pointer text-base font-bold leading-none"
-                                title="Actions"
-                              >
-                                <span className="block mb-0.5 font-mono">⋮</span>
-                              </button>
-
-                              {openMenuId === fl._id && (
-                                <div
-                                  style={{
-                                    top: menuPos.top,
-                                    bottom: menuPos.bottom,
-                                    right: menuPos.right,
-                                  }}
-                                  className="fixed w-44 bg-white rounded-xl shadow-2xl border border-slate-200 py-1.5 z-50 animate-in fade-in zoom-in-95 duration-100 text-left"
-                                >
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setOpenMenuId(null);
-                                      handleOpenEditModal(fl);
-                                    }}
-                                    className="w-full text-left px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
-                                  >
-                                    <span>✏️</span>
-                                    <span>Edit Flock</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setOpenMenuId(null);
-                                      setExpandedFlockId(isExpanded ? null : fl._id);
-                                    }}
-                                    className="w-full text-left px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
-                                  >
-                                    <span>👁️</span>
-                                    <span>{isExpanded ? 'Hide Sheds' : 'View Sheds'}</span>
-                                  </button>
-                                  {fl.status === 'Active' && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setOpenMenuId(null);
-                                        handleOpenShiftModal(fl);
-                                      }}
-                                      className="w-full text-left px-3 py-1.5 text-xs font-semibold text-teal-700 hover:bg-teal-50 flex items-center gap-2 cursor-pointer"
-                                    >
-                                      <span>🔄</span>
-                                      <span>Shift BR → BP</span>
-                                    </button>
-                                  )}
-                                  {fl.status !== 'Completed' && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setOpenMenuId(null);
-                                        handleChangeStatus(fl, 'Completed');
-                                      }}
-                                      className="w-full text-left px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50 flex items-center gap-2 cursor-pointer"
-                                    >
-                                      <span>🏁</span>
-                                      <span>Mark Completed</span>
-                                    </button>
-                                  )}
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setOpenMenuId(null);
-                                      handleChangeStatus(
-                                        fl,
-                                        fl.status === 'Active' ? 'Inactive' : 'Active'
-                                      );
-                                    }}
-                                    className={`w-full text-left px-3 py-1.5 text-xs font-semibold flex items-center gap-2 cursor-pointer ${
-                                      fl.status === 'Active'
-                                        ? 'text-amber-700 hover:bg-amber-50'
-                                        : 'text-emerald-600 hover:bg-emerald-50'
-                                    }`}
-                                  >
-                                    <span>{fl.status === 'Active' ? '🚫' : '🟢'}</span>
-                                    <span>
-                                      {fl.status === 'Active' ? 'Deactivate' : 'Activate'}
-                                    </span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setOpenMenuId(null);
-                                      handleDeleteFlock(fl);
-                                    }}
-                                    className="w-full text-left px-3 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 flex items-center gap-2 cursor-pointer border-t border-slate-100 mt-1 pt-1.5"
-                                  >
-                                    <span>🗑️</span>
-                                    <span>Delete Flock</span>
-                                  </button>
-                                </div>
-                              )}
-                            </div>
+                          <td className="py-2.5 px-3 text-center">
+                            {renderFlockActionMenu(fl, isExpanded)}
                           </td>
                         )}
                       </tr>
 
-                      {/* Expanded Shed-Wise Placement Breakdown */}
-                      {isExpanded && (
+                      {/* Expanded Shed-Wise Placement & Shift History Breakdown */}
+                      {isExpanded && ((fl.placements?.length || 0) > 0 || (fl.shiftHistory?.length || 0) > 0) && (
                         <tr className="bg-slate-50/90">
-                          <td colSpan={canManage ? 9 : 8} className="p-3 border-t border-slate-200">
-                            <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
+                          <td colSpan={canManage ? 9 : 8} className="p-3 border-t border-slate-200 space-y-2.5">
+                            {(fl.placements?.length || 0) > 0 && (
+                              <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
                               <div className="px-3 py-1.5 bg-slate-100 border-b border-slate-200 flex justify-between items-center text-[11px] font-bold text-slate-700">
                                 <span>
-                                  🏠 Shed-Wise Placement &amp; Mortality — {fl.flockName} ({fl.code})
+                                  🏠 Shed Breakdown — {fl.flockName} ({fl.code})
                                 </span>
                                 <span className="text-slate-500 font-normal">
                                   {fl.notes ? `Notes: ${fl.notes}` : ''}
@@ -1125,13 +1284,13 @@ export default function FeedFlocksTab({
                                   <tr className="bg-slate-50 text-slate-500 border-b border-slate-200">
                                     <th className="py-1.5 px-3">Shed</th>
                                     <th className="py-1.5 px-3">Start Date</th>
-                                    <th className="py-1.5 px-3 text-right">Init F</th>
-                                    <th className="py-1.5 px-3 text-right">Init M</th>
-                                    <th className="py-1.5 px-3 text-right">Init Total</th>
-                                    <th className="py-1.5 px-3 text-right">Mort F</th>
-                                    <th className="py-1.5 px-3 text-right">Mort M</th>
+                                    <th className="py-1.5 px-3 text-right">Female</th>
+                                    <th className="py-1.5 px-3 text-right">Male</th>
+                                    <th className="py-1.5 px-3 text-right">Total Placed</th>
+                                    <th className="py-1.5 px-3 text-right">Mortality F</th>
+                                    <th className="py-1.5 px-3 text-right">Mortality M</th>
                                     <th className="py-1.5 px-3 text-right">Live Birds</th>
-                                    <th className="py-1.5 px-3 text-right">Shed Cap</th>
+                                    <th className="py-1.5 px-3 text-right">Capacity</th>
                                   </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-100">
@@ -1141,10 +1300,18 @@ export default function FeedFlocksTab({
                                     const pInitT = Number(p.totalBirds) || pInitF + pInitM;
                                     const pMortF = Number(p.mortalityFemale) || 0;
                                     const pMortM = Number(p.mortalityMale) || 0;
+                                    const pLiveF =
+                                      p.liveFemale !== undefined
+                                        ? Number(p.liveFemale)
+                                        : Math.max(0, pInitF - pMortF);
+                                    const pLiveM =
+                                      p.liveMale !== undefined
+                                        ? Number(p.liveMale)
+                                        : Math.max(0, pInitM - pMortM);
                                     const pLiveT =
                                       p.liveTotal !== undefined
                                         ? Number(p.liveTotal)
-                                        : pInitT - (pMortF + pMortM);
+                                        : pLiveF + pLiveM;
                                     return (
                                       <tr key={p._id || idx}>
                                         <td className="py-1.5 px-3 font-bold text-slate-800">
@@ -1182,8 +1349,12 @@ export default function FeedFlocksTab({
                                         <td className="py-1.5 px-3 text-right font-mono text-rose-600">
                                           {pMortM.toLocaleString()}
                                         </td>
-                                        <td className="py-1.5 px-3 text-right font-mono font-bold text-emerald-700">
+                                        <td className="py-1.5 px-3 text-right font-mono font-bold text-emerald-700 whitespace-nowrap">
                                           {pLiveT.toLocaleString()}
+                                          <span className="text-[10px] font-normal text-slate-500 ml-1">
+                                            (<span className="text-pink-700">{pLiveF.toLocaleString()}</span> /{' '}
+                                            <span className="text-sky-700">{pLiveM.toLocaleString()}</span>)
+                                          </span>
                                         </td>
                                         <td className="py-1.5 px-3 text-right font-mono text-slate-500">
                                           {p.shed?.capacity
@@ -1196,6 +1367,59 @@ export default function FeedFlocksTab({
                                 </tbody>
                               </table>
                             </div>
+                            )}
+
+                            {(fl.shiftHistory?.length || 0) > 0 && (
+                              <div className="bg-white rounded-lg border border-slate-200 overflow-hidden">
+                                <div className="px-3 py-1.5 bg-teal-50/80 border-b border-teal-200 text-[11px] font-bold text-teal-900">
+                                  📋 Shift History — {fl.flockName} ({fl.shiftHistory.length} {fl.shiftHistory.length === 1 ? 'shift' : 'shifts'})
+                                </div>
+                                <table className="w-full text-left text-[11px]">
+                                  <thead>
+                                    <tr className="bg-slate-50 text-slate-500 border-b border-slate-200">
+                                      <th className="py-1.5 px-3">Date</th>
+                                      <th className="py-1.5 px-3">Type</th>
+                                      <th className="py-1.5 px-3">Moved To</th>
+                                      <th className="py-1.5 px-3">Sheds</th>
+                                      <th className="py-1.5 px-3 text-right">Shifted (F / M)</th>
+                                      <th className="py-1.5 px-3 text-right">Total</th>
+                                      <th className="py-1.5 px-3 text-right">Shift Mort</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody className="divide-y divide-slate-100">
+                                    {fl.shiftHistory.map((h, hIdx) => (
+                                      <tr key={h._id || hIdx}>
+                                        <td className="py-1.5 px-3 text-slate-700">{formatShortDate(h.shiftDate)}</td>
+                                        <td className="py-1.5 px-3">
+                                          <span
+                                            className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
+                                              h.shiftType === 'SAME_SHED'
+                                                ? 'bg-emerald-100 text-emerald-800'
+                                                : 'bg-teal-100 text-teal-800'
+                                            }`}
+                                          >
+                                            {h.shiftType === 'SAME_SHED' ? 'Placed in Shed' : 'BR → BP'}
+                                          </span>
+                                        </td>
+                                        <td className="py-1.5 px-3 font-bold text-slate-800">
+                                          {h.targetFlockName || fl.flockName}
+                                        </td>
+                                        <td className="py-1.5 px-3 text-slate-600">{h.shedSummary || '—'}</td>
+                                        <td className="py-1.5 px-3 text-right font-mono text-slate-700">
+                                          {(Number(h.femaleBirds) || 0).toLocaleString()} / {(Number(h.maleBirds) || 0).toLocaleString()}
+                                        </td>
+                                        <td className="py-1.5 px-3 text-right font-mono font-bold text-slate-900">
+                                          {(Number(h.totalBirds) || 0).toLocaleString()}
+                                        </td>
+                                        <td className="py-1.5 px-3 text-right font-mono text-rose-700">
+                                          {((Number(h.mortalityFemale) || 0) + (Number(h.mortalityMale) || 0)).toLocaleString()}
+                                        </td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+                            )}
                           </td>
                         </tr>
                       )}
@@ -1249,44 +1473,29 @@ export default function FeedFlocksTab({
                       >
                         {fl.status}
                       </span>
-                      {canManage && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => handleOpenEditModal(fl)}
-                            className="px-2 py-0.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-[10px] font-bold border border-slate-200 cursor-pointer"
-                          >
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteFlock(fl)}
-                            className="px-2 py-0.5 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded text-[10px] font-bold border border-rose-200 cursor-pointer"
-                            title="Delete Flock"
-                          >
-                            🗑️
-                          </button>
-                        </>
-                      )}
+                      {canManage && renderFlockActionMenu(fl, isExpanded)}
                     </div>
                   </div>
 
                   <div
-                    className="flex items-center justify-between text-[10px] text-slate-600 cursor-pointer"
+                    className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10px] text-slate-600 cursor-pointer"
                     onClick={() => setExpandedFlockId(isExpanded ? null : fl._id)}
                   >
                     <span>
                       📅 {formatShortDate(fl.placementDate)} •{' '}
                       <strong className="text-emerald-700">{age.label}</strong>
+                      {(fl.placements?.length || 0) === 0 && (
+                        <span className="ml-1 text-amber-700 font-semibold">• No Shed Yet</span>
+                      )}
                     </span>
                     <span className="font-mono font-bold text-slate-800">
                       Init: {initTot.toLocaleString()} • Mort: {mortTot.toLocaleString()} • Live:{' '}
-                      {liveTot.toLocaleString()} {isExpanded ? '▲' : '▼'}
+                      {liveTot.toLocaleString()}
                     </span>
                   </div>
 
-                  {isExpanded && (
-                    <div className="mt-1.5 bg-slate-50 rounded-lg border border-slate-200 p-2 space-y-1 text-[10px]">
+                  {isExpanded && ((fl.placements?.length || 0) > 0 || (fl.shiftHistory?.length || 0) > 0) && (
+                    <div className="mt-1.5 bg-slate-50 rounded-lg border border-slate-200 p-2 space-y-1.5 text-[10px]">
                       {(fl.placements || []).map((p, idx) => (
                         <div
                           key={p._id || idx}
@@ -1302,6 +1511,23 @@ export default function FeedFlocksTab({
                                 ? p.liveTotal
                                 : (p.totalBirds || 0) - (p.mortalityTotal || 0)}
                             </strong>
+                          </span>
+                        </div>
+                      ))}
+                      {(fl.shiftHistory || []).map((h, hIdx) => (
+                        <div
+                          key={h._id || `h-${hIdx}`}
+                          className="flex items-center justify-between text-teal-800 border-t border-teal-100 pt-1"
+                        >
+                          <span>
+                            {h.shiftType === 'SAME_SHED' ? '🏠' : '🔄'} {formatShortDate(h.shiftDate)} →{' '}
+                            <strong>{h.targetFlockName || fl.flockName}</strong>
+                          </span>
+                          <span className="font-mono font-semibold">
+                            {(Number(h.totalBirds) || 0).toLocaleString()} shifted
+                            {(Number(h.mortalityFemale) || 0) + (Number(h.mortalityMale) || 0) > 0
+                              ? ` (Mort ${(Number(h.mortalityFemale) || 0) + (Number(h.mortalityMale) || 0)})`
+                              : ''}
                           </span>
                         </div>
                       ))}
@@ -1322,7 +1548,7 @@ export default function FeedFlocksTab({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white w-full max-w-lg sm:max-w-[540px] rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto max-h-[92vh] flex flex-col animate-in fade-in zoom-in-95 duration-100 cursor-default"
+            className="bg-white w-full max-w-md sm:max-w-[435px] rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto max-h-[92vh] flex flex-col animate-in fade-in zoom-in-95 duration-100 cursor-default"
           >
             {/* Modal Header */}
             <div className="px-4 py-3 bg-emerald-600 text-white flex justify-between items-center shrink-0">
@@ -1359,23 +1585,23 @@ export default function FeedFlocksTab({
                   </div>
                 )}
 
-                {/* Section 1: Flock Details (Compact Widths) */}
-                <div className="bg-slate-50/80 p-3 rounded-xl border border-slate-200/80 space-y-2.5">
-                  <div className="flex flex-wrap items-end gap-2.5">
-                    <div className="w-28">
+                {/* Section 1: Flock Details (Clean 2-row Compact Grid) */}
+                <div className="bg-slate-50/80 p-2.5 rounded-xl border border-slate-200/80 space-y-2">
+                  <div className="grid grid-cols-12 gap-2 items-end">
+                    <div className="col-span-3">
                       <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
                         Flock No
                       </label>
                       <input
                         type="text"
-                        placeholder="Auto (FLK-001)"
+                        placeholder="Auto"
                         value={flockCode}
                         onChange={(e) => setFlockCode(e.target.value.toUpperCase())}
                         className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-mono uppercase text-slate-900 bg-white focus:ring-1 focus:ring-emerald-500 focus:outline-none"
                       />
                     </div>
 
-                    <div className="w-52 sm:w-56">
+                    <div className="col-span-5">
                       <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
                         Flock Name <span className="text-rose-500">*</span>
                       </label>
@@ -1383,55 +1609,14 @@ export default function FeedFlocksTab({
                         type="text"
                         required
                         autoFocus
-                        placeholder="e.g. Batch 14"
+                        placeholder="e.g. BR16"
                         value={flockName}
                         onChange={(e) => setFlockName(e.target.value)}
-                        className="w-full h-8 px-2.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-900 bg-white focus:ring-1 focus:ring-emerald-500 focus:outline-none"
+                        className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-900 bg-white focus:ring-1 focus:ring-emerald-500 focus:outline-none"
                       />
                     </div>
 
-                    <div className="flex items-center h-8 pl-1">
-                      <label className="flex items-center gap-1.5 text-xs font-bold text-slate-700 cursor-pointer select-none">
-                        <input
-                          type="checkbox"
-                          checked={isActive}
-                          onChange={(e) => handleIsActiveToggle(e.target.checked)}
-                          className="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
-                        />
-                        <span>Is Active</span>
-                      </label>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-end gap-2.5">
-                    <div className="w-36">
-                      <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
-                        Start Date <span className="text-rose-500">*</span>
-                      </label>
-                      <input
-                        type="date"
-                        required
-                        value={placementDate}
-                        onClick={(e) => e.currentTarget.showPicker?.()}
-                        onChange={(e) => setPlacementDate(e.target.value)}
-                        className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 bg-white focus:ring-1 focus:ring-emerald-500 focus:outline-none cursor-pointer"
-                      />
-                    </div>
-
-                    <div className="w-36">
-                      <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
-                        End Date <span className="text-slate-400 font-normal">(opt)</span>
-                      </label>
-                      <input
-                        type="date"
-                        value={endDate}
-                        onClick={(e) => e.currentTarget.showPicker?.()}
-                        onChange={(e) => setEndDate(e.target.value)}
-                        className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 bg-white focus:ring-1 focus:ring-emerald-500 focus:outline-none cursor-pointer"
-                      />
-                    </div>
-
-                    <div className="w-28">
+                    <div className="col-span-4">
                       <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
                         Stage
                       </label>
@@ -1446,7 +1631,7 @@ export default function FeedFlocksTab({
                               setStage(e.target.value);
                             }
                           }}
-                          className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 bg-white focus:ring-1 focus:ring-emerald-500 focus:outline-none cursor-pointer"
+                          className="w-full h-8 px-1.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 bg-white focus:ring-1 focus:ring-emerald-500 focus:outline-none cursor-pointer"
                         >
                           <option value="">None</option>
                           {stageOptions.map((s) => (
@@ -1461,10 +1646,10 @@ export default function FeedFlocksTab({
                           <input
                             type="text"
                             autoFocus
-                            placeholder="Stage..."
+                            placeholder="Stage"
                             value={stage}
                             onChange={(e) => setStage(e.target.value)}
-                            className="w-20 h-8 px-1.5 border border-emerald-400 rounded-lg text-xs bg-white focus:outline-none"
+                            className="w-full min-w-0 h-8 px-1.5 border border-emerald-400 rounded-lg text-xs bg-white focus:outline-none"
                           />
                           <button
                             type="button"
@@ -1472,57 +1657,67 @@ export default function FeedFlocksTab({
                               setIsCustomStage(false);
                               setStage('');
                             }}
-                            className="px-1.5 h-8 border border-slate-300 rounded-lg text-[10px] font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                            className="px-1.5 h-8 border border-slate-300 rounded-lg text-[10px] font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer shrink-0"
                           >
                             ✕
                           </button>
                         </div>
                       )}
                     </div>
+                  </div>
 
-                    <div className="w-24">
+                  <div className="grid grid-cols-12 gap-2 items-end">
+                    <div className="col-span-6">
                       <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
-                        Status
+                        Start Date <span className="text-rose-500">*</span>
                       </label>
-                      <select
-                        value={flockStatus}
-                        onChange={(e) => handleStatusSelect(e.target.value)}
-                        className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 bg-white focus:ring-1 focus:ring-emerald-500 focus:outline-none cursor-pointer"
-                      >
-                        <option value="Active">Active</option>
-                        <option value="Completed">Completed</option>
-                        <option value="Inactive">Inactive</option>
-                      </select>
+                      <input
+                        type="date"
+                        required
+                        value={placementDate}
+                        onClick={(e) => e.currentTarget.showPicker?.()}
+                        onChange={(e) => setPlacementDate(e.target.value)}
+                        className="w-full h-8 px-2 border border-slate-300 rounded-lg text-[11px] font-semibold text-slate-800 bg-white focus:ring-1 focus:ring-emerald-500 focus:outline-none cursor-pointer"
+                      />
+                    </div>
+
+                    <div className="col-span-6">
+                      <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
+                        End Date <span className="text-slate-400 font-normal">(opt)</span>
+                      </label>
+                      <input
+                        type="date"
+                        value={endDate}
+                        onClick={(e) => e.currentTarget.showPicker?.()}
+                        onChange={(e) => setEndDate(e.target.value)}
+                        className="w-full h-8 px-2 border border-slate-300 rounded-lg text-[11px] font-semibold text-slate-800 bg-white focus:ring-1 focus:ring-emerald-500 focus:outline-none cursor-pointer"
+                      />
                     </div>
                   </div>
                 </div>
 
-                {/* Section 2: Flock Capacity (Initial) OR Multi-Shed (Editing BP) */}
+                {/* Section 2: Initial Birds & Opening Mortality OR Multi-Shed (Editing BP) */}
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <h4 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                       <span>{isMultiShedFlock ? '🏠' : '🐥'}</span>
                       <span>
                         {isMultiShedFlock
-                          ? 'Multi-Shed Placements (BP)'
-                          : 'Flock Capacity (Initial Birds & Opening Mortality)'}
+                          ? 'Shed Placements'
+                          : 'Bird Count (Initial & Opening Mortality)'}
                       </span>
                     </h4>
                     {isMultiShedFlock && (
                       <button
                         type="button"
                         onClick={handleAddPlacementRow}
-                        className="px-2.5 py-1 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-[11px] font-bold transition cursor-pointer flex items-center gap-1"
+                        className="px-2.5 py-1 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-[11px] font-bold transition cursor-pointer flex items-center gap-1 whitespace-nowrap"
                       >
                         <span>+</span>
                         <span>Add Shed</span>
                       </button>
                     )}
                   </div>
-
-                  <p className="text-[11px] text-slate-500">
-                    Opening Mort = birds already dead before go-live / DOA (leave 0 for new Day-1 chicks).
-                  </p>
 
                   {isMultiShedFlock && farmActiveSheds.length === 0 && (
                     <div className="p-2.5 bg-amber-50 border border-amber-200 text-amber-800 rounded-lg text-xs font-medium">
@@ -1547,8 +1742,8 @@ export default function FeedFlocksTab({
                         >
                           {/* Sub-row A: Farm + Shed + Date (shown ONLY for BP Multi-Shed) */}
                           {isMultiShedFlock && (
-                            <div className="flex flex-wrap items-end gap-2">
-                              <div className="w-24">
+                            <div className="grid grid-cols-12 gap-2 items-end">
+                              <div className="col-span-4 sm:col-span-3">
                                 <label className="block text-[10px] font-bold text-slate-600 uppercase mb-0.5">
                                   Farm
                                 </label>
@@ -1564,7 +1759,7 @@ export default function FeedFlocksTab({
                                 </select>
                               </div>
 
-                              <div className="w-44 sm:w-48">
+                              <div className={placements.length > 1 ? 'col-span-6 sm:col-span-5' : 'col-span-8 sm:col-span-6'}>
                                 <label className="block text-[10px] font-bold text-slate-600 uppercase mb-0.5">
                                   Shed <span className="text-rose-500">*</span>
                                 </label>
@@ -1593,7 +1788,7 @@ export default function FeedFlocksTab({
                                 </select>
                               </div>
 
-                              <div className="w-32">
+                              <div className="col-span-10 sm:col-span-3">
                                 <label className="block text-[10px] font-bold text-slate-600 uppercase mb-0.5">
                                   Start Date
                                 </label>
@@ -1609,24 +1804,26 @@ export default function FeedFlocksTab({
                               </div>
 
                               {placements.length > 1 && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleRemovePlacementRow(idx)}
-                                  className="h-8 px-2 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-bold cursor-pointer ml-auto"
-                                  title="Remove shed row"
-                                >
-                                  ✕
-                                </button>
+                                <div className="col-span-2 sm:col-span-1 flex justify-end">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemovePlacementRow(idx)}
+                                    className="h-8 w-8 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-bold cursor-pointer"
+                                    title="Remove shed row"
+                                  >
+                                    ✕
+                                  </button>
+                                </div>
                               )}
                             </div>
                           )}
 
-                          {/* Sub-row B: 2 rows so full labels fit cleanly */}
+                          {/* Sub-row B: Row 1 = Initial F / Initial M / Op Mort F / Op Mort M; Row 2 = Live F / Live M / Live Total */}
                           <div className="space-y-2">
-                            <div className="grid grid-cols-2 gap-2.5 items-end">
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 items-end">
                               <div>
                                 <label className="block text-[10px] font-bold text-pink-700 uppercase mb-0.5">
-                                  Initial Female
+                                  Initial F
                                 </label>
                                 <input
                                   type="number"
@@ -1636,13 +1833,13 @@ export default function FeedFlocksTab({
                                   onChange={(e) =>
                                     handleUpdatePlacementRow(idx, 'femaleBirds', e.target.value)
                                   }
-                                  className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-medium text-slate-900 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
+                                  className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-900 focus:ring-1 focus:ring-emerald-500 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                                 />
                               </div>
 
                               <div>
                                 <label className="block text-[10px] font-bold text-sky-700 uppercase mb-0.5">
-                                  Initial Male
+                                  Initial M
                                 </label>
                                 <input
                                   type="number"
@@ -1652,15 +1849,13 @@ export default function FeedFlocksTab({
                                   onChange={(e) =>
                                     handleUpdatePlacementRow(idx, 'maleBirds', e.target.value)
                                   }
-                                  className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-medium text-slate-900 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
+                                  className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-900 focus:ring-1 focus:ring-emerald-500 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                                 />
                               </div>
-                            </div>
 
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
                               <div>
                                 <label className="block text-[10px] font-bold text-rose-700 uppercase mb-0.5">
-                                  Opening Mortality F
+                                  Op Mort F
                                 </label>
                                 <input
                                   type="number"
@@ -1670,13 +1865,13 @@ export default function FeedFlocksTab({
                                   onChange={(e) =>
                                     handleUpdatePlacementRow(idx, 'mortalityFemale', e.target.value)
                                   }
-                                  className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-medium text-slate-900 focus:ring-1 focus:ring-rose-500 focus:outline-none"
+                                  className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-900 focus:ring-1 focus:ring-rose-500 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                                 />
                               </div>
 
                               <div>
                                 <label className="block text-[10px] font-bold text-rose-700 uppercase mb-0.5">
-                                  Opening Mortality M
+                                  Op Mort M
                                 </label>
                                 <input
                                   type="number"
@@ -1686,13 +1881,47 @@ export default function FeedFlocksTab({
                                   onChange={(e) =>
                                     handleUpdatePlacementRow(idx, 'mortalityMale', e.target.value)
                                   }
-                                  className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-medium text-slate-900 focus:ring-1 focus:ring-rose-500 focus:outline-none"
+                                  className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-900 focus:ring-1 focus:ring-rose-500 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                />
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-3 gap-2 items-end">
+                              <div>
+                                <label className="block text-[10px] font-bold text-pink-700 uppercase mb-0.5">
+                                  Live F
+                                </label>
+                                <input
+                                  type="text"
+                                  readOnly
+                                  value={(check.rowLiveFemale || 0).toLocaleString()}
+                                  className={`w-full h-8 px-2 border rounded-lg text-xs font-mono font-bold cursor-not-allowed ${
+                                    hasRowError
+                                      ? 'border-rose-300 bg-rose-100 text-rose-800'
+                                      : 'border-pink-200 bg-pink-50/70 text-pink-800'
+                                  }`}
+                                />
+                              </div>
+
+                              <div>
+                                <label className="block text-[10px] font-bold text-sky-700 uppercase mb-0.5">
+                                  Live M
+                                </label>
+                                <input
+                                  type="text"
+                                  readOnly
+                                  value={(check.rowLiveMale || 0).toLocaleString()}
+                                  className={`w-full h-8 px-2 border rounded-lg text-xs font-mono font-bold cursor-not-allowed ${
+                                    hasRowError
+                                      ? 'border-rose-300 bg-rose-100 text-rose-800'
+                                      : 'border-sky-200 bg-sky-50/70 text-sky-800'
+                                  }`}
                                 />
                               </div>
 
                               <div>
                                 <label className="block text-[10px] font-bold text-emerald-700 uppercase mb-0.5">
-                                  Live Birds
+                                  Live Total
                                 </label>
                                 <input
                                   type="text"
@@ -1733,40 +1962,31 @@ export default function FeedFlocksTab({
               </div>
 
               {/* Modal Footer with Live Grand Totals */}
-              <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shrink-0">
-                <div className="flex items-center gap-3 text-xs font-bold flex-wrap">
-                  <span className="text-slate-700 font-mono">
-                    Init: {modalTotals.initialTotal.toLocaleString()} (F:{' '}
-                    {modalTotals.initialFemale.toLocaleString()} / M:{' '}
-                    {modalTotals.initialMale.toLocaleString()})
+              <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shrink-0">
+                <div className="flex items-center gap-2 text-[11px] font-bold flex-wrap font-mono">
+                  <span className="px-2 py-0.5 rounded bg-slate-200/70 text-slate-800">
+                    Init: {modalTotals.initialTotal.toLocaleString()}
                   </span>
-                  <span className="text-rose-700 font-mono">
-                    Open Mort: {modalTotals.openingMortTotal.toLocaleString()} (F:{' '}
-                    {modalTotals.openingMortFemale.toLocaleString()} / M:{' '}
-                    {modalTotals.openingMortMale.toLocaleString()})
+                  <span className="px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200">
+                    Mort: {modalTotals.mortTotal.toLocaleString()}
                   </span>
-                  {modalTotals.dailyMortTotal > 0 && (
-                    <span className="text-slate-600 font-mono">
-                      Daily: {modalTotals.dailyMortTotal.toLocaleString()} · Total Mort: {modalTotals.mortTotal.toLocaleString()}
-                    </span>
-                  )}
-                  <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 font-mono">
-                    Live: {modalTotals.liveTotal.toLocaleString()} birds
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900">
+                    Live: {modalTotals.liveTotal.toLocaleString()}
                   </span>
                 </div>
 
-                <div className="flex items-center justify-end gap-2">
+                <div className="flex items-center justify-end gap-2 shrink-0">
                   <button
                     type="button"
                     onClick={handleCloseModal}
-                    className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 transition cursor-pointer"
+                    className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 transition cursor-pointer whitespace-nowrap"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
                     disabled={submitting || modalTotals.hasError}
-                    className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition disabled:opacity-50 cursor-pointer shadow-xs"
+                    className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition disabled:opacity-50 cursor-pointer shadow-xs whitespace-nowrap"
                   >
                     {submitting
                       ? 'Saving...'
@@ -1781,7 +2001,7 @@ export default function FeedFlocksTab({
         </div>
       )}
 
-      {/* Shift BR -> BP Modal (Multi-Shed & Inter-Farm Split) */}
+      {/* Shift Modal: Same-Flock Shed Placement OR Multi-Day BR -> BP */}
       {isShiftModalOpen && shiftSourceFlock && (
         <div
           onClick={() => setIsShiftModalOpen(false)}
@@ -1789,17 +2009,24 @@ export default function FeedFlocksTab({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white w-full max-w-lg sm:max-w-[540px] rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto max-h-[92vh] flex flex-col animate-in fade-in zoom-in-95 duration-100 cursor-default"
+            className="bg-white w-full max-w-md sm:max-w-[435px] rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto max-h-[92vh] flex flex-col animate-in fade-in zoom-in-95 duration-100 cursor-default"
           >
-            <div className="px-4 py-3 bg-teal-700 text-white flex justify-between items-center shrink-0">
+            <div
+              className={`px-4 py-3 text-white flex justify-between items-center shrink-0 ${
+                shiftMode === 'SAME_SHED' ? 'bg-emerald-700' : 'bg-teal-700'
+              }`}
+            >
               <div className="flex items-center gap-2">
-                <span className="text-xl">🔄</span>
+                <span className="text-xl">{shiftMode === 'SAME_SHED' ? '🏠' : '🔄'}</span>
                 <div>
                   <h3 className="text-sm font-bold leading-tight">
-                    Shift BR → BP ({shiftSourceFlock.flockName})
+                    {shiftMode === 'SAME_SHED'
+                      ? `Shift to Sheds — ${shiftSourceFlock.flockName}`
+                      : `Shift BR → BP (${shiftSourceFlock.flockName})`}
                   </h3>
-                  <p className="text-[10px] text-teal-100 font-medium">
-                    Available Live: {shiftSourceFlock.availF.toLocaleString()} F •{' '}
+                  <p className="text-[10px] text-white/85 font-medium">
+                    {shiftMode === 'SAME_SHED' ? 'Pending Shed Placement:' : 'Available Live:'}{' '}
+                    {shiftSourceFlock.availF.toLocaleString()} F •{' '}
                     {shiftSourceFlock.availM.toLocaleString()} M (Total:{' '}
                     {shiftSourceFlock.availTotal.toLocaleString()})
                   </p>
@@ -1826,37 +2053,88 @@ export default function FeedFlocksTab({
                 )}
 
                 <div className="bg-slate-50/80 p-3 rounded-xl border border-slate-200/80 space-y-2.5">
-                  <div className="flex flex-wrap items-end gap-2.5">
-                    <div className="w-28">
-                      <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
-                        BP Flock No
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="Auto"
-                        value={shiftBpCode}
-                        onChange={(e) => setShiftBpCode(e.target.value.toUpperCase())}
-                        className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-mono uppercase text-slate-900 bg-white focus:ring-1 focus:ring-teal-500 focus:outline-none"
-                      />
+                  {shiftMode === 'BR_TO_BP' && existingChildBpFlocks.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-2 pb-1 border-b border-slate-200">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTargetBpMode('existing');
+                          setTargetBpFlockId(existingChildBpFlocks[0]._id);
+                        }}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                          targetBpMode === 'existing'
+                            ? 'bg-teal-700 text-white border-teal-700'
+                            : 'bg-white text-slate-700 border-slate-300'
+                        }`}
+                      >
+                        ➕ Add to {existingChildBpFlocks[0].flockName}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTargetBpMode('new')}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                          targetBpMode === 'new'
+                            ? 'bg-teal-700 text-white border-teal-700'
+                            : 'bg-white text-slate-700 border-slate-300'
+                        }`}
+                      >
+                        ✨ Create New BP
+                      </button>
                     </div>
+                  )}
 
-                    <div className="w-52 sm:w-56">
+                  {shiftMode === 'BR_TO_BP' && targetBpMode === 'existing' && existingChildBpFlocks.length > 0 && (
+                    <div>
                       <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
-                        BP Flock Name <span className="text-rose-500">*</span>
+                        Select BP Flock <span className="text-rose-500">*</span>
                       </label>
-                      <input
-                        type="text"
-                        required
-                        autoFocus
-                        value={shiftBpName}
-                        onChange={(e) => setShiftBpName(e.target.value)}
-                        className="w-full h-8 px-2.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-900 bg-white focus:ring-1 focus:ring-teal-500 focus:outline-none"
-                      />
+                      <select
+                        value={targetBpFlockId}
+                        onChange={(e) => setTargetBpFlockId(e.target.value)}
+                        className="w-full h-8 px-2.5 border border-slate-300 rounded-lg text-xs font-bold text-slate-900 bg-white focus:ring-1 focus:ring-teal-500 focus:outline-none"
+                      >
+                        {existingChildBpFlocks.map((c) => (
+                          <option key={c._id} value={c._id}>
+                            {c.code} · {c.flockName} (Current Live: {Number(c.liveTotalBirds || 0).toLocaleString()})
+                          </option>
+                        ))}
+                      </select>
                     </div>
-                  </div>
+                  )}
 
-                  <div className="flex flex-wrap items-end gap-2.5">
-                    <div className="w-36">
+                  {shiftMode === 'BR_TO_BP' && targetBpMode === 'new' && (
+                    <div className="grid grid-cols-12 gap-2 items-end">
+                      <div className="col-span-4">
+                        <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
+                          BP Flock No
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="Auto"
+                          value={shiftBpCode}
+                          onChange={(e) => setShiftBpCode(e.target.value.toUpperCase())}
+                          className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-mono uppercase text-slate-900 bg-white focus:ring-1 focus:ring-teal-500 focus:outline-none"
+                        />
+                      </div>
+
+                      <div className="col-span-8">
+                        <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
+                          BP Flock Name <span className="text-rose-500">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          autoFocus
+                          value={shiftBpName}
+                          onChange={(e) => setShiftBpName(e.target.value)}
+                          className="w-full h-8 px-2.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-900 bg-white focus:ring-1 focus:ring-teal-500 focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-12 gap-2 items-end">
+                    <div className="col-span-6 sm:col-span-5">
                       <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
                         Shift Date <span className="text-rose-500">*</span>
                       </label>
@@ -1866,11 +2144,11 @@ export default function FeedFlocksTab({
                         value={shiftDate}
                         onClick={(e) => e.currentTarget.showPicker?.()}
                         onChange={(e) => setShiftDate(e.target.value)}
-                        className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 bg-white focus:ring-1 focus:ring-teal-500 focus:outline-none cursor-pointer"
+                        className="w-full h-8 px-2 border border-slate-300 rounded-lg text-[11px] font-semibold text-slate-800 bg-white focus:ring-1 focus:ring-teal-500 focus:outline-none cursor-pointer"
                       />
                     </div>
 
-                    <div className="w-28">
+                    <div className={shiftMode === 'BR_TO_BP' ? 'col-span-6 sm:col-span-4' : 'col-span-6 sm:col-span-7'}>
                       <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
                         Stage
                       </label>
@@ -1885,16 +2163,37 @@ export default function FeedFlocksTab({
                       </select>
                     </div>
 
-                    <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 cursor-pointer h-8">
-                      <input
-                        type="checkbox"
-                        checked={shiftCloseSource}
-                        onChange={(e) => setShiftCloseSource(e.target.checked)}
-                        className="w-4 h-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500 cursor-pointer"
-                      />
-                      <span>Close BR on Shift</span>
-                    </label>
+                    {shiftMode === 'BR_TO_BP' && (
+                      <label className="col-span-12 sm:col-span-3 flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 cursor-pointer h-8 sm:justify-end whitespace-nowrap">
+                        <input
+                          type="checkbox"
+                          checked={
+                            shiftTotals.total >= (shiftSourceFlock.availTotal || 0) || shiftCloseSource
+                          }
+                          disabled={shiftTotals.total >= (shiftSourceFlock.availTotal || 0)}
+                          onChange={(e) => setShiftCloseSource(e.target.checked)}
+                          className="w-4 h-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500 cursor-pointer"
+                        />
+                        <span>Close BR</span>
+                      </label>
+                    )}
                   </div>
+
+                  {shiftTotals.total > 0 && (
+                    <div
+                      className={`text-[11px] font-semibold px-2.5 py-1 rounded-lg border ${
+                        shiftSourceFlock.availTotal - shiftTotals.total > 0
+                          ? 'bg-amber-50 border-amber-200 text-amber-800'
+                          : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                      }`}
+                    >
+                      {shiftSourceFlock.availTotal - shiftTotals.total > 0
+                        ? `Remaining in ${shiftSourceFlock.flockName}: ${(shiftSourceFlock.availTotal - shiftTotals.total).toLocaleString()} live (${shiftMode === 'SAME_SHED' ? 'no shed yet' : 'stays Active'})`
+                        : shiftMode === 'SAME_SHED'
+                          ? `All birds of ${shiftSourceFlock.flockName} placed in sheds`
+                          : `Remaining in ${shiftSourceFlock.flockName}: 0 — will close automatically`}
+                    </div>
+                  )}
                 </div>
 
                 {/* Inter-Farm & Multi-Shed Split Rows */}
@@ -1902,7 +2201,7 @@ export default function FeedFlocksTab({
                   <div className="flex items-center justify-between">
                     <h4 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                       <span>🏠</span>
-                      <span>Divide Birds Across Sheds &amp; Farms</span>
+                      <span>Assign Sheds &amp; Birds</span>
                     </h4>
                     <button
                       type="button"
@@ -1929,8 +2228,8 @@ export default function FeedFlocksTab({
                             : 'border-slate-200 bg-white'
                         } space-y-2`}
                       >
-                        <div className="flex flex-wrap items-end gap-2">
-                          <div className="w-24">
+                        <div className="grid grid-cols-12 gap-2 items-end">
+                          <div className="col-span-4 sm:col-span-3">
                             <label className="block text-[10px] font-bold text-slate-600 uppercase mb-0.5">
                               Farm
                             </label>
@@ -1950,7 +2249,7 @@ export default function FeedFlocksTab({
                             </select>
                           </div>
 
-                          <div className="w-52 sm:w-56">
+                          <div className={shiftPlacements.length > 1 ? 'col-span-6 sm:col-span-8' : 'col-span-8 sm:col-span-9'}>
                             <label className="block text-[10px] font-bold text-slate-600 uppercase mb-0.5">
                               Shed <span className="text-rose-500">*</span>
                             </label>
@@ -1984,23 +2283,25 @@ export default function FeedFlocksTab({
                           </div>
 
                           {shiftPlacements.length > 1 && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setShiftPlacements((prev) => prev.filter((_, i) => i !== idx))
-                              }
-                              className="h-8 px-2 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-bold cursor-pointer ml-auto"
-                            >
-                              ✕
-                            </button>
+                            <div className="col-span-2 sm:col-span-1 flex justify-end">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setShiftPlacements((prev) => prev.filter((_, i) => i !== idx))
+                                }
+                                className="h-8 w-8 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-bold cursor-pointer"
+                              >
+                                ✕
+                              </button>
+                            </div>
                           )}
                         </div>
 
                         <div className="space-y-2">
-                          <div className="grid grid-cols-2 gap-2.5 items-end">
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 items-end">
                             <div>
                               <label className="block text-[10px] font-bold text-pink-700 uppercase mb-0.5">
-                                Initial Female
+                                Initial F
                               </label>
                               <input
                                 type="number"
@@ -2014,12 +2315,12 @@ export default function FeedFlocksTab({
                                     )
                                   )
                                 }
-                                className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-medium text-slate-900"
+                                className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-900 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                               />
                             </div>
                             <div>
                               <label className="block text-[10px] font-bold text-sky-700 uppercase mb-0.5">
-                                Initial Male
+                                Initial M
                               </label>
                               <input
                                 type="number"
@@ -2033,15 +2334,12 @@ export default function FeedFlocksTab({
                                     )
                                   )
                                 }
-                                className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-medium text-slate-900"
+                                className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-900 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                               />
                             </div>
-                          </div>
-
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
                             <div>
                               <label className="block text-[10px] font-bold text-rose-700 uppercase mb-0.5">
-                                Shift Mortality F
+                                Shift Mort F
                               </label>
                               <input
                                 type="number"
@@ -2055,12 +2353,12 @@ export default function FeedFlocksTab({
                                     )
                                   )
                                 }
-                                className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-medium text-slate-900"
+                                className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-900 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                               />
                             </div>
                             <div>
                               <label className="block text-[10px] font-bold text-rose-700 uppercase mb-0.5">
-                                Shift Mortality M
+                                Shift Mort M
                               </label>
                               <input
                                 type="number"
@@ -2074,12 +2372,45 @@ export default function FeedFlocksTab({
                                     )
                                   )
                                 }
-                                className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-medium text-slate-900"
+                                className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-900 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-3 gap-2 items-end">
+                            <div>
+                              <label className="block text-[10px] font-bold text-pink-700 uppercase mb-0.5">
+                                Live F
+                              </label>
+                              <input
+                                type="text"
+                                readOnly
+                                value={(check.rowLiveFemale || 0).toLocaleString()}
+                                className={`w-full h-8 px-2 border rounded-lg text-xs font-mono font-bold cursor-not-allowed ${
+                                  check.overCapacity || check.mortExceeds
+                                    ? 'border-rose-300 bg-rose-100 text-rose-800'
+                                    : 'border-pink-200 bg-pink-50/70 text-pink-800'
+                                }`}
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10px] font-bold text-sky-700 uppercase mb-0.5">
+                                Live M
+                              </label>
+                              <input
+                                type="text"
+                                readOnly
+                                value={(check.rowLiveMale || 0).toLocaleString()}
+                                className={`w-full h-8 px-2 border rounded-lg text-xs font-mono font-bold cursor-not-allowed ${
+                                  check.overCapacity || check.mortExceeds
+                                    ? 'border-rose-300 bg-rose-100 text-rose-800'
+                                    : 'border-sky-200 bg-sky-50/70 text-sky-800'
+                                }`}
                               />
                             </div>
                             <div>
                               <label className="block text-[10px] font-bold text-emerald-700 uppercase mb-0.5">
-                                Live Birds
+                                Live Total
                               </label>
                               <input
                                 type="text"
@@ -2111,7 +2442,9 @@ export default function FeedFlocksTab({
 
                   {(shiftTotals.exceedsFemale || shiftTotals.exceedsMale) && (
                     <div className="p-2 bg-rose-50 border border-rose-200 text-rose-700 rounded-lg text-[11px] font-semibold">
-                      ⚠ Shifted birds exceed available BR live birds ({shiftSourceFlock.availF.toLocaleString()} F / {shiftSourceFlock.availM.toLocaleString()} M).
+                      ⚠ Shifted birds exceed{' '}
+                      {shiftMode === 'SAME_SHED' ? 'pending shed birds' : 'available BR live birds'} (
+                      {shiftSourceFlock.availF.toLocaleString()} F / {shiftSourceFlock.availM.toLocaleString()} M).
                     </div>
                   )}
                 </div>
@@ -2120,7 +2453,7 @@ export default function FeedFlocksTab({
               <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shrink-0">
                 <div className="text-xs font-bold font-mono text-slate-700 flex flex-wrap gap-2">
                   <span>
-                    Init: {shiftTotals.total.toLocaleString()} /{' '}
+                    {shiftMode === 'SAME_SHED' ? 'Placing:' : 'Shifting:'} {shiftTotals.total.toLocaleString()} /{' '}
                     {shiftSourceFlock.availTotal.toLocaleString()}
                   </span>
                   <span className="text-rose-700">
@@ -2130,20 +2463,28 @@ export default function FeedFlocksTab({
                     Live: {shiftTotals.liveTotal.toLocaleString()}
                   </span>
                 </div>
-                <div className="flex items-center justify-end gap-2">
+                <div className="flex items-center justify-end gap-2 shrink-0">
                   <button
                     type="button"
                     onClick={() => setIsShiftModalOpen(false)}
-                    className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                    className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer whitespace-nowrap"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
                     disabled={shifting || shiftTotals.hasError}
-                    className="px-4 py-1.5 bg-teal-700 hover:bg-teal-800 text-white rounded-lg text-xs font-bold disabled:opacity-50 cursor-pointer shadow-xs"
+                    className={`px-4 py-1.5 text-white rounded-lg text-xs font-bold disabled:opacity-50 cursor-pointer shadow-xs whitespace-nowrap ${
+                      shiftMode === 'SAME_SHED'
+                        ? 'bg-emerald-600 hover:bg-emerald-700'
+                        : 'bg-teal-700 hover:bg-teal-800'
+                    }`}
                   >
-                    {shifting ? 'Shifting...' : 'Confirm Shift → BP'}
+                    {shifting
+                      ? 'Saving...'
+                      : shiftMode === 'SAME_SHED'
+                        ? 'Confirm Shed Placement'
+                        : 'Confirm Shift → BP'}
                   </button>
                 </div>
               </div>

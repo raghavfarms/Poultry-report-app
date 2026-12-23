@@ -4,6 +4,7 @@ import Flock from '../models/Flock.js';
 import FarmStock from '../models/FarmStock.js';
 import FeedFormulation from '../models/FeedFormulation.js';
 import Firm from '../../models/Firm.js';
+import { recomputeFlockTotals } from './flockController.js';
 
 function escapeRegex(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -36,50 +37,7 @@ async function getNextFlockEntryNumber() {
   return `DFS-${String(nextNum).padStart(4, '0')}`;
 }
 
-function recomputeFlockTotals(flock) {
-  let dailyF = 0;
-  let dailyM = 0;
-  let cumF = 0;
-  let cumM = 0;
-  let liveF = 0;
-  let liveM = 0;
-
-  for (const p of flock.placements || []) {
-    p.dailyMortalityFemale = Math.max(0, Number(p.dailyMortalityFemale) || 0);
-    p.dailyMortalityMale = Math.max(0, Number(p.dailyMortalityMale) || 0);
-    p.dailyMortalityTotal = p.dailyMortalityFemale + p.dailyMortalityMale;
-
-    const openF = Math.max(0, Number(p.openingMortalityFemale) || 0);
-    const openM = Math.max(0, Number(p.openingMortalityMale) || 0);
-
-    p.mortalityFemale = openF + p.dailyMortalityFemale;
-    p.mortalityMale = openM + p.dailyMortalityMale;
-    p.mortalityTotal = p.mortalityFemale + p.mortalityMale;
-
-    p.liveFemale = Math.max(0, (Number(p.femaleBirds) || 0) - p.mortalityFemale);
-    p.liveMale = Math.max(0, (Number(p.maleBirds) || 0) - p.mortalityMale);
-    p.liveTotal = p.liveFemale + p.liveMale;
-
-    dailyF += p.dailyMortalityFemale;
-    dailyM += p.dailyMortalityMale;
-    cumF += p.mortalityFemale;
-    cumM += p.mortalityMale;
-    liveF += p.liveFemale;
-    liveM += p.liveMale;
-  }
-
-  flock.dailyMortalityFemale = dailyF;
-  flock.dailyMortalityMale = dailyM;
-  flock.dailyMortalityTotal = dailyF + dailyM;
-
-  flock.cumulativeMortalityFemale = cumF;
-  flock.cumulativeMortalityMale = cumM;
-  flock.cumulativeMortalityTotal = cumF + cumM;
-
-  flock.liveFemaleBirds = liveF;
-  flock.liveMaleBirds = liveM;
-  flock.liveTotalBirds = liveF + liveM;
-}
+// Uses shared recomputeFlockTotals from flockController.js
 
 // 1. CREATE Daily Flock Shed Feed & Mortality Entry
 // POST /api/feed-med-raw/flock-entries
@@ -114,27 +72,54 @@ export async function createDailyFlockShedEntry(req, res) {
       });
     }
 
+    recomputeFlockTotals(flock);
+
     const placementMap = new Map(
       (flock.placements || []).map((p) => [String(p.shed?._id || p.shed), p])
+    );
+
+    const uLiveF = Math.max(
+      0,
+      (Number(flock.unplacedFemaleBirds) || 0) -
+        (Number(flock.unplacedOpeningMortalityFemale) || 0) -
+        (Number(flock.unplacedDailyMortalityFemale) || 0) -
+        (Number(flock.unplacedShiftedOutFemale) || 0)
+    );
+    const uLiveM = Math.max(
+      0,
+      (Number(flock.unplacedMaleBirds) || 0) -
+        (Number(flock.unplacedOpeningMortalityMale) || 0) -
+        (Number(flock.unplacedDailyMortalityMale) || 0) -
+        (Number(flock.unplacedShiftedOutMale) || 0)
     );
 
     const parsedLines = [];
     const feedNeededByFormulation = new Map();
 
     for (const row of shedEntries) {
-      const shedId = String(row.shed || '').trim();
+      const rawShed = String(row.shed || '').trim();
+      const isUnplaced = !rawShed || rawShed === 'UNPLACED';
+      const shedId = isUnplaced ? null : rawShed;
       const feedQtyKg = Number(row.feedQtyKg) || 0;
       const femMort = Number(row.femaleMortality) || 0;
       const maleMort = Number(row.maleMortality) || 0;
 
       if (feedQtyKg === 0 && femMort === 0 && maleMort === 0) continue;
 
-      if (!shedId || !mongoose.Types.ObjectId.isValid(shedId) || !placementMap.has(shedId)) {
+      if (isUnplaced) {
+        if ((flock.placements || []).length > 0 && uLiveF + uLiveM <= 0) {
+          return res.status(400).json({
+            success: false,
+            message: 'Select a shed assigned to this Flock (no unplaced birds remaining).',
+          });
+        }
+      } else if (!mongoose.Types.ObjectId.isValid(shedId) || !placementMap.has(shedId)) {
         return res.status(400).json({
           success: false,
           message: 'Each entry must belong to a shed assigned to the selected Flock.',
         });
       }
+
       if (feedQtyKg < 0 || femMort < 0 || maleMort < 0) {
         return res.status(400).json({
           success: false,
@@ -148,19 +133,23 @@ export async function createDailyFlockShedEntry(req, res) {
         });
       }
 
-      const placement = placementMap.get(shedId);
-      const shedLabel = placement.shed?.name || row.shedName || 'Shed';
+      const placement = shedId ? placementMap.get(shedId) : null;
+      const shedLabel = isUnplaced
+        ? row.shedName || 'Brooding / Whole Flock'
+        : placement.shed?.name || row.shedName || 'Shed';
+      const availLiveF = isUnplaced ? uLiveF : Number(placement.liveFemale) || 0;
+      const availLiveM = isUnplaced ? uLiveM : Number(placement.liveMale) || 0;
 
-      if (femMort > (Number(placement.liveFemale) || 0)) {
+      if (femMort > availLiveF) {
         return res.status(400).json({
           success: false,
-          message: `${shedLabel}: Female mortality (${femMort}) exceeds live females (${placement.liveFemale}).`,
+          message: `${shedLabel}: Female mortality (${femMort}) exceeds live females (${availLiveF}).`,
         });
       }
-      if (maleMort > (Number(placement.liveMale) || 0)) {
+      if (maleMort > availLiveM) {
         return res.status(400).json({
           success: false,
-          message: `${shedLabel}: Male mortality (${maleMort}) exceeds live males (${placement.liveMale}).`,
+          message: `${shedLabel}: Male mortality (${maleMort}) exceeds live males (${availLiveM}).`,
         });
       }
 
@@ -248,22 +237,41 @@ export async function createDailyFlockShedEntry(req, res) {
       }
     }
 
-    // 3. Apply Daily Mortality to Flock placements & recompute live birds
+    // 3. Apply Daily Mortality to Flock placements (or unplaced pool) & recompute live birds
     for (const line of parsedLines) {
       if (line.femaleMortality > 0 || line.maleMortality > 0) {
-        const placement = placementMap.get(line.shedId);
-        placement.dailyMortalityFemale = (Number(placement.dailyMortalityFemale) || 0) + line.femaleMortality;
-        placement.dailyMortalityMale = (Number(placement.dailyMortalityMale) || 0) + line.maleMortality;
+        if (line.shedId) {
+          const placement = placementMap.get(line.shedId);
+          placement.dailyMortalityFemale = (Number(placement.dailyMortalityFemale) || 0) + line.femaleMortality;
+          placement.dailyMortalityMale = (Number(placement.dailyMortalityMale) || 0) + line.maleMortality;
+        } else {
+          flock.unplacedDailyMortalityFemale =
+            (Number(flock.unplacedDailyMortalityFemale) || 0) + line.femaleMortality;
+          flock.unplacedDailyMortalityMale =
+            (Number(flock.unplacedDailyMortalityMale) || 0) + line.maleMortality;
+        }
       }
     }
     recomputeFlockTotals(flock);
     await flock.save();
 
+    const unplacedLiveAfter = Math.max(
+      0,
+      (Number(flock.unplacedFemaleBirds) || 0) -
+        (Number(flock.unplacedOpeningMortalityFemale) || 0) -
+        (Number(flock.unplacedDailyMortalityFemale) || 0) -
+        (Number(flock.unplacedShiftedOutFemale) || 0) +
+        ((Number(flock.unplacedMaleBirds) || 0) -
+          (Number(flock.unplacedOpeningMortalityMale) || 0) -
+          (Number(flock.unplacedDailyMortalityMale) || 0) -
+          (Number(flock.unplacedShiftedOutMale) || 0))
+    );
+
     // 4. Build snapshots & save DailyFlockShedEntry
     const finalShedEntries = parsedLines.map((line) => {
-      const p = placementMap.get(line.shedId);
+      const p = line.shedId ? placementMap.get(line.shedId) : null;
       return {
-        shed: line.shedId,
+        shed: line.shedId || null,
         shedName: line.shedName,
         formulation: line.formulationId,
         feedName: line.formulationId ? formNameMap.get(line.formulationId) || '' : '',
@@ -271,7 +279,7 @@ export async function createDailyFlockShedEntry(req, res) {
         femaleMortality: line.femaleMortality,
         maleMortality: line.maleMortality,
         totalMortality: line.femaleMortality + line.maleMortality,
-        liveBirdsAfter: Number(p?.liveTotal) || 0,
+        liveBirdsAfter: p ? Number(p.liveTotal) || 0 : unplacedLiveAfter,
       };
     });
 
@@ -288,6 +296,8 @@ export async function createDailyFlockShedEntry(req, res) {
       entryDate: entryDate ? String(entryDate).slice(0, 10) : new Date().toISOString().slice(0, 10),
       farm: farmId,
       flock: flock._id,
+      flockCode: flock.code || '',
+      flockName: flock.flockName || '',
       shedEntries: finalShedEntries,
       totalFeedKg,
       totalFemaleMortality,
@@ -382,13 +392,25 @@ export async function cancelDailyFlockShedEntry(req, res) {
       );
     }
 
-    // 2. Subtract daily mortality back from Flock placements
+    // 2. Subtract daily mortality back from Flock placements or unplaced pool
     const flock = await Flock.findById(entry.flock);
     if (flock) {
+      recomputeFlockTotals(flock);
       const placementMap = new Map(
         (flock.placements || []).map((p) => [String(p.shed), p])
       );
       for (const line of entry.shedEntries || []) {
+        if (!line.shed) {
+          flock.unplacedDailyMortalityFemale = Math.max(
+            0,
+            (Number(flock.unplacedDailyMortalityFemale) || 0) - (Number(line.femaleMortality) || 0)
+          );
+          flock.unplacedDailyMortalityMale = Math.max(
+            0,
+            (Number(flock.unplacedDailyMortalityMale) || 0) - (Number(line.maleMortality) || 0)
+          );
+          continue;
+        }
         const p = placementMap.get(String(line.shed));
         if (!p) continue;
         p.dailyMortalityFemale = Math.max(0, (Number(p.dailyMortalityFemale) || 0) - (Number(line.femaleMortality) || 0));

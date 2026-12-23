@@ -5,7 +5,7 @@ const shedFeedMortalityLineSchema = new mongoose.Schema(
     shed: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Shed',
-      required: true,
+      default: null,
     },
     shedName: {
       type: String,
@@ -77,6 +77,16 @@ const dailyFlockShedEntrySchema = new mongoose.Schema(
       ref: 'Flock',
       required: [true, 'Flock is required'],
       index: true,
+    },
+    flockCode: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    flockName: {
+      type: String,
+      trim: true,
+      default: '',
     },
     shedEntries: {
       type: [shedFeedMortalityLineSchema],

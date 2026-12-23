@@ -186,7 +186,7 @@ export async function updateFormulation(req, res) {
       flockName,
       targetBatchSize = 1000,
       startDate,  
-      endDate,
+      endDate,  
       items = [],
       notes,
     } = req.body;
@@ -278,6 +278,8 @@ export async function toggleFormulationStatus(req, res) {
     return res.status(500).json({ success: false, error: 'Internal server error' });
   }  
 }         
+
+
 
 
 

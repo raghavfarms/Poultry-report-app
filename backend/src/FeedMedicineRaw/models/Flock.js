@@ -83,7 +83,22 @@ const placementSchema = new mongoose.Schema(
       min: 0,
       default: 0,
     },
-    // Live / Current Birds (Initial - Cumulative Mortality)
+    // Live / Current Birds (Initial - Cumulative Mortality - Shifted Out)
+    shiftedOutFemale: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    shiftedOutMale: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    shiftedOutTotal: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
     liveFemale: {
       type: Number,
       min: 0,
@@ -160,7 +175,48 @@ const flockSchema = new mongoose.Schema(
       type: [placementSchema],
       default: [],
     },
-    // 9. Initial Birds Totals across all sheds
+    // 8b. Unplaced pool (birds created without sheds or partially placed into sheds)
+    unplacedFemaleBirds: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    unplacedMaleBirds: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    unplacedOpeningMortalityFemale: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    unplacedOpeningMortalityMale: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    unplacedDailyMortalityFemale: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    unplacedDailyMortalityMale: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    unplacedShiftedOutFemale: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    unplacedShiftedOutMale: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    // 9. Initial Birds Totals across all sheds (+ any unplaced)
     totalFemaleBirds: {
       type: Number,
       min: 0,
@@ -223,7 +279,22 @@ const flockSchema = new mongoose.Schema(
       min: 0,
       default: 0,
     },
-    // 11. Live / Current Birds (Initial - Cumulative Mortality)
+    // 11. Live / Current Birds (Initial - Cumulative Mortality - Shifted Out)
+    shiftedOutFemale: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    shiftedOutMale: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    shiftedOutTotal: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
     liveFemaleBirds: {
       type: Number,
       min: 0,
@@ -256,6 +327,30 @@ const flockSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Flock',
       default: null,
+    },
+    // 13b. Multi-day shift history log (Same-flock Shed placement & BR -> BP)
+    shiftHistory: {
+      type: [
+        {
+          shiftType: {
+            type: String,
+            enum: ['SAME_SHED', 'BR_TO_BP'],
+            default: 'BR_TO_BP',
+          },
+          shiftDate: { type: Date, default: Date.now },
+          targetFlock: { type: mongoose.Schema.Types.ObjectId, ref: 'Flock', default: null },
+          targetFlockName: { type: String, trim: true, default: '' },
+          femaleBirds: { type: Number, min: 0, default: 0 },
+          maleBirds: { type: Number, min: 0, default: 0 },
+          totalBirds: { type: Number, min: 0, default: 0 },
+          mortalityFemale: { type: Number, min: 0, default: 0 },
+          mortalityMale: { type: Number, min: 0, default: 0 },
+          shedSummary: { type: String, trim: true, default: '' },
+          notes: { type: String, trim: true, default: '' },
+          shiftedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+        },
+      ],
+      default: [],
     },
     // 14. Optional Notes
     notes: {

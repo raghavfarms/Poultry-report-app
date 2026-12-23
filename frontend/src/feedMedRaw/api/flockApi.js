@@ -53,7 +53,17 @@ export async function updateFlockStatusApi(id, status) {
 }
 
 /**
- * 6. Shift BR Flock -> BP Flock (Multi-Shed & Inter-Farm Split)
+ * 5b. Place / Shift Same Flock into Sheds (Gate Arrival -> Brooding Sheds)
+ */
+export async function assignFlockToShedsApi(id, payload) {
+  return await api(`/feed-med-raw/flocks/${id}/assign-sheds`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+/**
+ * 6. Shift BR Flock -> BP Flock (Multi-Day, Multi-Shed & Inter-Farm Split)
  */
 export async function shiftBrToBpApi(id, payload) {
   return await api(`/feed-med-raw/flocks/${id}/shift-bp`, {

@@ -13,6 +13,116 @@ function canManageFlocks(user) {
   return !user || ['admin', 'developer'].includes(user.role);
 }
 
+/**
+ * Recompute per-shed and grand flock totals (initial, opening/daily mortality,
+ * shiftedOut, and live birds), including any unplaced pool on the flock.
+ */
+export function recomputeFlockTotals(flock) {
+  if ((flock.placements || []).length === 0) {
+    const hasUnplaced =
+      (Number(flock.unplacedFemaleBirds) || 0) > 0 || (Number(flock.unplacedMaleBirds) || 0) > 0;
+    if (!hasUnplaced && ((Number(flock.totalFemaleBirds) || 0) > 0 || (Number(flock.totalMaleBirds) || 0) > 0)) {
+      flock.unplacedFemaleBirds = Math.max(0, Number(flock.totalFemaleBirds) || 0);
+      flock.unplacedMaleBirds = Math.max(0, Number(flock.totalMaleBirds) || 0);
+      flock.unplacedOpeningMortalityFemale = Math.max(
+        0,
+        Number(flock.openingMortalityFemale ?? flock.cumulativeMortalityFemale) || 0
+      );
+      flock.unplacedOpeningMortalityMale = Math.max(
+        0,
+        Number(flock.openingMortalityMale ?? flock.cumulativeMortalityMale) || 0
+      );
+      flock.unplacedDailyMortalityFemale = Math.max(0, Number(flock.dailyMortalityFemale) || 0);
+      flock.unplacedDailyMortalityMale = Math.max(0, Number(flock.dailyMortalityMale) || 0);
+      flock.unplacedShiftedOutFemale = Math.max(0, Number(flock.shiftedOutFemale) || 0);
+      flock.unplacedShiftedOutMale = Math.max(0, Number(flock.shiftedOutMale) || 0);
+    }
+  }
+
+  let totalF = 0;
+  let totalM = 0;
+  let openF = 0;
+  let openM = 0;
+  let dailyF = 0;
+  let dailyM = 0;
+  let shiftOutF = 0;
+  let shiftOutM = 0;
+  let liveF = 0;
+  let liveM = 0;
+
+  for (const p of flock.placements || []) {
+    p.femaleBirds = Math.max(0, Number(p.femaleBirds) || 0);
+    p.maleBirds = Math.max(0, Number(p.maleBirds) || 0);
+    p.totalBirds = p.femaleBirds + p.maleBirds;
+
+    p.openingMortalityFemale = Math.max(0, Number(p.openingMortalityFemale) || 0);
+    p.openingMortalityMale = Math.max(0, Number(p.openingMortalityMale) || 0);
+    p.openingMortalityTotal = p.openingMortalityFemale + p.openingMortalityMale;
+
+    p.dailyMortalityFemale = Math.max(0, Number(p.dailyMortalityFemale) || 0);
+    p.dailyMortalityMale = Math.max(0, Number(p.dailyMortalityMale) || 0);
+    p.dailyMortalityTotal = p.dailyMortalityFemale + p.dailyMortalityMale;
+
+    p.mortalityFemale = p.openingMortalityFemale + p.dailyMortalityFemale;
+    p.mortalityMale = p.openingMortalityMale + p.dailyMortalityMale;
+    p.mortalityTotal = p.mortalityFemale + p.mortalityMale;
+
+    p.shiftedOutFemale = Math.max(0, Number(p.shiftedOutFemale) || 0);
+    p.shiftedOutMale = Math.max(0, Number(p.shiftedOutMale) || 0);
+    p.shiftedOutTotal = p.shiftedOutFemale + p.shiftedOutMale;
+
+    p.liveFemale = Math.max(0, p.femaleBirds - p.mortalityFemale - p.shiftedOutFemale);
+    p.liveMale = Math.max(0, p.maleBirds - p.mortalityMale - p.shiftedOutMale);
+    p.liveTotal = p.liveFemale + p.liveMale;
+
+    totalF += p.femaleBirds;
+    totalM += p.maleBirds;
+    openF += p.openingMortalityFemale;
+    openM += p.openingMortalityMale;
+    dailyF += p.dailyMortalityFemale;
+    dailyM += p.dailyMortalityMale;
+    shiftOutF += p.shiftedOutFemale;
+    shiftOutM += p.shiftedOutMale;
+    liveF += p.liveFemale;
+    liveM += p.liveMale;
+  }
+
+  const uF = Math.max(0, Number(flock.unplacedFemaleBirds) || 0);
+  const uM = Math.max(0, Number(flock.unplacedMaleBirds) || 0);
+  const uOpenF = Math.max(0, Number(flock.unplacedOpeningMortalityFemale) || 0);
+  const uOpenM = Math.max(0, Number(flock.unplacedOpeningMortalityMale) || 0);
+  const uDailyF = Math.max(0, Number(flock.unplacedDailyMortalityFemale) || 0);
+  const uDailyM = Math.max(0, Number(flock.unplacedDailyMortalityMale) || 0);
+  const uShiftOutF = Math.max(0, Number(flock.unplacedShiftedOutFemale) || 0);
+  const uShiftOutM = Math.max(0, Number(flock.unplacedShiftedOutMale) || 0);
+  const uLiveF = Math.max(0, uF - uOpenF - uDailyF - uShiftOutF);
+  const uLiveM = Math.max(0, uM - uOpenM - uDailyM - uShiftOutM);
+
+  flock.totalFemaleBirds = totalF + uF;
+  flock.totalMaleBirds = totalM + uM;
+  flock.totalBirds = flock.totalFemaleBirds + flock.totalMaleBirds;
+
+  flock.openingMortalityFemale = openF + uOpenF;
+  flock.openingMortalityMale = openM + uOpenM;
+  flock.openingMortalityTotal = flock.openingMortalityFemale + flock.openingMortalityMale;
+
+  flock.dailyMortalityFemale = dailyF + uDailyF;
+  flock.dailyMortalityMale = dailyM + uDailyM;
+  flock.dailyMortalityTotal = flock.dailyMortalityFemale + flock.dailyMortalityMale;
+
+  flock.cumulativeMortalityFemale = flock.openingMortalityFemale + flock.dailyMortalityFemale;
+  flock.cumulativeMortalityMale = flock.openingMortalityMale + flock.dailyMortalityMale;
+  flock.cumulativeMortalityTotal = flock.cumulativeMortalityFemale + flock.cumulativeMortalityMale;
+
+  flock.shiftedOutFemale = shiftOutF + uShiftOutF;
+  flock.shiftedOutMale = shiftOutM + uShiftOutM;
+  flock.shiftedOutTotal = flock.shiftedOutFemale + flock.shiftedOutMale;
+
+  flock.liveFemaleBirds = liveF + uLiveF;
+  flock.liveMaleBirds = liveM + uLiveM;
+  flock.liveTotalBirds = flock.liveFemaleBirds + flock.liveMaleBirds;
+}
+
 // Resolve Firm ObjectId from ObjectId or farm name ("Raghav" / "Sanjana")
 async function resolveFarmId(farmInput) {
   if (!farmInput) return null;
@@ -138,34 +248,37 @@ async function validateAndProcessPlacements({
     const dailyFemale = Math.max(0, Number(existingRow?.dailyMortalityFemale) || 0);
     const dailyMale = Math.max(0, Number(existingRow?.dailyMortalityMale) || 0);
     const dailyTotal = dailyFemale + dailyMale;
+    const shiftedOutFemaleRow = Math.max(0, Number(existingRow?.shiftedOutFemale) || 0);
+    const shiftedOutMaleRow = Math.max(0, Number(existingRow?.shiftedOutMale) || 0);
+    const shiftedOutTotalRow = shiftedOutFemaleRow + shiftedOutMaleRow;
     const mortFemale = openFemale + dailyFemale;
     const mortMale = openMale + dailyMale;
 
-    if (mortFemale > female) {
+    if (mortFemale + shiftedOutFemaleRow > female) {
       return {
-        error: `Shed "${shedDoc.name}": Cumulative female mortality (${mortFemale}) cannot exceed initial female birds (${female}).`,
+        error: `Shed "${shedDoc.name}": Mortality + Shifted Out female (${mortFemale + shiftedOutFemaleRow}) cannot exceed initial female birds (${female}).`,
         status: 400,
       };
     }
-    if (mortMale > male) {
+    if (mortMale + shiftedOutMaleRow > male) {
       return {
-        error: `Shed "${shedDoc.name}": Cumulative male mortality (${mortMale}) cannot exceed initial male birds (${male}).`,
+        error: `Shed "${shedDoc.name}": Mortality + Shifted Out male (${mortMale + shiftedOutMaleRow}) cannot exceed initial male birds (${male}).`,
         status: 400,
       };
     }
 
     const mortTotal = mortFemale + mortMale;
-    const liveF = female - mortFemale;
-    const liveM = male - mortMale;
+    const liveF = female - mortFemale - shiftedOutFemaleRow;
+    const liveM = male - mortMale - shiftedOutMaleRow;
     const liveT = liveF + liveM;
 
     if (checkCapacity) {
       const alreadyOccupied = occupiedByShed.get(sid) || 0;
       const shedCap = Number(shedDoc.capacity) || 0;
       const remaining = Math.max(0, shedCap - alreadyOccupied);
-      if (rowTotal > remaining) {
+      if (liveT > remaining) {
         return {
-          error: `Shed "${shedDoc.name}" capacity exceeded: placing ${rowTotal.toLocaleString()} initial birds, but only ${remaining.toLocaleString()} of ${shedCap.toLocaleString()} capacity is available.`,
+          error: `Shed "${shedDoc.name}" capacity exceeded: placing ${liveT.toLocaleString()} live birds, but only ${remaining.toLocaleString()} of ${shedCap.toLocaleString()} capacity is available.`,
           status: 400,
         };
       }
@@ -203,6 +316,9 @@ async function validateAndProcessPlacements({
       mortalityFemale: mortFemale,
       mortalityMale: mortMale,
       mortalityTotal: mortTotal,
+      shiftedOutFemale: shiftedOutFemaleRow,
+      shiftedOutMale: shiftedOutMaleRow,
+      shiftedOutTotal: shiftedOutTotalRow,
       liveFemale: liveF,
       liveMale: liveM,
       liveTotal: liveT,
@@ -210,8 +326,16 @@ async function validateAndProcessPlacements({
     });
   }
 
+  const shedSummary = processedPlacements
+    .map((p) => {
+      const sDoc = shedMap.get(String(p.shed));
+      return `${sDoc?.name || 'Shed'}: ${p.totalBirds.toLocaleString()}`;
+    })
+    .join(', ');
+
   return {
     processedPlacements,
+    shedSummary,
     totalFemaleBirds,
     totalMaleBirds,
     totalBirds,
@@ -224,6 +348,9 @@ async function validateAndProcessPlacements({
     cumulativeMortalityFemale,
     cumulativeMortalityMale,
     cumulativeMortalityTotal,
+    shiftedOutFemale: 0,
+    shiftedOutMale: 0,
+    shiftedOutTotal: 0,
     liveFemaleBirds,
     liveMaleBirds,
     liveTotalBirds,
@@ -354,6 +481,7 @@ export async function createFlock(req, res) {
       });
     }
 
+    const hasDirectPlacements = Array.isArray(placements) && placements.length > 0;
     const flock = await Flock.create({
       code: finalCode,
       flockName: normalizedName,
@@ -363,6 +491,10 @@ export async function createFlock(req, res) {
       endDate: parsedEndDate,
       stage: typeof stage === 'string' ? stage.trim() : '',
       placements: validation.processedPlacements,
+      unplacedFemaleBirds: hasDirectPlacements ? 0 : validation.totalFemaleBirds,
+      unplacedMaleBirds: hasDirectPlacements ? 0 : validation.totalMaleBirds,
+      unplacedOpeningMortalityFemale: hasDirectPlacements ? 0 : validation.openingMortalityFemale,
+      unplacedOpeningMortalityMale: hasDirectPlacements ? 0 : validation.openingMortalityMale,
       totalFemaleBirds: validation.totalFemaleBirds,
       totalMaleBirds: validation.totalMaleBirds,
       totalBirds: validation.totalBirds,
@@ -565,21 +697,7 @@ export async function updateFlock(req, res) {
         return res.status(validation.status).json({ success: false, message: validation.error });
       }
       flock.placements = validation.processedPlacements;
-      flock.totalFemaleBirds = validation.totalFemaleBirds;
-      flock.totalMaleBirds = validation.totalMaleBirds;
-      flock.totalBirds = validation.totalBirds;
-      flock.openingMortalityFemale = validation.openingMortalityFemale;
-      flock.openingMortalityMale = validation.openingMortalityMale;
-      flock.openingMortalityTotal = validation.openingMortalityTotal;
-      flock.dailyMortalityFemale = validation.dailyMortalityFemale;
-      flock.dailyMortalityMale = validation.dailyMortalityMale;
-      flock.dailyMortalityTotal = validation.dailyMortalityTotal;
-      flock.cumulativeMortalityFemale = validation.cumulativeMortalityFemale;
-      flock.cumulativeMortalityMale = validation.cumulativeMortalityMale;
-      flock.cumulativeMortalityTotal = validation.cumulativeMortalityTotal;
-      flock.liveFemaleBirds = validation.liveFemaleBirds;
-      flock.liveMaleBirds = validation.liveMaleBirds;
-      flock.liveTotalBirds = validation.liveTotalBirds;
+      recomputeFlockTotals(flock);
     } else if (
       femaleBirds !== undefined ||
       maleBirds !== undefined ||
@@ -588,18 +706,24 @@ export async function updateFlock(req, res) {
       mortalityFemale !== undefined ||
       mortalityMale !== undefined
     ) {
-      const f = femaleBirds !== undefined ? Math.max(0, Number(femaleBirds) || 0) : flock.totalFemaleBirds || 0;
-      const m = maleBirds !== undefined ? Math.max(0, Number(maleBirds) || 0) : flock.totalMaleBirds || 0;
-      const df = Math.max(0, Number(flock.dailyMortalityFemale) || 0);
-      const dm = Math.max(0, Number(flock.dailyMortalityMale) || 0);
+      const f = femaleBirds !== undefined ? Math.max(0, Number(femaleBirds) || 0) : flock.unplacedFemaleBirds || flock.totalFemaleBirds || 0;
+      const m = maleBirds !== undefined ? Math.max(0, Number(maleBirds) || 0) : flock.unplacedMaleBirds || flock.totalMaleBirds || 0;
+      const df = Math.max(0, Number(flock.unplacedDailyMortalityFemale ?? flock.dailyMortalityFemale) || 0);
+      const dm = Math.max(0, Number(flock.unplacedDailyMortalityMale ?? flock.dailyMortalityMale) || 0);
+      const sf = Math.max(0, Number(flock.unplacedShiftedOutFemale ?? flock.shiftedOutFemale) || 0);
+      const sm = Math.max(0, Number(flock.unplacedShiftedOutMale ?? flock.shiftedOutMale) || 0);
       const fallbackOpenF =
-        flock.openingMortalityFemale !== undefined
-          ? Number(flock.openingMortalityFemale) || 0
-          : Math.max(0, (Number(flock.cumulativeMortalityFemale) || 0) - df);
+        flock.unplacedOpeningMortalityFemale !== undefined
+          ? Number(flock.unplacedOpeningMortalityFemale) || 0
+          : flock.openingMortalityFemale !== undefined
+            ? Number(flock.openingMortalityFemale) || 0
+            : Math.max(0, (Number(flock.cumulativeMortalityFemale) || 0) - df);
       const fallbackOpenM =
-        flock.openingMortalityMale !== undefined
-          ? Number(flock.openingMortalityMale) || 0
-          : Math.max(0, (Number(flock.cumulativeMortalityMale) || 0) - dm);
+        flock.unplacedOpeningMortalityMale !== undefined
+          ? Number(flock.unplacedOpeningMortalityMale) || 0
+          : flock.openingMortalityMale !== undefined
+            ? Number(flock.openingMortalityMale) || 0
+            : Math.max(0, (Number(flock.cumulativeMortalityMale) || 0) - dm);
       const openF =
         openingMortalityFemale !== undefined
           ? Math.max(0, Number(openingMortalityFemale) || 0)
@@ -620,28 +744,22 @@ export async function updateFlock(req, res) {
           message: 'Initial birds (Female + Male) must be greater than 0.',
         });
       }
-      if (mf > f || mm > m) {
+      if (mf + sf > f || mm + sm > m) {
         return res.status(400).json({
           success: false,
-          message: 'Cumulative mortality cannot exceed initial birds.',
+          message: 'Cumulative mortality + shifted out cannot exceed initial birds.',
         });
       }
       flock.placements = [];
-      flock.totalFemaleBirds = f;
-      flock.totalMaleBirds = m;
-      flock.totalBirds = f + m;
-      flock.openingMortalityFemale = openF;
-      flock.openingMortalityMale = openM;
-      flock.openingMortalityTotal = openF + openM;
-      flock.dailyMortalityFemale = df;
-      flock.dailyMortalityMale = dm;
-      flock.dailyMortalityTotal = df + dm;
-      flock.cumulativeMortalityFemale = mf;
-      flock.cumulativeMortalityMale = mm;
-      flock.cumulativeMortalityTotal = mf + mm;
-      flock.liveFemaleBirds = f - mf;
-      flock.liveMaleBirds = m - mm;
-      flock.liveTotalBirds = f + m - (mf + mm);
+      flock.unplacedFemaleBirds = f;
+      flock.unplacedMaleBirds = m;
+      flock.unplacedOpeningMortalityFemale = openF;
+      flock.unplacedOpeningMortalityMale = openM;
+      flock.unplacedDailyMortalityFemale = df;
+      flock.unplacedDailyMortalityMale = dm;
+      flock.unplacedShiftedOutFemale = sf;
+      flock.unplacedShiftedOutMale = sm;
+      recomputeFlockTotals(flock);
     }
 
     flock.code = nextCode;
@@ -703,13 +821,14 @@ export async function updateFlockStatus(req, res) {
           ? 'Inactive'
           : 'Active';
 
-    if (nextStatus === 'Active' && flock.status !== 'Active') {
+    if (nextStatus === 'Active' && flock.status !== 'Active' && Array.isArray(flock.placements) && flock.placements.length > 0) {
       const validation = await validateAndProcessPlacements({
         farmId: flock.farm,
         placements: flock.placements,
         defaultPlacementDate: flock.placementDate,
         excludeFlockId: flock._id,
         checkCapacity: true,
+        existingPlacements: flock.placements,
       });
       if (validation.error) {
         return res.status(validation.status).json({ success: false, message: validation.error });
@@ -738,7 +857,167 @@ export async function updateFlockStatus(req, res) {
   }
 }
 
-// 6. SHIFT BR -> BP (Convert / Split BR Flock into Multiple Sheds & Inter-Farm)
+function mergePlacementsIntoFlock(targetFlock, incomingProcessedPlacements) {
+  const existingMap = new Map(
+    (targetFlock.placements || []).map((p) => [String(p.shed?._id || p.shed), p])
+  );
+  for (const row of incomingProcessedPlacements) {
+    const sid = String(row.shed);
+    const existing = existingMap.get(sid);
+    if (existing) {
+      existing.femaleBirds = (Number(existing.femaleBirds) || 0) + (Number(row.femaleBirds) || 0);
+      existing.maleBirds = (Number(existing.maleBirds) || 0) + (Number(row.maleBirds) || 0);
+      existing.openingMortalityFemale =
+        (Number(existing.openingMortalityFemale) || 0) + (Number(row.openingMortalityFemale) || 0);
+      existing.openingMortalityMale =
+        (Number(existing.openingMortalityMale) || 0) + (Number(row.openingMortalityMale) || 0);
+      if (row.notes?.trim()) {
+        existing.notes = existing.notes ? `${existing.notes}; ${row.notes.trim()}` : row.notes.trim();
+      }
+    } else {
+      targetFlock.placements.push(row);
+    }
+  }
+}
+
+function deductShiftedOutFromSource(sourceFlock, shiftF, shiftM) {
+  recomputeFlockTotals(sourceFlock);
+  let remF = Math.max(0, Number(shiftF) || 0);
+  let remM = Math.max(0, Number(shiftM) || 0);
+
+  if ((sourceFlock.placements || []).length > 0) {
+    for (const p of sourceFlock.placements) {
+      if (remF > 0 && (Number(p.liveFemale) || 0) > 0) {
+        const takeF = Math.min(remF, Number(p.liveFemale) || 0);
+        p.shiftedOutFemale = (Number(p.shiftedOutFemale) || 0) + takeF;
+        remF -= takeF;
+      }
+      if (remM > 0 && (Number(p.liveMale) || 0) > 0) {
+        const takeM = Math.min(remM, Number(p.liveMale) || 0);
+        p.shiftedOutMale = (Number(p.shiftedOutMale) || 0) + takeM;
+        remM -= takeM;
+      }
+    }
+  }
+
+  if (remF > 0) {
+    sourceFlock.unplacedShiftedOutFemale =
+      (Number(sourceFlock.unplacedShiftedOutFemale) || 0) + remF;
+  }
+  if (remM > 0) {
+    sourceFlock.unplacedShiftedOutMale =
+      (Number(sourceFlock.unplacedShiftedOutMale) || 0) + remM;
+  }
+
+  recomputeFlockTotals(sourceFlock);
+}
+
+// 5b. SHIFT / PLACE SAME FLOCK INTO SHEDS (keeps same flock name, moves unplaced birds into sheds)
+export async function assignFlockToSheds(req, res) {
+  try {
+    if (!canManageFlocks(req.user)) {
+      return res.status(403).json({
+        success: false,
+        message: 'Only Admin and Developer accounts can shift flocks.',
+      });
+    }
+
+    const flock = await Flock.findById(req.params.id);
+    if (!flock) {
+      return res.status(404).json({ success: false, message: 'Flock not found.' });
+    }
+    if (flock.status !== 'Active') {
+      return res.status(400).json({ success: false, message: 'Only Active flocks can be placed into sheds.' });
+    }
+
+    recomputeFlockTotals(flock);
+
+    const { shiftDate, stage, placements = [], notes = '' } = req.body;
+    const parsedShiftDate = shiftDate ? new Date(shiftDate) : new Date();
+
+    const validation = await validateAndProcessPlacements({
+      farmId: flock.farm,
+      placements,
+      defaultPlacementDate: parsedShiftDate,
+      excludeFlockId: null, // Count existing placements on this flock so incremental addition checks remaining free space
+      checkCapacity: true,
+    });
+    if (validation.error) {
+      return res.status(validation.status).json({ success: false, message: validation.error });
+    }
+
+    const uF = Math.max(0, Number(flock.unplacedFemaleBirds) || 0);
+    const uM = Math.max(0, Number(flock.unplacedMaleBirds) || 0);
+    const uOpenF = Math.max(0, Number(flock.unplacedOpeningMortalityFemale) || 0);
+    const uOpenM = Math.max(0, Number(flock.unplacedOpeningMortalityMale) || 0);
+    const uDailyF = Math.max(0, Number(flock.unplacedDailyMortalityFemale) || 0);
+    const uDailyM = Math.max(0, Number(flock.unplacedDailyMortalityMale) || 0);
+    const uShiftF = Math.max(0, Number(flock.unplacedShiftedOutFemale) || 0);
+    const uShiftM = Math.max(0, Number(flock.unplacedShiftedOutMale) || 0);
+
+    const availUnplacedF = Math.max(0, uF - uOpenF - uDailyF - uShiftF);
+    const availUnplacedM = Math.max(0, uM - uOpenM - uDailyM - uShiftM);
+
+    if (validation.totalFemaleBirds > availUnplacedF) {
+      return res.status(400).json({
+        success: false,
+        message: `Female birds (${validation.totalFemaleBirds.toLocaleString()}) exceed unplaced live females (${availUnplacedF.toLocaleString()}).`,
+      });
+    }
+    if (validation.totalMaleBirds > availUnplacedM) {
+      return res.status(400).json({
+        success: false,
+        message: `Male birds (${validation.totalMaleBirds.toLocaleString()}) exceed unplaced live males (${availUnplacedM.toLocaleString()}).`,
+      });
+    }
+
+    // Move live birds from unplaced pool into placements while keeping unplaced mortality intact
+    flock.unplacedFemaleBirds = Math.max(0, uF - validation.totalFemaleBirds);
+    flock.unplacedMaleBirds = Math.max(0, uM - validation.totalMaleBirds);
+
+    mergePlacementsIntoFlock(flock, validation.processedPlacements);
+    if (typeof stage === 'string' && stage.trim()) {
+      flock.stage = stage.trim();
+    }
+
+    flock.shiftHistory.push({
+      shiftType: 'SAME_SHED',
+      shiftDate: parsedShiftDate,
+      targetFlock: flock._id,
+      targetFlockName: flock.flockName,
+      femaleBirds: validation.totalFemaleBirds,
+      maleBirds: validation.totalMaleBirds,
+      totalBirds: validation.totalBirds,
+      mortalityFemale: validation.openingMortalityFemale,
+      mortalityMale: validation.openingMortalityMale,
+      shedSummary: validation.shedSummary,
+      notes: String(notes || '').trim(),
+      shiftedBy: req.user._id,
+    });
+
+    recomputeFlockTotals(flock);
+    await flock.save();
+
+    const populated = await Flock.findById(flock._id)
+      .populate('farm', 'name code')
+      .populate('placements.shed', 'code name capacity shedType farm')
+      .populate('placements.farm', 'name code')
+      .populate('parentFlock', 'code flockName')
+      .populate('createdBy', 'name email')
+      .lean();
+
+    return res.json({
+      success: true,
+      message: `Placed ${validation.totalBirds.toLocaleString()} birds of "${flock.flockName}" into sheds (${validation.shedSummary}).`,
+      flock: populated,
+    });
+  } catch (err) {
+    console.error('Error assigning flock to sheds:', err);
+    return res.status(500).json({ success: false, message: err.message || 'Internal server error' });
+  }
+}
+
+// 6. SHIFT BR -> BP (Single or Multi-Day Partial Shift BR -> existing/new BP Flock)
 export async function shiftBrToBp(req, res) {
   try {
     if (!canManageFlocks(req.user)) {
@@ -753,54 +1032,68 @@ export async function shiftBrToBp(req, res) {
       return res.status(404).json({ success: false, message: 'Source BR flock not found.' });
     }
 
+    recomputeFlockTotals(sourceFlock);
+
     const {
+      targetBpFlockId,
       bpCode,
       bpFlockName,
       shiftDate,
       stage = 'Laying',
       placements = [],
-      closeSourceFlock = true,
+      closeSourceFlock,
+      notes = '',
     } = req.body;
 
-    if (!bpFlockName || !bpFlockName.trim()) {
+    if (!targetBpFlockId && (!bpFlockName || !bpFlockName.trim())) {
       return res.status(400).json({ success: false, message: 'BP Flock Name is required.' });
     }
 
     const parsedShiftDate = shiftDate ? new Date(shiftDate) : new Date();
     const targetFarmId = sourceFlock.farm;
 
-    const normalizedName = bpFlockName.trim().replace(/\s+/g, ' ');
-    const duplicateName = await Flock.findOne({
-      farm: targetFarmId,
-      flockName: new RegExp(`^${escapeRegex(normalizedName)}$`, 'i'),
-    });
-    if (duplicateName) {
-      return res.status(409).json({
-        success: false,
-        message: `Flock "${normalizedName}" already exists in this farm.`,
+    // Resolve existing target BP flock (Multi-Day Day 2..N shift) or create new (Day 1)
+    let existingTargetBp = null;
+    if (targetBpFlockId && mongoose.Types.ObjectId.isValid(targetBpFlockId)) {
+      existingTargetBp = await Flock.findById(targetBpFlockId);
+      if (!existingTargetBp || existingTargetBp.status !== 'Active') {
+        return res.status(404).json({ success: false, message: 'Selected Active BP flock not found.' });
+      }
+    } else if (bpFlockName && bpFlockName.trim()) {
+      const normalizedNameLookup = bpFlockName.trim().replace(/\s+/g, ' ');
+      const existingByName = await Flock.findOne({
+        farm: targetFarmId,
+        flockName: new RegExp(`^${escapeRegex(normalizedNameLookup)}$`, 'i'),
       });
+      if (existingByName) {
+        if (
+          existingByName.status === 'Active' &&
+          String(existingByName.parentFlock) === String(sourceFlock._id)
+        ) {
+          existingTargetBp = existingByName;
+        } else {
+          return res.status(409).json({
+            success: false,
+            message: `Flock "${normalizedNameLookup}" already exists in this farm.`,
+          });
+        }
+      }
     }
 
+    // Validate capacity incrementally (only exclude sourceFlock if it's closing AND moving within same shed)
     const validation = await validateAndProcessPlacements({
       farmId: targetFarmId,
       placements,
       defaultPlacementDate: parsedShiftDate,
-      excludeFlockId: closeSourceFlock ? sourceFlock._id : null,
+      excludeFlockId: null,
       checkCapacity: true,
     });
     if (validation.error) {
       return res.status(validation.status).json({ success: false, message: validation.error });
     }
 
-    // Validate shifted birds <= live birds in source BR flock
-    const availFemale =
-      sourceFlock.liveFemaleBirds !== undefined
-        ? Number(sourceFlock.liveFemaleBirds)
-        : Math.max(0, (Number(sourceFlock.totalFemaleBirds) || 0) - (Number(sourceFlock.cumulativeMortalityFemale) || 0));
-    const availMale =
-      sourceFlock.liveMaleBirds !== undefined
-        ? Number(sourceFlock.liveMaleBirds)
-        : Math.max(0, (Number(sourceFlock.totalMaleBirds) || 0) - (Number(sourceFlock.cumulativeMortalityMale) || 0));
+    const availFemale = Math.max(0, Number(sourceFlock.liveFemaleBirds) || 0);
+    const availMale = Math.max(0, Number(sourceFlock.liveMaleBirds) || 0);
 
     if (validation.totalFemaleBirds > availFemale) {
       return res.status(400).json({
@@ -815,51 +1108,77 @@ export async function shiftBrToBp(req, res) {
       });
     }
 
-    let finalCode = bpCode ? bpCode.trim().toUpperCase() : '';
-    if (!finalCode) {
-      finalCode = await generateNextFlockCode(targetFarmId);
-    } else if (await Flock.findOne({ farm: targetFarmId, code: finalCode })) {
-      return res.status(409).json({
-        success: false,
-        message: `Flock No "${finalCode}" already exists in this farm.`,
+    let bpFlock;
+    if (existingTargetBp) {
+      mergePlacementsIntoFlock(existingTargetBp, validation.processedPlacements);
+      recomputeFlockTotals(existingTargetBp);
+      await existingTargetBp.save();
+      bpFlock = existingTargetBp;
+    } else {
+      const normalizedName = bpFlockName.trim().replace(/\s+/g, ' ');
+      let finalCode = bpCode ? bpCode.trim().toUpperCase() : '';
+      if (!finalCode) {
+        finalCode = await generateNextFlockCode(targetFarmId);
+      } else if (await Flock.findOne({ farm: targetFarmId, code: finalCode })) {
+        return res.status(409).json({
+          success: false,
+          message: `Flock No "${finalCode}" already exists in this farm.`,
+        });
+      }
+
+      bpFlock = await Flock.create({
+        code: finalCode,
+        flockName: normalizedName,
+        farm: targetFarmId,
+        placementDate: parsedShiftDate,
+        endDate: null,
+        stage: typeof stage === 'string' ? stage.trim() : 'Laying',
+        placements: validation.processedPlacements,
+        totalFemaleBirds: validation.totalFemaleBirds,
+        totalMaleBirds: validation.totalMaleBirds,
+        totalBirds: validation.totalBirds,
+        openingMortalityFemale: validation.openingMortalityFemale,
+        openingMortalityMale: validation.openingMortalityMale,
+        openingMortalityTotal: validation.openingMortalityTotal,
+        dailyMortalityFemale: validation.dailyMortalityFemale,
+        dailyMortalityMale: validation.dailyMortalityMale,
+        dailyMortalityTotal: validation.dailyMortalityTotal,
+        cumulativeMortalityFemale: validation.cumulativeMortalityFemale,
+        cumulativeMortalityMale: validation.cumulativeMortalityMale,
+        cumulativeMortalityTotal: validation.cumulativeMortalityTotal,
+        liveFemaleBirds: validation.liveFemaleBirds,
+        liveMaleBirds: validation.liveMaleBirds,
+        liveTotalBirds: validation.liveTotalBirds,
+        isActive: true,
+        status: 'Active',
+        parentFlock: sourceFlock._id,
+        createdBy: req.user._id,
       });
     }
 
-    const bpFlock = await Flock.create({
-      code: finalCode,
-      flockName: normalizedName,
-      farm: targetFarmId,
-      placementDate: parsedShiftDate,
-      endDate: null,
-      stage: typeof stage === 'string' ? stage.trim() : 'Laying',
-      placements: validation.processedPlacements,
-      totalFemaleBirds: validation.totalFemaleBirds,
-      totalMaleBirds: validation.totalMaleBirds,
+    // Deduct shifted birds from source BR flock & record shiftHistory batch
+    deductShiftedOutFromSource(sourceFlock, validation.totalFemaleBirds, validation.totalMaleBirds);
+    sourceFlock.shiftHistory.push({
+      shiftType: 'BR_TO_BP',
+      shiftDate: parsedShiftDate,
+      targetFlock: bpFlock._id,
+      targetFlockName: bpFlock.flockName,
+      femaleBirds: validation.totalFemaleBirds,
+      maleBirds: validation.totalMaleBirds,
       totalBirds: validation.totalBirds,
-      openingMortalityFemale: validation.openingMortalityFemale,
-      openingMortalityMale: validation.openingMortalityMale,
-      openingMortalityTotal: validation.openingMortalityTotal,
-      dailyMortalityFemale: validation.dailyMortalityFemale,
-      dailyMortalityMale: validation.dailyMortalityMale,
-      dailyMortalityTotal: validation.dailyMortalityTotal,
-      cumulativeMortalityFemale: validation.cumulativeMortalityFemale,
-      cumulativeMortalityMale: validation.cumulativeMortalityMale,
-      cumulativeMortalityTotal: validation.cumulativeMortalityTotal,
-      liveFemaleBirds: validation.liveFemaleBirds,
-      liveMaleBirds: validation.liveMaleBirds,
-      liveTotalBirds: validation.liveTotalBirds,
-      isActive: true,
-      status: 'Active',
-      parentFlock: sourceFlock._id,
-      createdBy: req.user._id,
+      mortalityFemale: validation.openingMortalityFemale,
+      mortalityMale: validation.openingMortalityMale,
+      shedSummary: validation.shedSummary,
+      notes: String(notes || '').trim(),
+      shiftedBy: req.user._id,
     });
 
-    if (closeSourceFlock) {
+    const shouldClose = sourceFlock.liveTotalBirds <= 0 || closeSourceFlock === true;
+    if (shouldClose) {
       sourceFlock.status = 'Completed';
       sourceFlock.isActive = false;
-      // Keep endDate null until the whole flock (BR + BP) is completed
-      await sourceFlock.save();
     }
+    await sourceFlock.save();
 
     const populated = await Flock.findById(bpFlock._id)
       .populate('farm', 'name code')
@@ -869,9 +1188,14 @@ export async function shiftBrToBp(req, res) {
       .populate('createdBy', 'name email')
       .lean();
 
-    return res.status(201).json({
+    const remainingMsg =
+      sourceFlock.liveTotalBirds > 0
+        ? ` (${sourceFlock.liveTotalBirds.toLocaleString()} left in ${sourceFlock.flockName})`
+        : ` (${sourceFlock.flockName} completed!)`;
+
+    return res.status(existingTargetBp ? 200 : 201).json({
       success: true,
-      message: `Shifted ${validation.totalBirds.toLocaleString()} birds to BP flock "${normalizedName}"!`,
+      message: `${existingTargetBp ? 'Added' : 'Shifted'} ${validation.totalBirds.toLocaleString()} birds to BP flock "${bpFlock.flockName}"${remainingMsg}`,
       bpFlock: populated,
       sourceFlock,
     });

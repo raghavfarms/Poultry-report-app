@@ -5,6 +5,7 @@ import {
   getFlockById,
   updateFlock,
   updateFlockStatus,
+  assignFlockToSheds,
   shiftBrToBp,
   deleteFlock,
 } from '../controllers/flockController.js';
@@ -29,7 +30,10 @@ router.route('/:id')
 // 3. PATCH /api/feed-med-raw/flocks/:id/status
 router.patch('/:id/status', updateFlockStatus);
 
-// 4. POST /api/feed-med-raw/flocks/:id/shift-bp
+// 4. POST /api/feed-med-raw/flocks/:id/assign-sheds (Same flock placement into sheds)
+router.post('/:id/assign-sheds', assignFlockToSheds);
+
+// 5. POST /api/feed-med-raw/flocks/:id/shift-bp
 router.post('/:id/shift-bp', shiftBrToBp);
 
 export default router;
