@@ -416,12 +416,11 @@ export default function MedicineReportPage() {
         const earliestExpiry = formatExpiryDDMMYYYY(m.earliestBatch?.expiryDate);
 
         const medLabel = formatMedicineNameWithCategory(m.medicineName || 'Medicine', m.category);
-        const farmLabel = m.farm?.name || firms.find((f) => f._id === selectedFarm)?.name || '';
         const unitLabel = formatUnit(m.unit);
         const totalQty = Number(Number(m.totalStock || 0).toFixed(3));
 
         excelRows.push({
-          'Medicine & Farm': farmLabel ? `${medLabel} (${farmLabel})` : medLabel,
+          'Medicine Name': medLabel,
           'Packaging (Packs)': packagingStr,
           'Total In Stock': unitLabel ? `${totalQty} ${unitLabel}` : String(totalQty),
           'Batch No': batchNumbers || '—',
@@ -431,7 +430,7 @@ export default function MedicineReportPage() {
 
       const worksheet = XLSX.utils.json_to_sheet(excelRows);
       worksheet['!cols'] = [
-        { wch: 36 },  // Medicine & Farm
+        { wch: 30 },  // Medicine Name
         { wch: 26 },  // Packaging (Packs)
         { wch: 16 },  // Total In Stock
         { wch: 24 },  // Batch No
