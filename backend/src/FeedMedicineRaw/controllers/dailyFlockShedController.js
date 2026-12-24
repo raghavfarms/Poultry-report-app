@@ -231,7 +231,8 @@ export async function createDailyFlockShedEntry(req, res) {
         }
       }
 
-      // 2. Atomically deduct FINISHED_FEED from FarmStock
+      // 2. Atomically deduct FINISHED_FEED from FarmStock (with rollback on concurrent conflict)
+      const deductedFeeds = [];
       for (const [fId, needed] of feedNeededByFormulation.entries()) {
         const deducted = await FarmStock.findOneAndUpdate(
           {
@@ -247,11 +248,18 @@ export async function createDailyFlockShedEntry(req, res) {
           { new: true }
         );
         if (!deducted) {
+          for (const prev of deductedFeeds) {
+            await FarmStock.findOneAndUpdate(
+              { farm: farmId, stockCategory: 'FINISHED_FEED', formulation: prev.fId },
+              { $inc: { currentQty: prev.needed }, $set: { lastUpdatedBy: req.user._id } }
+            );
+          }
           return res.status(400).json({
             success: false,
             message: `Concurrent stock change for "${formNameMap.get(fId) || 'Prepared Feed'}". Please retry.`,
           });
         }
+        deductedFeeds.push({ fId, needed });
       }
     }
 

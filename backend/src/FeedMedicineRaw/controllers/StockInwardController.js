@@ -216,6 +216,14 @@ export async function cancelStockInward(req, res) {
       return res.status(400).json({ success: false, message: 'This inward entry is already cancelled.' });
     }
 
+    const { baseQty: originalBaseQty } = toBaseQuantity(inward.quantity, inward.uom || inward.baseUom);
+    if (inward.itemType === 'Feed Medicine' && (Number(inward.baseQty) || 0) + 0.0001 < originalBaseQty) {
+      return res.status(400).json({
+        success: false,
+        message: 'Cannot cancel: part of this Feed Medicine batch has already been consumed in FeedMill.',
+      });
+    }
+
     // Atomically deduct ONLY if sufficient currentQty remains
     const decremented = await FarmStock.findOneAndUpdate(
       {
@@ -273,10 +281,11 @@ export async function getFarmStocks(req, res) {
       .sort({ updatedAt: -1 })
       .lean();
 
-    // Attach active batch & expiry details for Feed Medicine rows (FEFO ordered)
+    // Attach active non-empty batch & expiry details for Feed Medicine rows (FEFO ordered)
     const medInwardFilter = {
       status: 'ACTIVE',
       itemType: 'Feed Medicine',
+      baseQty: { $gt: 0 },
       ...(filter.farm ? { farm: filter.farm } : {}),
     };
     const medInwards = await FeedStockInward.find(medInwardFilter)

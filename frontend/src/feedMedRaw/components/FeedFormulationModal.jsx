@@ -211,7 +211,7 @@ export default function FeedFormulationModal({
         itemType: selected.itemType,
         itemName: selected.name,
         percentage: pct,
-        uom: 'kg',
+        uom: selected.uom || 'kg',
       };
       return copy;
     });
@@ -297,7 +297,7 @@ export default function FeedFormulationModal({
         itemName: m.name,
         quantity: preservedQty,
         percentage: pct,
-        uom: 'kg',
+        uom: m.uom || 'kg',
       };
     });
 

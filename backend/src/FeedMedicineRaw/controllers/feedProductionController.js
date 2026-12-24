@@ -99,6 +99,7 @@ export async function createProductionBatch(req, res) {
     const batchNumber = await getNextProductionBatchNumber();
 
     // 4. Deduct each recipe ingredient atomically from FarmStock (+ FEFO batches for Feed Medicine)
+    const completedDeductions = [];
     for (const ing of scaledIngredients) {
       if (ing.usedQty <= 0) continue;
 
@@ -121,11 +122,30 @@ export async function createProductionBatch(req, res) {
       );
 
       if (!deducted) {
+        // Roll back this item's FEFO batch deductions and all prior deducted ingredients
+        for (const alloc of ing.batchAllocations || []) {
+          await FeedStockInward.findByIdAndUpdate(alloc.inwardId, {
+            $inc: { baseQty: alloc.deductedQty },
+          });
+        }
+        for (const prev of completedDeductions) {
+          await FarmStock.findOneAndUpdate(
+            { farm: farmId, item: prev.item },
+            { $inc: { currentQty: prev.usedQty }, $set: { lastUpdatedBy: req.user._id } }
+          );
+          for (const alloc of prev.batchAllocations || []) {
+            await FeedStockInward.findByIdAndUpdate(alloc.inwardId, {
+              $inc: { baseQty: alloc.deductedQty },
+            });
+          }
+        }
         return res.status(400).json({
           success: false,
           message: `Insufficient stock for ${ing.itemName} while deducting.`,
         });
       }
+
+      completedDeductions.push(ing);
     }
 
     // 5. Deduct optional General Medicines from General Medicine module (FEFO -> FEED_MILL issue)
