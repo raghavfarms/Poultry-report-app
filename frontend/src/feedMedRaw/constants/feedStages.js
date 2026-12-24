@@ -65,6 +65,33 @@ function getExpectedFeedTypesForFlock(flock, ageWeeks) {
 }
 
 /**
+ * Checks whether a prepared FINISHED_FEED stock is compatible with `flock`
+ * (prevents accidentally assigning another flock's dedicated recipe like BP-15 to BP-16).
+ */
+export function isFeedCompatibleWithFlock(pf, flock) {
+  const flockKey = normalizeMatchKey(flock?.flockName);
+  if (!flockKey) return true;
+
+  const assignedKey = normalizeMatchKey(pf?.formulation?.flockName);
+  if (assignedKey && assignedKey !== 'allflocks') {
+    if (assignedKey === flockKey) return true;
+    // Exclude if assigned explicitly to another BP/BR flock code
+    if (/^b[pr]\d+/.test(assignedKey)) return false;
+  }
+
+  const nameKey = normalizeMatchKey(pf?.formulation?.feedName);
+  if (nameKey.includes(flockKey)) return true;
+
+  // Exclude if the feed name carries another specific flock code (e.g. bp15 vs bp16)
+  const embeddedCodes = nameKey.match(/b[pr]\d+/g) || [];
+  if (embeddedCodes.length > 0 && !embeddedCodes.includes(flockKey)) {
+    return false;
+  }
+
+  return true;
+}
+
+/**
  * Auto-select the best Female/All-Bird Feed and Male Feed (28+ weeks)
  * from prepared FINISHED_FEED stock for the selected Flock.
  */
@@ -77,6 +104,8 @@ export function autoMatchFeedsForFlock(flock, preparedFeeds = []) {
       maleReason: '',
       needsMaleFeed: false,
       ageWeeks: 0,
+      allowedPrimaryFeeds: [],
+      allowedMaleFeeds: [],
     };
   }
 
@@ -84,14 +113,42 @@ export function autoMatchFeedsForFlock(flock, preparedFeeds = []) {
   const flockKey = normalizeMatchKey(flock.flockName);
   const nonMaleFeeds = preparedFeeds.filter((pf) => !isMaleFeedStock(pf));
   const maleFeeds = preparedFeeds.filter((pf) => isMaleFeedStock(pf));
-  const primaryPool = nonMaleFeeds.length > 0 ? nonMaleFeeds : preparedFeeds;
+  const basePrimaryPool = nonMaleFeeds.length > 0 ? nonMaleFeeds : preparedFeeds;
+
+  // Only allow feeds that match this flock or are shared across flocks
+  const compatiblePrimary = basePrimaryPool.filter((pf) => isFeedCompatibleWithFlock(pf, flock));
+  const compatibleMale = maleFeeds.filter((pf) => isFeedCompatibleWithFlock(pf, flock));
+
+  // Narrow allowedPrimaryFeeds cleanly by highest matching tier so unrelated stages/flocks don't pollute UI
+  const flockSpecificPrimary = flockKey
+    ? compatiblePrimary.filter((pf) => {
+        const fFlock = normalizeMatchKey(pf.formulation?.flockName);
+        const fName = normalizeMatchKey(pf.formulation?.feedName);
+        return (
+          (fFlock && fFlock !== 'allflocks' && fFlock === flockKey) ||
+          (flockKey.length >= 3 && fName.includes(flockKey))
+        );
+      })
+    : [];
+
+  const expectedTypes = getExpectedFeedTypesForFlock(flock, ageWeeks);
+  const stageMatchedPrimary = compatiblePrimary.filter((pf) =>
+    expectedTypes.includes(pf.formulation?.feedType)
+  );
+
+  const allowedPrimaryFeeds =
+    flockSpecificPrimary.length > 0
+      ? flockSpecificPrimary
+      : stageMatchedPrimary.length > 0
+        ? stageMatchedPrimary
+        : compatiblePrimary;
 
   let primaryMatch = null;
   let primaryReason = '';
 
   // Priority 1: Exact flockName match on Formulation (ignoring hyphens/spaces, e.g. BP-16 == BP16)
   if (flockKey) {
-    primaryMatch = primaryPool.find((pf) => {
+    primaryMatch = allowedPrimaryFeeds.find((pf) => {
       const fFlock = normalizeMatchKey(pf.formulation?.flockName);
       return fFlock && fFlock !== 'allflocks' && fFlock === flockKey;
     });
@@ -100,7 +157,7 @@ export function autoMatchFeedsForFlock(flock, preparedFeeds = []) {
 
   // Priority 2: Feed Name contains the Flock Name (e.g. "RAGHAV BP-16 PHASE-2")
   if (!primaryMatch && flockKey && flockKey.length >= 3) {
-    primaryMatch = primaryPool.find((pf) =>
+    primaryMatch = allowedPrimaryFeeds.find((pf) =>
       normalizeMatchKey(pf.formulation?.feedName).includes(flockKey)
     );
     if (primaryMatch) primaryReason = `Matched name "${flock.flockName}"`;
@@ -108,9 +165,8 @@ export function autoMatchFeedsForFlock(flock, preparedFeeds = []) {
 
   // Priority 3: Age / Stage rule ("CHICKS 0-4w", "GROWER 5-15w", "DEVELOPER", "PHASE-4 >60w")
   if (!primaryMatch) {
-    const expectedTypes = getExpectedFeedTypesForFlock(flock, ageWeeks);
     for (const fType of expectedTypes) {
-      const found = primaryPool.find((pf) => pf.formulation?.feedType === fType);
+      const found = allowedPrimaryFeeds.find((pf) => pf.formulation?.feedType === fType);
       if (found) {
         primaryMatch = found;
         primaryReason = `Matched stage ${fType}`;
@@ -119,29 +175,26 @@ export function autoMatchFeedsForFlock(flock, preparedFeeds = []) {
     }
   }
 
-  // Priority 4: Fallback to first non-male feed in stock
-  if (!primaryMatch) {
-    primaryMatch = primaryPool[0] || null;
-    if (primaryMatch) primaryReason = 'Available feed stock';
+  // Priority 4: Fallback ONLY within this flock's narrowed pool
+  if (!primaryMatch && allowedPrimaryFeeds.length > 0) {
+    primaryMatch = allowedPrimaryFeeds[0];
+    primaryReason = 'Available farm feed';
   }
 
   // Male Feed Rule: From 28 weeks till End, males eat dedicated Male Feed
-  const needsMaleFeed = ageWeeks >= 28 && maleFeeds.length > 0;
+  const needsMaleFeed = ageWeeks >= 28 && compatibleMale.length > 0;
+  const flockSpecificMale = flockKey
+    ? compatibleMale.filter((pf) => normalizeMatchKey(pf.formulation?.flockName) === flockKey)
+    : [];
+  const allowedMaleFeeds = flockSpecificMale.length > 0 ? flockSpecificMale : compatibleMale;
+
   let maleMatch = null;
   let maleReason = '';
 
-  if (needsMaleFeed) {
-    if (flockKey) {
-      maleMatch = maleFeeds.find((pf) => {
-        const fFlock = normalizeMatchKey(pf.formulation?.flockName);
-        return fFlock && fFlock === flockKey;
-      });
-    }
-    if (!maleMatch) {
-      maleMatch =
-        maleFeeds.find((pf) => normalizeMatchKey(pf.formulation?.flockName) === 'allflocks') ||
-        maleFeeds[0];
-    }
+  if (needsMaleFeed && allowedMaleFeeds.length > 0) {
+    maleMatch =
+      allowedMaleFeeds.find((pf) => normalizeMatchKey(pf.formulation?.flockName) === 'allflocks') ||
+      allowedMaleFeeds[0];
     if (maleMatch) {
       maleReason = `Male 28w+ (${Math.floor(ageWeeks)}w)`;
     }
@@ -154,5 +207,7 @@ export function autoMatchFeedsForFlock(flock, preparedFeeds = []) {
     maleReason,
     needsMaleFeed,
     ageWeeks,
+    allowedPrimaryFeeds,
+    allowedMaleFeeds,
   };
 }
