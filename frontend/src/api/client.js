@@ -19,7 +19,7 @@ export async function api(path, options = {}) {
   if (!response.ok) {
     if (response.status === 401 && token)
       window.dispatchEvent(new Event("auth-expired"));
-    throw new Error(data.message || "Request failed.");
+    throw new Error(data.message || data.error || "Request failed.");
   }
   return data;
 }

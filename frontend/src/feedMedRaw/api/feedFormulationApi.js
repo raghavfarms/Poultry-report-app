@@ -49,3 +49,22 @@ export async function toggleFormulationStatusApi(id) {
     method: 'PATCH',
   });
 }
+
+/**
+ * 6. Bulk import multiple Feed Formulations from Excel template
+ */
+export async function bulkImportFormulationsApi(formulations) {
+  return await api('/feed-med-raw/formulations/bulk-import', {
+    method: 'POST',
+    body: { formulations },
+  });
+}
+
+/**
+ * 7. Permanently delete an unused Feed Formulation
+ */
+export async function deleteFormulationApi(id) {
+  return await api(`/feed-med-raw/formulations/${id}`, {
+    method: 'DELETE',
+  });
+}

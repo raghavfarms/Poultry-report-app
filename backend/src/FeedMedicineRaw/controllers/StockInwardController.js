@@ -269,7 +269,7 @@ export async function getFarmStocks(req, res) {
     const stocks = await FarmStock.find(filter)
       .populate('farm', 'name code')
       .populate('item', 'code name itemType uom reorderLevel packagingType packSize')
-      .populate('formulation', 'bomNumber feedName feedType targetBatchSize')
+      .populate('formulation', 'bomNumber feedName feedType consumedBy flockName targetBatchSize')
       .sort({ updatedAt: -1 })
       .lean();
 

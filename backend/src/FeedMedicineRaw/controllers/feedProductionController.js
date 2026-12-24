@@ -60,7 +60,7 @@ export async function createProductionBatch(req, res) {
       return res.status(404).json({ success: false, message: 'Active Feed Formulation recipe not found.' });
     }
 
-    // 1. Validate minimum 0.5 Ton batch size & optional milling loss
+    // 1. Validate minimum 0.5 Ton batch size & scale ingredients first to get real mixed weight
     const tons = Number(batchTons);
     if (!Number.isFinite(tons) || tons < 0.5) {
       return res.status(400).json({
@@ -68,7 +68,13 @@ export async function createProductionBatch(req, res) {
         message: 'Batch size must be at least 0.5 Ton.',
       });
     }
-    const grossProducedKg = Number((tons * 1000).toFixed(3));
+
+    const scaledIngredients = calculateScaledIngredients(formulation, tons);
+    const scaledSumKg = Number(
+      scaledIngredients.reduce((sum, ing) => sum + (Number(ing.usedQty) || 0), 0).toFixed(3)
+    );
+    const grossProducedKg = scaledSumKg > 0 ? scaledSumKg : Number((tons * 1000).toFixed(3));
+
     const lossNum = lossKg === '' || lossKg === null || lossKg === undefined ? 0 : Number(lossKg);
     if (!Number.isFinite(lossNum) || lossNum < 0) {
       return res.status(400).json({
@@ -84,8 +90,8 @@ export async function createProductionBatch(req, res) {
     }
     const totalProducedKg = Number((grossProducedKg - lossNum).toFixed(3));
 
-    // 2. Scale recipe & verify ALL stock (FarmStock + non-expired FEFO + extra General Medicines) BEFORE deducting
-    const scaledIngredients = calculateScaledIngredients(formulation, tons);
+    // 2. Verify ALL stock (FarmStock + non-expired FEFO + extra General Medicines) BEFORE deducting
+    await verifyIngredientsStockAvailable(farmId, scaledIngredients);
     await verifyIngredientsStockAvailable(farmId, scaledIngredients);
     const verifiedExtras = await verifyGeneralMedicinesAvailable(farmId, extraGeneralMedicines);
 

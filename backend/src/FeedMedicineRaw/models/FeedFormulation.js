@@ -65,6 +65,8 @@ const feedFormulationSchema = new mongoose.Schema(
         'PHASE-1',
         'PHASE-2',
         'PHASE-3',
+        'PHASE-4',
+        'MALE FEED',
         'OTHER',
       ],
       default: 'PHASE-2',

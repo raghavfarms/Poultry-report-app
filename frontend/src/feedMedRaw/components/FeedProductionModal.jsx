@@ -69,12 +69,6 @@ export default function FeedProductionModal({
   }, [farmStocks]);
 
   const tonsNum = Number(batchTons) || 0;
-  const grossProducedKg = Number((tonsNum * 1000).toFixed(3));
-  const lossNum = lossKg === '' ? 0 : Number(lossKg);
-  const isLossInvalid = !Number.isFinite(lossNum) || lossNum < 0 || (grossProducedKg > 0 && lossNum >= grossProducedKg);
-  const totalProducedKg = isLossInvalid
-    ? grossProducedKg
-    : Number((grossProducedKg - lossNum).toFixed(3));
 
   const scaledPreview = useMemo(() => {
     if (!selectedFormulation || tonsNum <= 0) return [];
@@ -98,6 +92,24 @@ export default function FeedProductionModal({
       };
     });
   }, [selectedFormulation, tonsNum, stockByItemId]);
+
+  // Real mixed weight equals the actual sum of scaled ingredients (e.g. 999.5 kg if recipe is 999.5 kg)
+  const grossProducedKg = useMemo(() => {
+    if (tonsNum <= 0) return 0;
+    if (scaledPreview.length > 0) {
+      return Number(
+        scaledPreview.reduce((sum, row) => sum + (Number(row.usedQty) || 0), 0).toFixed(3)
+      );
+    }
+    return Number((tonsNum * 1000).toFixed(3));
+  }, [tonsNum, scaledPreview]);
+
+  const lossNum = lossKg === '' ? 0 : Number(lossKg);
+  const isLossInvalid =
+    !Number.isFinite(lossNum) || lossNum < 0 || (grossProducedKg > 0 && lossNum >= grossProducedKg);
+  const totalProducedKg = isLossInvalid
+    ? grossProducedKg
+    : Number((grossProducedKg - lossNum).toFixed(3));
 
   const hasShortage = scaledPreview.some((row) => !row.isOk);
 

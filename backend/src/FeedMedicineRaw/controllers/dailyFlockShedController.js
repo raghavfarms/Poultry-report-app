@@ -101,10 +101,11 @@ export async function createDailyFlockShedEntry(req, res) {
       const isUnplaced = !rawShed || rawShed === 'UNPLACED';
       const shedId = isUnplaced ? null : rawShed;
       const feedQtyKg = Number(row.feedQtyKg) || 0;
+      const maleFeedQtyKg = Number(row.maleFeedQtyKg) || 0;
       const femMort = Number(row.femaleMortality) || 0;
       const maleMort = Number(row.maleMortality) || 0;
 
-      if (feedQtyKg === 0 && femMort === 0 && maleMort === 0) continue;
+      if (feedQtyKg === 0 && maleFeedQtyKg === 0 && femMort === 0 && maleMort === 0) continue;
 
       if (isUnplaced) {
         if ((flock.placements || []).length > 0 && uLiveF + uLiveM <= 0) {
@@ -120,7 +121,7 @@ export async function createDailyFlockShedEntry(req, res) {
         });
       }
 
-      if (feedQtyKg < 0 || femMort < 0 || maleMort < 0) {
+      if (feedQtyKg < 0 || maleFeedQtyKg < 0 || femMort < 0 || maleMort < 0) {
         return res.status(400).json({
           success: false,
           message: 'Feed quantity and mortality cannot be negative.',
@@ -168,11 +169,28 @@ export async function createDailyFlockShedEntry(req, res) {
         );
       }
 
+      let maleFormulationId = null;
+      if (maleFeedQtyKg > 0) {
+        if (!row.maleFormulationId || !mongoose.Types.ObjectId.isValid(row.maleFormulationId)) {
+          return res.status(400).json({
+            success: false,
+            message: `${shedLabel}: Select a Male Feed when issuing ${maleFeedQtyKg} kg male feed.`,
+          });
+        }
+        maleFormulationId = String(row.maleFormulationId);
+        feedNeededByFormulation.set(
+          maleFormulationId,
+          Number(((feedNeededByFormulation.get(maleFormulationId) || 0) + maleFeedQtyKg).toFixed(3))
+        );
+      }
+
       parsedLines.push({
         shedId,
         shedName: shedLabel,
         formulationId,
         feedQtyKg: Number(feedQtyKg.toFixed(3)),
+        maleFormulationId,
+        maleFeedQtyKg: Number(maleFeedQtyKg.toFixed(3)),
         femaleMortality: femMort,
         maleMortality: maleMort,
       });
@@ -276,6 +294,9 @@ export async function createDailyFlockShedEntry(req, res) {
         formulation: line.formulationId,
         feedName: line.formulationId ? formNameMap.get(line.formulationId) || '' : '',
         feedQtyKg: line.feedQtyKg,
+        maleFormulation: line.maleFormulationId,
+        maleFeedName: line.maleFormulationId ? formNameMap.get(line.maleFormulationId) || '' : '',
+        maleFeedQtyKg: line.maleFeedQtyKg,
         femaleMortality: line.femaleMortality,
         maleMortality: line.maleMortality,
         totalMortality: line.femaleMortality + line.maleMortality,
@@ -284,7 +305,7 @@ export async function createDailyFlockShedEntry(req, res) {
     });
 
     const totalFeedKg = Number(
-      finalShedEntries.reduce((s, r) => s + r.feedQtyKg, 0).toFixed(3)
+      finalShedEntries.reduce((s, r) => s + r.feedQtyKg + r.maleFeedQtyKg, 0).toFixed(3)
     );
     const totalFemaleMortality = finalShedEntries.reduce((s, r) => s + r.femaleMortality, 0);
     const totalMaleMortality = finalShedEntries.reduce((s, r) => s + r.maleMortality, 0);
@@ -377,12 +398,16 @@ export async function cancelDailyFlockShedEntry(req, res) {
       return res.status(400).json({ success: false, message: 'This entry is already cancelled.' });
     }
 
-    // 1. Restore FINISHED_FEED stock grouped by formulation
+    // 1. Restore FINISHED_FEED stock grouped by formulation (both Female/All and Male feed)
     const restoreMap = new Map();
     for (const line of entry.shedEntries || []) {
       if (line.formulation && line.feedQtyKg > 0) {
         const key = String(line.formulation);
         restoreMap.set(key, Number(((restoreMap.get(key) || 0) + line.feedQtyKg).toFixed(3)));
+      }
+      if (line.maleFormulation && line.maleFeedQtyKg > 0) {
+        const key = String(line.maleFormulation);
+        restoreMap.set(key, Number(((restoreMap.get(key) || 0) + line.maleFeedQtyKg).toFixed(3)));
       }
     }
     for (const [fId, qty] of restoreMap.entries()) {

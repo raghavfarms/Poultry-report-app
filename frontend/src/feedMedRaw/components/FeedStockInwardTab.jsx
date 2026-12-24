@@ -532,33 +532,35 @@ export default function FeedStockInwardTab({
         </div>
 
         {/* Full-Width 3-Tab Strip: 1. Item IN/OUT, 2. Stock Report, 3. Flock & Mortality */}
-        <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-100/90 rounded-xl">
+        <div className="grid grid-cols-3 gap-1 sm:gap-1.5 p-1 bg-slate-100/90 rounded-xl">
           <button
             type="button"
             onClick={() => setViewMode('daily')}
-            className={`w-full py-2 px-2 sm:px-3 rounded-lg text-[10px] sm:text-xs font-bold transition flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer ${
+            className={`w-full py-2 px-1.5 sm:px-3 rounded-lg text-[11px] sm:text-xs font-bold transition flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer whitespace-nowrap ${
               viewMode === 'daily'
                 ? 'bg-emerald-600 text-white shadow-xs'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
             }`}
           >
-            <span className="text-xs sm:text-sm">⚡</span>
-            <span>Item IN/OUT</span>
+            <span className="text-xs sm:text-sm shrink-0">⚡</span>
+            <span className="sm:hidden">IN / OUT</span>
+            <span className="hidden sm:inline">Item IN/OUT</span>
           </button>
 
           <button
             type="button"
             onClick={() => setViewMode('stock')}
-            className={`w-full py-2 px-2 sm:px-3 rounded-lg text-[10px] sm:text-xs font-bold transition flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer ${
+            className={`w-full py-2 px-1.5 sm:px-3 rounded-lg text-[11px] sm:text-xs font-bold transition flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer whitespace-nowrap ${
               viewMode === 'stock'
                 ? 'bg-emerald-600 text-white shadow-xs'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
             }`}
           >
-            <span className="text-xs sm:text-sm">📦</span>
-            <span>Stock Report</span>
+            <span className="text-xs sm:text-sm shrink-0">📦</span>
+            <span className="sm:hidden">Stock</span>
+            <span className="hidden sm:inline">Stock Report</span>
             {stockCounts.low > 0 && (
-              <span className="px-1.5 py-0.2 bg-rose-500 text-white rounded-full text-[9px] font-black leading-tight">
+              <span className="px-1.5 py-0.2 bg-rose-500 text-white rounded-full text-[9px] font-black leading-tight shrink-0">
                 {stockCounts.low}
               </span>
             )}
@@ -567,14 +569,15 @@ export default function FeedStockInwardTab({
           <button
             type="button"
             onClick={() => setViewMode('flock')}
-            className={`w-full py-2 px-2 sm:px-3 rounded-lg text-[10px] sm:text-xs font-bold transition flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer ${
+            className={`w-full py-2 px-1.5 sm:px-3 rounded-lg text-[11px] sm:text-xs font-bold transition flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer whitespace-nowrap ${
               viewMode === 'flock'
                 ? 'bg-emerald-600 text-white shadow-xs'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
             }`}
           >
-            <span className="text-xs sm:text-sm">🏠</span>
-            <span>Flock &amp; Mortality</span>
+            <span className="text-xs sm:text-sm shrink-0">🏠</span>
+            <span className="sm:hidden">Flock</span>
+            <span className="hidden sm:inline">Flock &amp; Mortality</span>
           </button>
         </div>
       </div>

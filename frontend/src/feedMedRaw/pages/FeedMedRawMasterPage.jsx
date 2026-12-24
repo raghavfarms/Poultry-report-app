@@ -12,14 +12,21 @@ import {
 import {
   fetchFormulations,
   toggleFormulationStatusApi,
+  deleteFormulationApi,
 } from '../api/feedFormulationApi.js';
 import { fetchFeedSuppliers } from '../api/feedSupplierApi.js';
 import { fetchSheds, fetchShedFirms } from '../api/shedApi.js';
 import { fetchFlocks } from '../api/flockApi.js';
 import FeedFormulationModal from '../components/FeedFormulationModal.jsx';
+import FeedFormulationImportModal from '../components/FeedFormulationImportModal.jsx';
 import FeedSuppliersTab from '../components/FeedSuppliersTab.jsx';
 import FeedShedsTab from '../components/FeedShedsTab.jsx';
 import FeedFlocksTab from '../components/FeedFlocksTab.jsx';
+import { FEED_TYPE_OPTIONS, getFeedTypeLabel } from '../constants/feedStages.js';
+import {
+  downloadFormulationTemplateExcel,
+  parseFormulationExcelFile,
+} from '../utils/formulationExcel.js';
 
 // Default options matching client requirements
 const FEED_MED_CATEGORIES = ['Regular', 'Treatment'];
@@ -28,17 +35,6 @@ const FEED_MED_PACKAGINGS = ['Bag', 'Drum', 'Bottle', 'Can', 'Box', 'Packet', 'V
 // Raw Material packagings include Ton, Bag, Bulk, etc.
 const RAW_MATERIAL_PACKAGINGS = ['Ton', 'Bag', 'Drum', 'Box', 'Bulk'];
 const DEFAULT_UNITS = ['kg', 'gm', 'ltr', 'ml'];
-const FEED_TYPES = [
-  'All',
-  'CHICKS',
-  'GROWER',
-  'DEVELOPER',
-  'PRE-BREEDER',
-  'PHASE-1',
-  'PHASE-2',
-  'PHASE-3',
-  'OTHER',
-];
 
 const INITIAL_FORM = {
   code: '',
@@ -209,10 +205,25 @@ export default function FeedMedRawMasterPage() {
   const [isBulkImportOpen, setIsBulkImportOpen] = useState(false);
   const [importPreview, setImportPreview] = useState([]);
   const [isImporting, setIsImporting] = useState(false);
+  const [isFormulationImportOpen, setIsFormulationImportOpen] = useState(false);
+  const [formulationImportData, setFormulationImportData] = useState({
+    workbook: null,
+    sheetNames: [],
+    sheetName: '',
+    recipes: [],
+  });
   const fileInputRef = useRef(null);
 
   // 📥 Download Sample Excel Template
   const handleDownloadSampleExcel = () => {
+    if (activeTab === 'feed-formulation') {
+      const activeFlocks = allFlocks.filter(
+        (fl) => fl.isActive !== false && fl.status !== 'Completed'
+      );
+      downloadFormulationTemplateExcel({ masterItems: allItems, activeFlocks });
+      return;
+    }
+
     const isMed = activeTab === 'feed-medicine';
     const sampleData = isMed
       ? [
@@ -297,6 +308,33 @@ export default function FeedMedRawMasterPage() {
   const handleFileUpload = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+
+    if (activeTab === 'feed-formulation') {
+      const reader = new FileReader();
+      reader.onload = (evt) => {
+        try {
+          const parsed = parseFormulationExcelFile(evt.target.result, {
+            masterItems: allItems,
+            existingFormulations: allFormulations,
+            allFlocks,
+          });
+          setFormulationImportData({
+            workbook: parsed.workbook,
+            sheetNames: parsed.sheetNames,
+            sheetName: parsed.sheetName,
+            recipes: parsed.recipes,
+          });
+          setIsFormulationImportOpen(true);
+        } catch (err) {
+          console.error('Error reading formulation Excel:', err);
+          alert(err?.message || 'Failed to parse Formulation Excel file.');
+        } finally {
+          e.target.value = '';
+        }
+      };
+      reader.readAsArrayBuffer(file);
+      return;
+    }
 
     const targetItemType = activeTab === 'feed-medicine' ? 'Feed Medicine' : 'Raw Material';
     const reader = new FileReader();
@@ -755,6 +793,27 @@ export default function FeedMedRawMasterPage() {
     }
   };
 
+  // Permanently delete an unused formulation
+  const handleDeleteFormulation = async (item) => {
+    setOpenActionId(null);
+    if (
+      !window.confirm(
+        `Delete formulation "${item.feedName}" (${item.bomNumber || ''}) permanently?`
+      )
+    ) {
+      return;
+    }
+    try {
+      await deleteFormulationApi(item._id);
+      if (expandedRecipeId === item._id) setExpandedRecipeId(null);
+      await loadFormulations();
+      setSuccessMsg(`Formulation "${item.feedName}" deleted!`);
+      setTimeout(() => setSuccessMsg(''), 3500);
+    } catch (err) {
+      alert(err?.message || 'Failed to delete formulation');
+    }
+  };
+
   return (
     <div className="space-y-3 sm:space-y-4 p-2 sm:p-4 max-w-7xl mx-auto">
       {/* 0. Master Switch Tabs (Medicine, Raw Material, Formulation) */}
@@ -919,7 +978,7 @@ export default function FeedMedRawMasterPage() {
       ) : (
         <>
       {/* 1. Header Section */}
-      <div className="flex justify-between items-center gap-2 bg-white p-3 sm:p-5 rounded-xl border border-slate-200 shadow-xs">
+      <div className="flex flex-wrap justify-between items-center gap-2 bg-white p-3 sm:p-5 rounded-xl border border-slate-200 shadow-xs">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5 sm:gap-2">
             <span className="text-lg sm:text-2xl shrink-0">
@@ -942,7 +1001,7 @@ export default function FeedMedRawMasterPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2 shrink-0">
           {/* Hidden file input for Excel upload */}
           <input
             type="file"
@@ -952,7 +1011,7 @@ export default function FeedMedRawMasterPage() {
             className="hidden"
           />
 
-          {/* Excel Template & Upload buttons (only for Feed Medicine & Raw Material tabs) */}
+          {/* Excel Template & Upload buttons in Header for Feed Medicine & Raw Material tabs */}
           {(activeTab === 'feed-medicine' || activeTab === 'raw-material') && (
             <>
               {/* 1. Download Sample Button */}
@@ -960,7 +1019,9 @@ export default function FeedMedRawMasterPage() {
                 type="button"
                 onClick={handleDownloadSampleExcel}
                 className="bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 font-semibold px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-lg shadow-2xs transition flex items-center gap-1.5 cursor-pointer text-xs shrink-0"
-                title={`Download sample ${activeTab === 'feed-medicine' ? 'Feed Medicine' : 'Raw Material'} Excel template`}
+                title={`Download sample ${
+                  activeTab === 'feed-medicine' ? 'Feed Medicine' : 'Raw Material'
+                } Excel template`}
               >
                 <span>📥</span>
                 <span className="hidden sm:inline">Sample Excel</span>
@@ -972,7 +1033,9 @@ export default function FeedMedRawMasterPage() {
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
                   className="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-lg shadow-xs transition flex items-center gap-1.5 cursor-pointer text-xs shrink-0"
-                  title={`Upload ${activeTab === 'feed-medicine' ? 'Feed Medicine' : 'Raw Material'} Excel sheet`}
+                  title={`Upload ${
+                    activeTab === 'feed-medicine' ? 'Feed Medicine' : 'Raw Material'
+                  } Excel sheet`}
                 >
                   <span>📊</span>
                   <span>Upload Excel</span>
@@ -1087,9 +1150,10 @@ export default function FeedMedRawMasterPage() {
               onChange={(e) => setFeedTypeFilter(e.target.value)}
               className="w-full h-8 sm:h-10 px-2 sm:px-3 border border-slate-300 rounded-lg text-xs sm:text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none bg-white cursor-pointer font-medium"
             >
-              {FEED_TYPES.map((t) => (
-                <option key={t} value={t}>
-                  {t === 'All' ? 'All Feed Stages' : t}
+              <option value="All">All Feed Stages</option>
+              {FEED_TYPE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
                 </option>
               ))}
             </select>
@@ -1097,7 +1161,7 @@ export default function FeedMedRawMasterPage() {
         )}
 
         {/* Status Filter */}
-        <div className="sm:w-44">
+        <div className={activeTab === 'feed-formulation' ? 'sm:w-36' : 'sm:w-44'}>
           <label className="block text-[10px] sm:text-[11px] font-semibold text-slate-600 uppercase mb-0.5">
             Status
           </label>
@@ -1111,6 +1175,37 @@ export default function FeedMedRawMasterPage() {
             <option value="inactive">Inactive Only</option>
           </select>
         </div>
+
+        {/* Bulk Excel Import / Template (Feed Formulation tab - cleanly aligned in toolbar) */}
+        {activeTab === 'feed-formulation' && (
+          <div className="shrink-0">
+            <label className="block text-[10px] sm:text-[11px] font-semibold text-slate-600 uppercase mb-0.5">
+              Bulk Excel
+            </label>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleDownloadSampleExcel}
+                className="h-8 sm:h-10 px-2.5 sm:px-3 bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 font-semibold rounded-lg transition flex items-center gap-1.5 cursor-pointer text-xs whitespace-nowrap"
+                title="Download sample Feed Formulation Excel template"
+              >
+                <span>📥</span>
+                <span>Template</span>
+              </button>
+              {canManage && (
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="h-8 sm:h-10 px-2.5 sm:px-3.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg shadow-2xs transition flex items-center gap-1.5 cursor-pointer text-xs whitespace-nowrap"
+                  title="Upload filled Feed Formulation Excel sheet"
+                >
+                  <span>📊</span>
+                  <span>Upload</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* 3. Table / Directory (Desktop Table + Mobile Cards) */}
@@ -1125,17 +1220,17 @@ export default function FeedMedRawMasterPage() {
             /* ==================================== */
             <table className="w-full text-left border-collapse table-auto">
               <thead className="sticky top-0 bg-slate-50 z-10 shadow-2xs">
-                <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600 uppercase tracking-wider">
-                  <th className="py-2.5 px-3 whitespace-nowrap w-24">BOM Code</th>
-                  <th className="py-2.5 px-3 min-w-[140px]">Recipe / Feed Name</th>
-                  <th className="py-2.5 px-2.5 whitespace-nowrap w-24">Stage / Type</th>
-                  <th className="py-2.5 px-2.5 whitespace-nowrap w-24">Consumed By</th>
-                  <th className="py-2.5 px-2.5 whitespace-nowrap w-24">Target Flock</th>
-                  <th className="py-2.5 px-2 text-center whitespace-nowrap w-24">Batch Items</th>
-                  <th className="py-2.5 px-2 text-center whitespace-nowrap w-28">1 Ton Batch</th>
-                  <th className="py-2.5 px-2 text-center whitespace-nowrap w-20">Status</th>
+                <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold text-slate-600 uppercase tracking-wide">
+                  <th className="py-2.5 px-2.5 whitespace-nowrap">BOM</th>
+                  <th className="py-2.5 px-2.5">Recipe / Feed Name</th>
+                  <th className="py-2.5 px-2 whitespace-nowrap">Stage / Type</th>
+                  <th className="py-2.5 px-2 whitespace-nowrap">Consumed</th>
+                  <th className="py-2.5 px-2 whitespace-nowrap">Flock</th>
+                  <th className="py-2.5 px-1.5 text-center whitespace-nowrap">Items</th>
+                  <th className="py-2.5 px-1.5 text-center whitespace-nowrap">Batch</th>
+                  <th className="py-2.5 px-1.5 text-center whitespace-nowrap">Status</th>
                   {canManage && (
-                    <th className="py-2.5 px-2 pr-4 text-right whitespace-nowrap w-12">Actions</th>
+                    <th className="py-2.5 px-2 pr-3 text-right whitespace-nowrap">Action</th>
                   )}
                 </tr>
               </thead>
@@ -1167,10 +1262,10 @@ export default function FeedMedRawMasterPage() {
                           }`}
                           onClick={() => setExpandedRecipeId(isExpanded ? null : item._id)}
                         >
-                          <td className="py-2.5 px-3 font-mono font-bold text-teal-800 whitespace-nowrap">
+                          <td className="py-2.5 px-2.5 font-mono font-bold text-teal-800 whitespace-nowrap text-[11px]">
                             {item.bomNumber}
                           </td>
-                          <td className="py-2.5 px-3">
+                          <td className="py-2.5 px-2.5">
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <span className="font-bold text-slate-900 text-xs">{item.feedName}</span>
                               {item.farm === 'Raghav' ? (
@@ -1188,37 +1283,40 @@ export default function FeedMedRawMasterPage() {
                               )}
                             </div>
                             {item.notes && (
-                              <div className="text-[10px] text-slate-400 italic truncate max-w-xs">
+                              <div
+                                className="text-[10px] text-slate-400 italic truncate max-w-[180px]"
+                                title={item.notes}
+                              >
                                 {item.notes}
                               </div>
                             )}
                           </td>
-                          <td className="py-2.5 px-2.5 whitespace-nowrap">
-                            <span className="inline-block px-2 py-0.2 rounded-full text-[11px] font-semibold bg-teal-50 text-teal-800 border border-teal-200">
-                              {item.feedType}
+                          <td className="py-2.5 px-2 whitespace-nowrap">
+                            <span className="inline-block px-1.5 py-0.2 rounded-full text-[10px] font-semibold bg-teal-50 text-teal-800 border border-teal-200">
+                              {getFeedTypeLabel(item.feedType)}
                             </span>
                           </td>
-                          <td className="py-2.5 px-2.5 text-xs text-slate-700 whitespace-nowrap">
+                          <td className="py-2.5 px-2 text-[11px] text-slate-700 whitespace-nowrap">
                             {item.consumedBy === 'FEMALE'
                               ? 'Female'
                               : item.consumedBy === 'MALE'
                                 ? 'Male'
                                 : 'All Birds'}
                           </td>
-                          <td className="py-2.5 px-2.5 text-xs text-slate-500 whitespace-nowrap">
+                          <td className="py-2.5 px-2 text-[11px] text-slate-500 whitespace-nowrap">
                             {item.flockName || 'All Flocks'}
                           </td>
-                          <td className="py-2.5 px-2 text-center font-medium whitespace-nowrap">
-                            <span className="text-xs text-slate-800 font-bold">
+                          <td className="py-2.5 px-1.5 text-center font-medium whitespace-nowrap">
+                            <span className="text-[11px] text-slate-800 font-bold">
                               {item.items?.length || 0} items
                             </span>
                             <div className="text-[10px] text-teal-700 font-semibold">
                               {isExpanded ? '▲ Hide' : '▼ View'}
                             </div>
                           </td>
-                          <td className="py-2.5 px-2 text-center whitespace-nowrap">
+                          <td className="py-2.5 px-1.5 text-center whitespace-nowrap">
                             <span
-                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold border ${
+                              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold border ${
                                 isBalanced
                                   ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
                                   : 'bg-amber-50 text-amber-800 border-amber-300'
@@ -1228,9 +1326,9 @@ export default function FeedMedRawMasterPage() {
                               <span>{item.totalWeight || 0} kg</span>
                             </span>
                           </td>
-                          <td className="py-2.5 px-2 text-center whitespace-nowrap">
+                          <td className="py-2.5 px-1.5 text-center whitespace-nowrap">
                             <span
-                              className={`inline-block px-2 py-0.2 rounded-full text-[10px] font-semibold ${
+                              className={`inline-block px-1.5 py-0.2 rounded-full text-[10px] font-semibold ${
                                 item.isActive
                                   ? 'bg-emerald-100 text-emerald-800'
                                   : 'bg-rose-100 text-rose-800'
@@ -1240,7 +1338,7 @@ export default function FeedMedRawMasterPage() {
                             </span>
                           </td>
                           {canManage && (
-                            <td className="py-2.5 px-2 pr-4 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                            <td className="py-2.5 px-1.5 pr-3 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                               <div className="relative inline-block text-left">
                                 <button
                                   type="button"
@@ -1308,6 +1406,14 @@ export default function FeedMedRawMasterPage() {
                                       >
                                         <span>{item.isActive ? '⏸️' : '▶️'}</span>
                                         {item.isActive ? 'Deactivate' : 'Activate'}
+                                      </button>
+                                      <div className="my-1 border-t border-slate-100" />
+                                      <button
+                                        type="button"
+                                        onClick={() => handleDeleteFormulation(item)}
+                                        className="w-full px-3.5 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 flex items-center gap-2 transition cursor-pointer"
+                                      >
+                                        <span>🗑️</span> Delete
                                       </button>
                                     </div>
                                   </>
@@ -1692,6 +1798,14 @@ export default function FeedMedRawMasterPage() {
                                     <span>{item.isActive ? '⏸️' : '▶️'}</span>
                                     {item.isActive ? 'Deactivate' : 'Activate'}
                                   </button>
+                                  <div className="my-1 border-t border-slate-100" />
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteFormulation(item)}
+                                    className="w-full px-3 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 flex items-center gap-2 transition cursor-pointer"
+                                  >
+                                    <span>🗑️</span> Delete
+                                  </button>
                                 </div>
                               </>
                             )}
@@ -1702,7 +1816,7 @@ export default function FeedMedRawMasterPage() {
 
                     <div className="flex flex-wrap items-center gap-2 text-[10px] text-slate-600">
                       <span className="px-1.5 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200 font-bold">
-                        {item.feedType}
+                        {getFeedTypeLabel(item.feedType)}
                       </span>
                       <span>• {item.consumedBy}</span>
                       <span>• {item.flockName || 'All Flocks'}</span>
@@ -2408,7 +2522,26 @@ export default function FeedMedRawMasterPage() {
         onSaved={loadFormulations}
         editingFormulation={editingFormulation}
         masterItems={allItems}
+        allFlocks={allFlocks}
         defaultFarm={formulationFarmFilter}
+      />
+
+      {/* 5B. FEED FORMULATION EXCEL IMPORT PREVIEW MODAL */}
+      <FeedFormulationImportModal
+        isOpen={isFormulationImportOpen}
+        onClose={() => setIsFormulationImportOpen(false)}
+        workbook={formulationImportData.workbook}
+        sheetNames={formulationImportData.sheetNames}
+        initialSheetName={formulationImportData.sheetName}
+        initialRecipes={formulationImportData.recipes}
+        masterItems={allItems}
+        existingFormulations={allFormulations}
+        allFlocks={allFlocks}
+        onImported={(res) => {
+          setSuccessMsg(res?.message || 'Feed Formulations imported successfully!');
+          loadFormulations();
+          setTimeout(() => setSuccessMsg(''), 4000);
+        }}
       />
 
       {/* 6. EXCEL BULK IMPORT PREVIEW MODAL */}

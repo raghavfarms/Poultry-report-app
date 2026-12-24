@@ -1,16 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { createFormulationApi, updateFormulationApi } from '../api/feedFormulationApi.js';
-
-const FEED_TYPES = [
-  'CHICKS',
-  'GROWER',
-  'DEVELOPER',
-  'PRE-BREEDER',
-  'PHASE-1',
-  'PHASE-2',
-  'PHASE-3',
-  'OTHER',
-];
+import { FEED_TYPE_OPTIONS, LEGACY_FEED_TYPE_LABELS } from '../constants/feedStages.js';
 
 const CONSUMED_BY_OPTIONS = ['ALL BIRDS', 'FEMALE', 'MALE'];
 
@@ -83,6 +73,7 @@ export default function FeedFormulationModal({
   onSaved,
   editingFormulation = null,
   masterItems = [], // All Raw Materials and Feed Medicines from catalog
+  allFlocks = [], // Real flocks for Flock Assigned dropdown
   defaultFarm = 'Raghav',
 }) {
   const [feedName, setFeedName] = useState('');
@@ -226,16 +217,19 @@ export default function FeedFormulationModal({
     });
   };
 
-  // Change quantity of an ingredient
-  const handleQuantityChange = (index, value) => {
-    const qty = value === '' ? '' : Number(value);
+  // Change quantity of an ingredient (only numeric/decimal input accepted, no spinner arrows)
+  const handleQuantityChange = (index, rawValue) => {
+    const cleaned = String(rawValue).trim();
+    if (cleaned !== '' && !/^\d*\.?\d*$/.test(cleaned)) {
+      return;
+    }
     setItems((prev) => {
       const copy = [...prev];
-      const numericQty = Number(qty) || 0;
+      const numericQty = Number(cleaned) || 0;
       const pct = targetBatchSize > 0 ? Number(((numericQty / targetBatchSize) * 100).toFixed(2)) : 0;
       copy[index] = {
         ...copy[index],
-        quantity: qty,
+        quantity: cleaned,
         percentage: pct,
       };
       return copy;
@@ -336,11 +330,14 @@ export default function FeedFormulationModal({
         throw new Error('Please select at least one ingredient with a quantity greater than 0 kg.');
       }
 
+      const finalFeedType = feedType || 'PHASE-2';
+      const finalConsumedBy = finalFeedType === 'MALE FEED' ? 'MALE' : consumedBy;
+
       const payload = {
         feedName: feedName.trim(),
         farm: farm || 'All Farms',
-        feedType,
-        consumedBy,
+        feedType: finalFeedType,
+        consumedBy: finalConsumedBy,
         flockName: flockName.trim() || 'All Flocks',
         targetBatchSize: Number(targetBatchSize) || 1000,
         startDate: startDate || null,
@@ -361,6 +358,31 @@ export default function FeedFormulationModal({
       setError(err?.message || 'Failed to save formulation.');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const farmFlockOptions = useMemo(() => {
+    const active = allFlocks.filter((fl) => fl.status === 'Active');
+    if (farm === 'All Farms') return active;
+    const key = (farm || '').toLowerCase();
+    return active.filter((fl) => (fl.farm?.name || '').toLowerCase().includes(key));
+  }, [allFlocks, farm]);
+
+  const handleFeedTypeChange = (nextType) => {
+    setFeedType(nextType);
+    if (nextType === 'MALE FEED') {
+      setConsumedBy('MALE');
+      if (!editingFormulation) setFlockName('All Flocks');
+      return;
+    }
+    if (!editingFormulation) {
+      if (['PHASE-1', 'PHASE-2', 'PHASE-3', 'PHASE-4'].includes(nextType)) {
+        setConsumedBy('FEMALE');
+      } else {
+        setConsumedBy('ALL BIRDS');
+      }
+    } else if (consumedBy === 'MALE') {
+      setConsumedBy('ALL BIRDS');
     }
   };
 
@@ -390,7 +412,7 @@ export default function FeedFormulationModal({
       onClick={onClose}
     >
       <div
-        className="bg-white w-full max-w-xl sm:max-w-[620px] rounded-xl shadow-2xl animate-in fade-in zoom-in-95 duration-150 my-auto cursor-default max-h-[92vh] sm:max-h-[88vh] flex flex-col overflow-hidden border border-slate-200"
+        className="bg-white w-full max-w-xl sm:max-w-[670px] rounded-xl shadow-2xl animate-in fade-in zoom-in-95 duration-150 my-auto cursor-default max-h-[92vh] sm:max-h-[88vh] flex flex-col overflow-hidden border border-slate-200"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
@@ -429,96 +451,120 @@ export default function FeedFormulationModal({
             )}
 
             {/* Section 1: Recipe Meta Information (Compact 2-Row Grid) */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-6 gap-2 bg-slate-50/80 p-2.5 rounded-lg border border-slate-200/80">
-              {/* Feed Name */}
-              <div className="sm:col-span-2 md:col-span-4">
-                <label className="block text-[10px] font-bold text-slate-700 uppercase tracking-wide mb-0.5">
-                  Feed / Formulation Name <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  autoFocus
-                  placeholder="e.g. SANJANA BP-10 / Layer Phase-2 High Yield"
-                  value={feedName}
-                  onChange={(e) => setFeedName(e.target.value)}
-                  className="w-full h-7.5 px-2.5 border border-slate-300 rounded-md text-xs font-semibold text-slate-800 focus:ring-1 focus:ring-emerald-500 focus:outline-none bg-white"
-                />
+            <div className="bg-slate-50/80 p-2.5 rounded-lg border border-slate-200/80 space-y-2">
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                {/* Feed Name */}
+                <div className="sm:col-span-8">
+                  <label className="block text-[10px] font-bold text-slate-700 uppercase tracking-wide mb-0.5">
+                    Feed / Formulation Name <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    autoFocus
+                    placeholder="e.g. SANJANA BP-10 / Layer Phase-2 High Yield"
+                    value={feedName}
+                    onChange={(e) => setFeedName(e.target.value)}
+                    className="w-full h-7.5 px-2.5 border border-slate-300 rounded-md text-xs font-semibold text-slate-800 focus:ring-1 focus:ring-emerald-500 focus:outline-none bg-white"
+                  />
+                </div>
+
+                {/* Farm / Location */}
+                <div className="sm:col-span-4">
+                  <label className="block text-[10px] font-bold text-slate-700 uppercase tracking-wide mb-0.5">
+                    Farm <span className="text-rose-500">*</span>
+                  </label>
+                  <select
+                    value={farm}
+                    onChange={(e) => setFarm(e.target.value)}
+                    className="w-full h-7.5 px-2 border border-slate-300 rounded-md text-xs font-semibold text-slate-800 focus:ring-1 focus:ring-emerald-500 focus:outline-none bg-white cursor-pointer"
+                  >
+                    <option value="Raghav">Raghav Farm</option>
+                    <option value="Sanjana">Sanjana Farm</option>
+                    <option value="All Farms">All Farms (Shared)</option>
+                  </select>
+                </div>
               </div>
 
-              {/* Farm / Location */}
-              <div className="sm:col-span-2 md:col-span-2">
-                <label className="block text-[10px] font-bold text-slate-700 uppercase tracking-wide mb-0.5">
-                  Farm <span className="text-rose-500">*</span>
-                </label>
-                <select
-                  value={farm}
-                  onChange={(e) => setFarm(e.target.value)}
-                  className="w-full h-7.5 px-2 border border-slate-300 rounded-md text-xs font-semibold text-slate-800 focus:ring-1 focus:ring-emerald-500 focus:outline-none bg-white cursor-pointer"
-                >
-                  <option value="Raghav">Raghav Farm</option>
-                  <option value="Sanjana">Sanjana Farm</option>
-                </select>
-              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-[4.9fr_2.5fr_2.8fr_1.8fr] gap-2">
+                {/* Feed Stage / Type */}
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-700 uppercase tracking-wide mb-0.5">
+                    Feed Stage / Type <span className="text-rose-500">*</span>
+                  </label>
+                  <select
+                    value={feedType}
+                    onChange={(e) => handleFeedTypeChange(e.target.value)}
+                    className="w-full h-7.5 px-1.5 border border-slate-300 rounded-md text-[11px] font-semibold text-slate-800 focus:ring-1 focus:ring-emerald-500 focus:outline-none bg-white cursor-pointer"
+                  >
+                    {FEED_TYPE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                    {LEGACY_FEED_TYPE_LABELS[feedType] && (
+                      <option value={feedType}>{LEGACY_FEED_TYPE_LABELS[feedType]}</option>
+                    )}
+                  </select>
+                </div>
 
-              {/* Feed Stage / Type */}
-              <div className="sm:col-span-1 md:col-span-2">
-                <label className="block text-[10px] font-bold text-slate-700 uppercase tracking-wide mb-0.5">
-                  Feed Stage / Type <span className="text-rose-500">*</span>
-                </label>
-                <select
-                  value={feedType}
-                  onChange={(e) => setFeedType(e.target.value)}
-                  className="w-full h-7.5 px-2 border border-slate-300 rounded-md text-xs font-semibold text-slate-800 focus:ring-1 focus:ring-emerald-500 focus:outline-none bg-white cursor-pointer"
-                >
-                  {FEED_TYPES.map((type) => (
-                    <option key={type} value={type}>
-                      {type}
-                    </option>
-                  ))}
-                </select>
-              </div>
+                {/* Consumed By (+15% wider so "ALL BIRDS" fits cleanly) */}
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-700 uppercase tracking-wide mb-0.5">
+                    Consumed By
+                  </label>
+                  <select
+                    value={feedType === 'MALE FEED' ? 'MALE' : consumedBy}
+                    disabled={feedType === 'MALE FEED'}
+                    onChange={(e) => setConsumedBy(e.target.value)}
+                    title={feedType === 'MALE FEED' ? 'Male Feed is strictly for Male birds' : ''}
+                    className={`w-full h-7.5 px-1.5 border rounded-md text-[11px] font-semibold focus:outline-none ${
+                      feedType === 'MALE FEED'
+                        ? 'border-sky-300 bg-sky-50 text-sky-900 cursor-not-allowed'
+                        : 'border-slate-300 bg-white text-slate-800 focus:ring-1 focus:ring-emerald-500 cursor-pointer'
+                    }`}
+                  >
+                    {CONSUMED_BY_OPTIONS.map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-              {/* Consumed By */}
-              <div className="sm:col-span-1 md:col-span-1">
-                <label className="block text-[10px] font-bold text-slate-700 uppercase tracking-wide mb-0.5">
-                  Consumed By
-                </label>
-                <select
-                  value={consumedBy}
-                  onChange={(e) => setConsumedBy(e.target.value)}
-                  className="w-full h-7.5 px-2 border border-slate-300 rounded-md text-xs font-semibold text-slate-800 focus:ring-1 focus:ring-emerald-500 focus:outline-none bg-white cursor-pointer"
-                >
-                  {CONSUMED_BY_OPTIONS.map((opt) => (
-                    <option key={opt} value={opt}>
-                      {opt}
-                    </option>
-                  ))}
-                </select>
-              </div>
+                {/* Flock Assigned (Dropdown linked to Active Flocks) */}
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-700 uppercase tracking-wide mb-0.5">
+                    Flock Assigned
+                  </label>
+                  <select
+                    value={flockName}
+                    onChange={(e) => setFlockName(e.target.value)}
+                    className="w-full h-7.5 px-1.5 border border-slate-300 rounded-md text-[11px] font-semibold text-slate-800 focus:ring-1 focus:ring-emerald-500 focus:outline-none bg-white cursor-pointer"
+                  >
+                    <option value="All Flocks">All Flocks</option>
+                    {farmFlockOptions.map((fl) => (
+                      <option key={fl._id} value={fl.flockName}>
+                        {fl.flockName} ({fl.code})
+                      </option>
+                    ))}
+                    {flockName &&
+                      flockName !== 'All Flocks' &&
+                      !farmFlockOptions.some((fl) => fl.flockName === flockName) && (
+                        <option value={flockName}>{flockName}</option>
+                      )}
+                  </select>
+                </div>
 
-              {/* Flock Assigned */}
-              <div className="sm:col-span-1 md:col-span-2">
-                <label className="block text-[10px] font-bold text-slate-700 uppercase tracking-wide mb-0.5">
-                  Flock Assigned
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. All Flocks / Flock A"
-                  value={flockName}
-                  onChange={(e) => setFlockName(e.target.value)}
-                  className="w-full h-7.5 px-2.5 border border-slate-300 rounded-md text-xs text-slate-800 focus:ring-1 focus:ring-emerald-500 focus:outline-none bg-white"
-                />
-              </div>
-
-              {/* Target Batch Size */}
-              <div className="sm:col-span-1 md:col-span-1">
-                <label className="block text-[10px] font-bold text-slate-700 uppercase tracking-wide mb-0.5">
-                  Batch Size
-                </label>
-                <div className="flex items-center h-7.5 px-2 border border-slate-200 rounded-md bg-slate-100 text-xs font-mono font-bold text-slate-700 justify-between">
-                  <span>{targetBatchSize}</span>
-                  <span className="text-emerald-700 font-sans text-[10px]">kg</span>
+                {/* Target Batch Size */}
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-700 uppercase tracking-wide mb-0.5">
+                    Batch Size
+                  </label>
+                  <div className="flex items-center h-7.5 px-2 border border-slate-200 rounded-md bg-slate-100 text-xs font-mono font-bold text-slate-700 justify-between">
+                    <span>{targetBatchSize}</span>
+                    <span className="text-emerald-700 font-sans text-[10px]">kg</span>
+                  </div>
                 </div>
               </div>
             </div>
@@ -668,9 +714,8 @@ export default function FeedFormulationModal({
                             <td className="py-1.5 px-2 text-right">
                               <div className="relative inline-block w-full">
                                 <input
-                                  type="number"
-                                  min="0"
-                                  step="any"
+                                  type="text"
+                                  inputMode="decimal"
                                   placeholder="0.0"
                                   value={row.quantity}
                                   onChange={(e) => handleQuantityChange(idx, e.target.value)}

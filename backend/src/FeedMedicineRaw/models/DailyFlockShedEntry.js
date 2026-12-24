@@ -27,6 +27,21 @@ const shedFeedMortalityLineSchema = new mongoose.Schema(
       min: 0,
       default: 0,
     },
+    maleFormulation: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'FeedFormulation',
+      default: null,
+    },
+    maleFeedName: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    maleFeedQtyKg: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
     femaleMortality: {
       type: Number,
       min: 0,
