@@ -248,7 +248,7 @@ export function computeIssuedPacks(issuedQty, issuedUnit = '', medicine = null) 
 
 /**
  * Return a short category code for display/export after medicine names.
- * General -> GM, Spray -> SM, Injection -> GM, Vaccination -> Vac.
+ * General -> GM, Spray -> SM, Injection -> INJ, Vaccination -> Vac.
  */
 export function getCategoryShortCode(category = '') {
   const cleaned = String(category || '').trim();
@@ -257,7 +257,7 @@ export function getCategoryShortCode(category = '') {
 
   if (lower === 'general' || lower === 'general medicine' || lower === 'gm') return 'GM';
   if (lower === 'spray' || lower === 'sprays' || lower === 'sm' || lower === 'spr') return 'SM';
-  if (lower === 'injection' || lower === 'injections' || lower === 'inj') return 'GM';
+  if (lower === 'injection' || lower === 'injections' || lower === 'inj') return 'INJ';
   if (lower === 'vaccination' || lower === 'vaccine' || lower === 'vaccines' || lower === 'vac') return 'Vac';
 
   const words = cleaned.replace(/[^a-zA-Z0-9\s]/g, ' ').trim().split(/\s+/).filter(Boolean);
