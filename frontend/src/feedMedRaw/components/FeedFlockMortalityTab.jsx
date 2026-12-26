@@ -33,6 +33,7 @@ export default function FeedFlockMortalityTab({
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [searchText, setSearchText] = useState('');
+  const [showFeedBreakdown, setShowFeedBreakdown] = useState(false);
   const reportTableRef = useRef(null);
 
   // Add Entry Modal State
@@ -399,6 +400,21 @@ export default function FeedFlockMortalityTab({
     return rows;
   }, [entries, filterFlockId, fromDate, toDate, searchText]);
 
+  const feedStockSummary = useMemo(() => {
+    const producedKg = productions
+      .filter((b) => b.status !== 'CANCELLED' && b.formulation)
+      .reduce((sum, b) => sum + (Number(b.totalProducedKg) || 0), 0);
+    const issuedKg = entries
+      .filter((e) => e.status !== 'CANCELLED')
+      .reduce((sum, e) => sum + (Number(e.totalFeedKg) || 0), 0);
+    const balanceKg = preparedFeeds.reduce((sum, pf) => sum + (Number(pf.currentQty) || 0), 0);
+    return {
+      producedKg: Number(producedKg.toFixed(3)),
+      issuedKg: Number(issuedKg.toFixed(3)),
+      balanceKg: Number(balanceKg.toFixed(3)),
+    };
+  }, [productions, entries, preparedFeeds]);
+
   const excelTotals = useMemo(() => {
     let feedKg = 0;
     let mortF = 0;
@@ -732,6 +748,50 @@ export default function FeedFlockMortalityTab({
             </button>
           </div>
         </div>
+
+        {/* Clean 1-Line Produced / Issued / Balance Left Strip */}
+        {(feedStockSummary.producedKg > 0 || feedStockSummary.balanceKg > 0 || feedStockSummary.issuedKg > 0) && (
+          <div className="mt-2 pt-2 border-t border-slate-100 space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <div className="flex flex-wrap items-center gap-1.5 font-mono font-bold">
+                <span className="px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-blue-800">
+                  🥣 Produced: {feedStockSummary.producedKg.toLocaleString()} kg
+                </span>
+                <span className="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-800">
+                  🚚 Issued: {feedStockSummary.issuedKg.toLocaleString()} kg
+                </span>
+                <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-900">
+                  📦 Left: {feedStockSummary.balanceKg.toLocaleString()} kg
+                </span>
+              </div>
+
+              {preparedFeeds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowFeedBreakdown((v) => !v)}
+                  className="text-[11px] font-bold text-teal-700 hover:text-teal-900 cursor-pointer"
+                >
+                  {showFeedBreakdown
+                    ? '▲ Hide Feed Stock'
+                    : `▾ Feed-wise Left (${preparedFeeds.length})`}
+                </button>
+              )}
+            </div>
+
+            {showFeedBreakdown && preparedFeeds.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 pt-0.5">
+                {preparedFeeds.map((pf) => (
+                  <span
+                    key={pf._id}
+                    className="px-2 py-0.5 rounded-full bg-teal-50 border border-teal-200 text-teal-800 font-semibold font-mono text-[10px]"
+                  >
+                    {pf.formulation?.feedName}: {Number(pf.currentQty).toLocaleString()} kg
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Flock & Shed Feed / Mortality Register (Mobile Cards + Desktop Excel Table) */}
