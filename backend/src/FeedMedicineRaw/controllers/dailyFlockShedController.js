@@ -4,6 +4,8 @@ import Flock from '../models/Flock.js';
 import FarmStock from '../models/FarmStock.js';
 import FeedFormulation from '../models/FeedFormulation.js';
 import Firm from '../../models/Firm.js';
+import { canAccessFirm } from '../../middleware/auth.js';
+import { getPermittedFirmsForModule } from '../../utils/userFirms.js';
 import { recomputeFlockTotals } from './flockController.js';
 
 function escapeRegex(str) {
@@ -451,6 +453,9 @@ export async function createDailyFlockShedEntry(req, res) {
     if (!farmId) {
       return res.status(400).json({ success: false, message: 'Valid Farm is required.' });
     }
+    if (!canAccessFirm(req.user, farmId, 'feed-med-raw')) {
+      return res.status(403).json({ success: false, message: 'You do not have access to this farm.' });
+    }
     if (!flockId || !mongoose.Types.ObjectId.isValid(flockId)) {
       return res.status(400).json({ success: false, message: 'Valid Active Flock is required.' });
     }
@@ -699,7 +704,15 @@ export async function getDailyFlockShedEntries(req, res) {
     const filter = {};
 
     if (farm && mongoose.Types.ObjectId.isValid(farm)) {
+      if (!canAccessFirm(req.user, farm, 'feed-med-raw')) {
+        return res.status(403).json({ success: false, message: 'You do not have access to this farm.' });
+      }
       filter.farm = farm;
+    } else {
+      const permitted = getPermittedFirmsForModule(req.user, 'feed-med-raw');
+      if (permitted !== null) {
+        filter.farm = { $in: permitted };
+      }
     }
     if (flockId && mongoose.Types.ObjectId.isValid(flockId)) {
       filter.flock = flockId;
