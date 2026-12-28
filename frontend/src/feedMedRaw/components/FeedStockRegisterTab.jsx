@@ -1,7 +1,6 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import * as XLSX from 'xlsx';
 import { exportReportToPdf } from '../../utils/exportPdf.js';
-import { useAuth } from '../../context/AuthContext.jsx';
 import {
   fetchFeedStockRegisterApi,
   saveFeedStockAuditApi,
@@ -27,9 +26,6 @@ export default function FeedStockRegisterTab({
   registerRefreshKey = 0,
   onAuditSubmitted,
 }) {
-  const { user } = useAuth();
-  const isAdminOrDev = ['admin', 'developer'].includes(user?.role);
-
   const [date, setDate] = useState(() => getTodayYMD());
   const [categoryFilter, setCategoryFilter] = useState('All');
   const [search, setSearch] = useState('');
@@ -198,14 +194,7 @@ export default function FeedStockRegisterTab({
   };
 
   const handleClearAudit = async () => {
-    if (!activeFirm?._id) return;
-    if (isLockedApproved) {
-      if (!isAdminOrDev) return;
-      const ok = window.confirm(
-        `Reset approved physical audit for ${date}? Any stock adjustment from this audit will be reversed and all Physical boxes cleared.`
-      );
-      if (!ok) return;
-    }
+    if (!activeFirm?._id || isLockedApproved) return;
     try {
       setSavingAudit(true);
       setError('');
@@ -503,20 +492,15 @@ export default function FeedStockRegisterTab({
             <span>Export PDF</span>
           </button>
 
-          {((!isLockedApproved && (Object.keys(physicalCounts).length > 0 || data.auditStatus !== 'NOT_AUDITED')) ||
-            (isLockedApproved && isAdminOrDev)) && (
+          {!isLockedApproved && Object.keys(physicalCounts).length > 0 && (
             <button
               type="button"
               onClick={handleClearAudit}
               disabled={savingAudit}
               className="inline-flex items-center justify-center gap-1 px-2.5 py-1 bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-300 text-xs font-bold rounded-lg shadow-2xs transition cursor-pointer disabled:opacity-50 whitespace-nowrap"
-              title={
-                isLockedApproved
-                  ? 'Admin: Reset approved audit & clear physical counts'
-                  : 'Clear entered/draft physical counts'
-              }
+              title="Clear entered/draft physical counts"
             >
-              <span>↺</span> {isLockedApproved ? 'Reset Audit' : 'Clear'}
+              <span>↺</span> Clear
             </button>
           )}
 

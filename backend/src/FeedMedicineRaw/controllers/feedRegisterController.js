@@ -704,80 +704,17 @@ export async function clearFeedStockAudit(req, res) {
       return res.json({ success: true, message: 'Already cleared.' });
     }
 
-    const isAdminOrDev = ['admin', 'developer'].includes(req.user?.role);
     if (existing.status === 'APPROVED') {
-      if (!isAdminOrDev) {
-        return res.status(403).json({
-          success: false,
-          message: 'Only Admin or Developer can reset an approved audit.',
-        });
-      }
-
-      // Reverse any approvedDelta that was applied to FarmStock & FeedStockInward batches
-      for (const line of existing.items || []) {
-        const appliedDelta = roundQty(line.approvedDelta);
-        if (Math.abs(appliedDelta) < 0.0005) continue;
-
-        const itemId =
-          line.itemId ||
-          (String(line.key || '').startsWith('ITEM:') && mongoose.Types.ObjectId.isValid(line.key.slice(5))
-            ? line.key.slice(5)
-            : null);
-        if (!itemId) continue;
-
-        const stock = await FarmStock.findOne({
-          farm: farmId,
-          item: itemId,
-          stockCategory: line.stockCategory,
-        });
-        if (stock) {
-          stock.currentQty = Math.max(0, roundQty((Number(stock.currentQty) || 0) - appliedDelta));
-          stock.lastUpdatedBy = req.user._id;
-          await stock.save();
-        }
-
-        if (line.stockCategory === 'FEED_MEDICINE') {
-          const reverseDelta = -appliedDelta;
-          if (reverseDelta < 0) {
-            let toDeduct = Math.abs(reverseDelta);
-            const batches = await FeedStockInward.find({
-              farm: farmId,
-              item: itemId,
-              status: 'ACTIVE',
-              itemType: 'Feed Medicine',
-              baseQty: { $gt: 0 },
-            }).sort({ expiryDate: 1, inwardDate: 1 });
-            for (const b of batches) {
-              if (toDeduct <= 0.0005) break;
-              const avail = Number(b.baseQty) || 0;
-              const take = Math.min(avail, toDeduct);
-              b.baseQty = roundQty(avail - take);
-              toDeduct = roundQty(toDeduct - take);
-              await b.save();
-            }
-          } else {
-            const latestBatch = await FeedStockInward.findOne({
-              farm: farmId,
-              item: itemId,
-              status: 'ACTIVE',
-              itemType: 'Feed Medicine',
-            }).sort({ expiryDate: -1, createdAt: -1 });
-            if (latestBatch) {
-              latestBatch.baseQty = roundQty((Number(latestBatch.baseQty) || 0) + reverseDelta);
-              await latestBatch.save();
-            }
-          }
-        }
-      }
+      return res.status(400).json({
+        success: false,
+        message: 'Approved audit cannot be cleared.',
+      });
     }
 
     await FeedStockAudit.deleteOne({ _id: existing._id });
     return res.json({
       success: true,
-      message:
-        existing.status === 'APPROVED'
-          ? `Reset approved audit for ${cleanDate} and cleared physical counts.`
-          : `Cleared saved physical draft for ${cleanDate}.`,
+      message: `Cleared saved physical draft for ${cleanDate}.`,
     });
   } catch (err) {
     console.error('Error clearing feed stock audit:', err);

@@ -35,9 +35,6 @@ export default function FeedTransferInboxModal({
   const [loading, setLoading] = useState(false);
   const [actionError, setActionError] = useState('');
   const [loadingId, setLoadingId] = useState(null);
-
-  const [rejectingId, setRejectingId] = useState(null);
-  const [rejectReason, setRejectReason] = useState('');
   const [expandedAuditId, setExpandedAuditId] = useState(null);
 
   const currentFarmId = activeFirm?._id ? String(activeFirm._id) : '';
@@ -67,8 +64,6 @@ export default function FeedTransferInboxModal({
   useEffect(() => {
     if (!isOpen) return;
     setShowAllFarms(false);
-    setRejectingId(null);
-    setRejectReason('');
     setExpandedAuditId(null);
     setActionError('');
     loadInbox().then(({ trfs, auds }) => {
@@ -127,9 +122,7 @@ export default function FeedTransferInboxModal({
     setLoadingId(id);
     setActionError('');
     try {
-      const res = await rejectFeedTransferApi(id, rejectReason);
-      setRejectingId(null);
-      setRejectReason('');
+      const res = await rejectFeedTransferApi(id, '');
       await loadInbox();
       onActionSuccess?.(res?.message || 'Transfer declined.');
     } catch (err) {
@@ -178,10 +171,8 @@ export default function FeedTransferInboxModal({
       const res = await rejectFeedStockAuditApi({
         farm: farmId,
         date: audit.date,
-        reason: rejectReason,
+        reason: '',
       });
-      setRejectingId(null);
-      setRejectReason('');
       await loadInbox();
       onActionSuccess?.(res?.message || `Physical audit declined for ${audit.date}.`);
     } catch (err) {
@@ -449,69 +440,32 @@ export default function FeedTransferInboxModal({
                         </div>
                       )}
 
-                      {rejectingId === aud._id && isApprover && (
-                        <div className="bg-rose-50 border border-rose-200 p-2 rounded-lg space-y-1.5">
-                          <label className="block text-[9px] font-bold uppercase text-rose-800">
-                            Decline Reason (Optional):
-                          </label>
-                          <input
-                            type="text"
-                            value={rejectReason}
-                            onChange={(e) => setRejectReason(e.target.value)}
-                            placeholder="e.g. Recount required..."
-                            className="w-full h-7 px-2 bg-white border border-rose-300 rounded text-xs text-rose-900 focus:outline-none"
-                          />
-                          <div className="flex justify-end gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setRejectingId(null);
-                                setRejectReason('');
-                              }}
-                              className="px-2 py-0.5 text-[10px] text-slate-600 bg-white border border-slate-200 rounded font-semibold cursor-pointer"
-                            >
-                              Back
-                            </button>
+                      <div className="pt-1 border-t border-purple-200/70 flex items-center justify-end gap-2">
+                        {isApprover ? (
+                          <>
                             <button
                               type="button"
                               onClick={() => handleDeclineAudit(aud)}
                               disabled={isBusy}
-                              className="px-2.5 py-0.5 text-[10px] bg-rose-600 hover:bg-rose-700 text-white rounded font-bold shadow-2xs cursor-pointer"
+                              className="px-2.5 py-1 text-[11px] font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg cursor-pointer transition"
                             >
-                              {isBusy ? 'Declining...' : 'Confirm Decline'}
+                              ❌ Decline
                             </button>
-                          </div>
-                        </div>
-                      )}
-
-                      {rejectingId !== aud._id && (
-                        <div className="pt-1 border-t border-purple-200/70 flex items-center justify-end gap-2">
-                          {isApprover ? (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => setRejectingId(aud._id)}
-                                disabled={isBusy}
-                                className="px-2.5 py-1 text-[11px] font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg cursor-pointer transition"
-                              >
-                                ❌ Decline
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleApproveAudit(aud)}
-                                disabled={isBusy}
-                                className="px-3 py-1 text-[11px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-2xs cursor-pointer transition flex items-center gap-1"
-                              >
-                                {isBusy ? 'Updating Stock...' : '✅ Approve & Update Stock'}
-                              </button>
-                            </>
-                          ) : (
-                            <span className="text-[10px] font-bold text-amber-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
-                              🔒 Admin / Developer approval required
-                            </span>
-                          )}
-                        </div>
-                      )}
+                            <button
+                              type="button"
+                              onClick={() => handleApproveAudit(aud)}
+                              disabled={isBusy}
+                              className="px-3 py-1 text-[11px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-2xs cursor-pointer transition flex items-center gap-1"
+                            >
+                              {isBusy ? 'Updating Stock...' : '✅ Approve & Update Stock'}
+                            </button>
+                          </>
+                        ) : (
+                          <span className="text-[10px] font-bold text-amber-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+                            🔒 Admin / Developer approval required
+                          </span>
+                        )}
+                      </div>
                     </div>
                   );
                 })}
@@ -611,87 +565,50 @@ export default function FeedTransferInboxModal({
                       </div>
                     )}
 
-                    {rejectingId === t._id && isApprover && (
-                      <div className="bg-rose-50 border border-rose-200 p-2 rounded-lg space-y-1.5">
-                        <label className="block text-[9px] font-bold uppercase text-rose-800">
-                          Decline Reason (Optional):
-                        </label>
-                        <input
-                          type="text"
-                          value={rejectReason}
-                          onChange={(e) => setRejectReason(e.target.value)}
-                          placeholder="e.g. Damaged pack, wrong quantity..."
-                          className="w-full h-7 px-2 bg-white border border-rose-300 rounded text-xs text-rose-900 focus:outline-none"
-                        />
-                        <div className="flex justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setRejectingId(null);
-                              setRejectReason('');
-                            }}
-                            className="px-2 py-0.5 text-[10px] text-slate-600 bg-white border border-slate-200 rounded font-semibold cursor-pointer"
-                          >
-                            Back
-                          </button>
+                    <div className="pt-1 border-t border-slate-200/80 flex items-center justify-between gap-1.5">
+                      {isOutgoing ? (
+                        <div className="flex items-center justify-between w-full gap-2">
+                          <span className="text-[10px] font-bold text-amber-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+                            ⏳ Awaiting Admin/Dev approval
+                          </span>
+                          {canCancel && (
+                            <button
+                              type="button"
+                              onClick={() => handleCancel(t._id)}
+                              disabled={isBusy}
+                              className="text-[10px] text-rose-600 hover:text-rose-800 font-bold hover:underline cursor-pointer shrink-0"
+                            >
+                              Cancel Request
+                            </button>
+                          )}
+                        </div>
+                      ) : isIncoming && isApprover ? (
+                        <div className="flex items-center justify-end w-full gap-2">
                           <button
                             type="button"
                             onClick={() => handleReject(t._id)}
                             disabled={isBusy}
-                            className="px-2.5 py-0.5 text-[10px] bg-rose-600 hover:bg-rose-700 text-white rounded font-bold shadow-2xs cursor-pointer"
+                            className="px-2.5 py-1 text-[11px] font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg cursor-pointer transition"
                           >
-                            {isBusy ? 'Declining...' : 'Confirm Decline'}
+                            ❌ Decline
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleAccept(t._id)}
+                            disabled={isBusy}
+                            className="px-3 py-1 text-[11px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-2xs cursor-pointer transition flex items-center gap-1"
+                          >
+                            {isBusy ? 'Saving...' : '✅ Accept Stock'}
                           </button>
                         </div>
-                      </div>
-                    )}
-
-                    {rejectingId !== t._id && (
-                      <div className="pt-1 border-t border-slate-200/80 flex items-center justify-between gap-1.5">
-                        {isOutgoing ? (
-                          <div className="flex items-center justify-between w-full gap-2">
-                            <span className="text-[10px] font-bold text-amber-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
-                              ⏳ Awaiting Admin/Dev approval
-                            </span>
-                            {canCancel && (
-                              <button
-                                type="button"
-                                onClick={() => handleCancel(t._id)}
-                                disabled={isBusy}
-                                className="text-[10px] text-rose-600 hover:text-rose-800 font-bold hover:underline cursor-pointer shrink-0"
-                              >
-                                Cancel Request
-                              </button>
-                            )}
-                          </div>
-                        ) : isIncoming && isApprover ? (
-                          <div className="flex items-center justify-end w-full gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setRejectingId(t._id)}
-                              disabled={isBusy}
-                              className="px-2.5 py-1 text-[11px] font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg cursor-pointer transition"
-                            >
-                              ❌ Decline
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleAccept(t._id)}
-                              disabled={isBusy}
-                              className="px-3 py-1 text-[11px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-2xs cursor-pointer transition flex items-center gap-1"
-                            >
-                              {isBusy ? 'Saving...' : '✅ Accept Stock'}
-                            </button>
-                          </div>
-                        ) : (
-                          <div className="w-full text-right">
-                            <span className="text-[10px] font-bold text-amber-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
-                              🔒 Admin / Developer approval required
-                            </span>
-                          </div>
-                        )}
-                      </div>
-                    )}
+                      ) : (
+                        <div className="w-full text-right">
+                          <span className="text-[10px] font-bold text-amber-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+                            🔒 Admin / Developer approval required
+                          </span>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 );
               })}

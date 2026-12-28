@@ -27,7 +27,7 @@ function formatAgeOnDate(placementDate, entryDate) {
   const refDay = new Date(ref.getFullYear(), ref.getMonth(), ref.getDate());
   const diffDays = Math.floor((refDay - startDay) / 86400000) + 1;
   if (diffDays <= 0) return 'Pre';
-  if (diffDays < 7) return `D${diffDays}`;
+  if (diffDays < 7) return `${diffDays}d`;
   const weeks = Math.floor((diffDays - 1) / 7);
   const rem = (diffDays - 1) % 7;
   return rem > 0 ? `${weeks}w ${rem}d` : `${weeks}w`;
@@ -2106,17 +2106,10 @@ export default function FeedFlockMortalityTab({
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <input
                           type="text"
-                          placeholder="Remarks / notes (opt)"
-                          value={entryNotes}
-                          onChange={(e) => setEntryNotes(e.target.value)}
-                          className="h-8 px-2.5 border border-slate-300 rounded-lg text-xs font-medium w-44 sm:w-52"
-                        />
-                        <input
-                          type="text"
                           placeholder="Entered by (opt)"
                           value={recordedByName}
                           onChange={(e) => setRecordedByName(e.target.value)}
-                          className="h-8 px-2.5 border border-slate-300 rounded-lg text-xs font-semibold w-32 sm:w-36"
+                          className="h-8 px-2.5 border border-slate-300 rounded-lg text-xs font-semibold w-36 sm:w-44"
                         />
                       </div>
                     </div>
