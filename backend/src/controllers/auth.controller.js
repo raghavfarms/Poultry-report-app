@@ -29,6 +29,7 @@ const publicUser = (user) => {
       transport_master: user.permissions?.transport_master ?? (isAdminOrDev ? true : false),
       medicine_master: user.permissions?.medicine_master ?? (isAdminOrDev ? true : false),
       medicine_transfer: user.permissions?.medicine_transfer ?? (isAdminOrDev ? true : false),
+      feed_raw_transfer: user.permissions?.feed_raw_transfer ?? (isAdminOrDev ? true : false),
       attendance_admin_master: user.permissions?.attendance_admin_master ?? (isAdminOrDev ? true : false),
     },
   };

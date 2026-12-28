@@ -12,6 +12,9 @@ import {
 import { fetchProductionBatches } from '../api/feedProductionApi.js';
 import FeedProductionModal from './FeedProductionModal.jsx';
 import FeedFlockMortalityTab from './FeedFlockMortalityTab.jsx';
+import { fetchPendingFeedTransfersApi } from '../api/feedTransferApi.js';
+import FeedTransferModal from './FeedTransferModal.jsx';
+import FeedTransferInboxModal from './FeedTransferInboxModal.jsx';
 
 function formatDateDDMMYYYY(d) {
   if (!d) return '—';
@@ -58,8 +61,16 @@ export default function FeedStockInwardTab({
   onRefreshMeta,
 }) {
   const { user } = useAuth();
+  const isApprover = ['admin', 'developer'].includes(user?.role);
+  const canTransferFeedRaw =
+    isApprover || user?.permissions?.feed_raw_transfer === true;
+
   const [selectedFarm, setSelectedFarm] = useState('Raghav');
   const [viewMode, setViewMode] = useState('daily'); // 'daily' | 'stock'
+
+  const [isTransferModalOpen, setIsTransferModalOpen] = useState(false);
+  const [isInboxModalOpen, setIsInboxModalOpen] = useState(false);
+  const [pendingTransfers, setPendingTransfers] = useState([]);
 
   const [farmStocks, setFarmStocks] = useState([]);
   const [inwards, setInwards] = useState([]);
@@ -133,6 +144,34 @@ export default function FeedStockInwardTab({
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  const loadPendingTransfers = useCallback(async () => {
+    if (!canTransferFeedRaw) {
+      setPendingTransfers([]);
+      return;
+    }
+    try {
+      const res = await fetchPendingFeedTransfersApi({});
+      setPendingTransfers(res?.transfers || []);
+    } catch {
+      // Keep UI quiet on background badge poll
+    }
+  }, [canTransferFeedRaw]);
+
+  useEffect(() => {
+    loadPendingTransfers();
+    if (!canTransferFeedRaw) return undefined;
+    const timer = setInterval(loadPendingTransfers, 30000);
+    return () => clearInterval(timer);
+  }, [loadPendingTransfers, canTransferFeedRaw]);
+
+  const requestBadgeCount = useMemo(() => {
+    if (isApprover) return pendingTransfers.length;
+    if (!activeFirm?._id) return pendingTransfers.length;
+    return pendingTransfers.filter(
+      (t) => String(t.toFarm?._id || t.toFarm) === String(activeFirm._id)
+    ).length;
+  }, [pendingTransfers, activeFirm?._id, isApprover]);
 
   // Derived modal item & UOM options
   const modalFilteredItems = useMemo(() => {
@@ -521,14 +560,44 @@ export default function FeedStockInwardTab({
             </p>
           </div>
 
-          <select
-            value={selectedFarm}
-            onChange={(e) => setSelectedFarm(e.target.value)}
-            className="h-8 sm:h-9 px-3 border border-slate-300 rounded-xl text-xs font-bold text-slate-800 bg-white focus:ring-1 focus:ring-emerald-500 focus:outline-none cursor-pointer"
-          >
-            <option value="Raghav">Raghav</option>
-            <option value="Sanjana">Sanjana</option>
-          </select>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={selectedFarm}
+              onChange={(e) => setSelectedFarm(e.target.value)}
+              className="h-8 sm:h-9 px-3 border border-slate-300 rounded-xl text-xs font-bold text-slate-800 bg-white focus:ring-1 focus:ring-emerald-500 focus:outline-none cursor-pointer"
+            >
+              <option value="Raghav">Raghav</option>
+              <option value="Sanjana">Sanjana</option>
+            </select>
+
+            {canTransferFeedRaw && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setIsInboxModalOpen(true)}
+                  className="relative h-8 sm:h-9 px-3 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-extrabold inline-flex items-center gap-1.5 transition cursor-pointer"
+                >
+                  <span>💬</span>
+                  <span>Requests</span>
+                  {requestBadgeCount > 0 && (
+                    <span className="ml-0.5 px-1.5 py-0.5 rounded-full bg-amber-600 text-white text-[10px] font-extrabold leading-none">
+                      {requestBadgeCount}
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsTransferModalOpen(true)}
+                  disabled={!activeFirm?._id}
+                  className="h-8 sm:h-9 px-3 rounded-xl border border-blue-300 bg-blue-50 hover:bg-blue-100 disabled:opacity-50 text-blue-700 text-xs font-extrabold inline-flex items-center gap-1.5 transition cursor-pointer"
+                >
+                  <span>🔄</span>
+                  <span>Transfer</span>
+                </button>
+              </>
+            )}
+          </div>
         </div>
 
         {/* Full-Width 3-Tab Strip: 1. Item IN/OUT, 2. Stock Report, 3. Flock & Mortality */}
@@ -1743,6 +1812,31 @@ export default function FeedStockInwardTab({
         onSuccess={async (msg) => {
           setSuccessMsg(msg);
           await loadData();
+          setTimeout(() => setSuccessMsg(''), 4000);
+        }}
+      />
+
+      {/* Inter-Farm Raw Material & Feed Medicine Transfer Modal */}
+      <FeedTransferModal
+        isOpen={isTransferModalOpen}
+        onClose={() => setIsTransferModalOpen(false)}
+        fromFirm={activeFirm}
+        firms={firms}
+        onSuccess={async (msg) => {
+          setSuccessMsg(msg);
+          await Promise.all([loadData(), loadPendingTransfers()]);
+          setTimeout(() => setSuccessMsg(''), 4000);
+        }}
+      />
+
+      {/* Transfer Approval / Request Inbox Modal */}
+      <FeedTransferInboxModal
+        isOpen={isInboxModalOpen}
+        onClose={() => setIsInboxModalOpen(false)}
+        activeFirm={activeFirm}
+        onActionSuccess={async (msg) => {
+          setSuccessMsg(msg);
+          await Promise.all([loadData(), loadPendingTransfers()]);
           setTimeout(() => setSuccessMsg(''), 4000);
         }}
       />

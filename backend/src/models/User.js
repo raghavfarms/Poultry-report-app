@@ -27,6 +27,7 @@ const userSchema = new mongoose.Schema(
       transport_master: { type: Boolean, default: false },
       medicine_master: { type: Boolean, default: false },
       medicine_transfer: { type: Boolean, default: false },
+      feed_raw_transfer: { type: Boolean, default: false },
       attendance_scan: { type: Boolean, default: true },
       attendance_report: { type: Boolean, default: false },
       worker_master: { type: Boolean, default: true },

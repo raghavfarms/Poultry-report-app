@@ -216,6 +216,16 @@ export function medicineTransferOnly(req, res, next) {
   return res.status(403).json({ message: 'Medicine transfer access is required.' });
 }
 
+export function feedRawTransferOnly(req, res, next) {
+  if (
+    ['admin', 'developer'].includes(req.user?.role) ||
+    req.user?.permissions?.feed_raw_transfer === true
+  ) {
+    return next();
+  }
+  return res.status(403).json({ message: 'Feed & Raw transfer access is required.' });
+}
+
 
 
 //  useState()
