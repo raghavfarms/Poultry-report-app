@@ -1,6 +1,7 @@
 import express from 'express';
 import {
   createDailyFlockShedEntry,
+  updateDailyFlockShedEntry,
   getDailyFlockShedEntries,
   cancelDailyFlockShedEntry,
 } from '../controllers/dailyFlockShedController.js';
@@ -14,6 +15,7 @@ router.route('/')
   .get(getDailyFlockShedEntries)
   .post(createDailyFlockShedEntry);
 
+router.put('/:id', adminOnly, updateDailyFlockShedEntry);
 router.patch('/:id/cancel', adminOnly, cancelDailyFlockShedEntry);
 
 export default router;

@@ -18,6 +18,13 @@ export async function createDailyFlockShedEntryApi(payload) {
   });
 }
 
+export async function updateDailyFlockShedEntryApi(id, payload) {
+  return await api(`/feed-med-raw/flock-entries/${id}`, {
+    method: 'PUT',
+    body: payload,
+  });
+}
+
 export async function cancelDailyFlockShedEntryApi(id) {
   return await api(`/feed-med-raw/flock-entries/${id}/cancel`, {
     method: 'PATCH',

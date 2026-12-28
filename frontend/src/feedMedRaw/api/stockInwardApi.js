@@ -54,4 +54,55 @@ export async function fetchFeedTraceabilityApi(params = {}) {
   return await api(`/feed-med-raw/inward/trace${qs}`);
 }
 
+export async function fetchFeedStockRegisterApi(params = {}) {
+  const query = new URLSearchParams();
+  if (params.farm) query.append('farm', params.farm);
+  if (params.date) query.append('date', params.date);
+  if (params.fromDate) query.append('fromDate', params.fromDate);
+  if (params.toDate) query.append('toDate', params.toDate);
+  if (params.stockCategory && params.stockCategory !== 'All') {
+    query.append('stockCategory', params.stockCategory);
+  }
+  const qs = query.toString() ? `?${query.toString()}` : '';
+  return await api(`/feed-med-raw/inward/register${qs}`);
+}
+
+export async function fetchPendingFeedStockAuditsApi(params = {}) {
+  const query = new URLSearchParams();
+  if (params.farm) query.append('farm', params.farm);
+  const qs = query.toString() ? `?${query.toString()}` : '';
+  return await api(`/feed-med-raw/inward/register/audit/pending${qs}`);
+}
+
+export async function saveFeedStockAuditApi(payload) {
+  return await api('/feed-med-raw/inward/register/audit', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export async function approveFeedStockAuditApi(payload) {
+  return await api('/feed-med-raw/inward/register/audit/approve', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export async function rejectFeedStockAuditApi(payload) {
+  return await api('/feed-med-raw/inward/register/audit/reject', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export async function clearFeedStockAuditApi(params = {}) {
+  const query = new URLSearchParams();
+  if (params.farm) query.append('farm', params.farm);
+  if (params.date) query.append('date', params.date);
+  const qs = query.toString() ? `?${query.toString()}` : '';
+  return await api(`/feed-med-raw/inward/register/audit${qs}`, {
+    method: 'DELETE',
+  });
+}
+
  

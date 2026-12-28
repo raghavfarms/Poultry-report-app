@@ -193,7 +193,7 @@ export default function FeedProductionModal({
                 Feed Production (OUT)
               </h3>
               <p className="text-[9px] text-blue-100 leading-tight">
-                Mix batch from {selectedFarm} stock &amp; add Prepared Feed
+                Mix batch from {selectedFarm} stock &amp; add Feed Formulation
               </p>
             </div>
           </div>

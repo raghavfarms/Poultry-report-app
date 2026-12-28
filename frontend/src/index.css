@@ -492,3 +492,13 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   }
 }
 
+/* Unified clean sans-serif font across all tabs & modals in FeedMedRaw module */
+.feed-med-raw-sans,
+.feed-med-raw-sans .font-mono,
+.feed-med-raw-sans code,
+.feed-med-raw-sans pre {
+  font-family: var(--font-sans, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif) !important;
+  font-variant-numeric: tabular-nums;
+}
+
+

@@ -51,7 +51,7 @@ export default function FeedMedRawHubPage() {
   }, [loadMeta]);
 
   return (
-    <div className="space-y-2 px-1 pt-0 pb-2 sm:px-2 sm:pt-0 sm:pb-3 max-w-7xl mx-auto">
+    <div className="feed-med-raw-sans font-sans space-y-2 px-1 pt-0 pb-2 sm:px-2 sm:pt-0 sm:pb-3 max-w-7xl mx-auto">
       {error && (
         <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs sm:text-sm font-medium">
           ⚠ {error}

@@ -9,10 +9,12 @@ import {
   cancelStockInwardApi,
   fetchFarmStocks,
   updateFarmStockApi,
+  fetchPendingFeedStockAuditsApi,
 } from '../api/stockInwardApi.js';
 import { fetchProductionBatches } from '../api/feedProductionApi.js';
 import FeedProductionModal from './FeedProductionModal.jsx';
 import FeedFlockMortalityTab from './FeedFlockMortalityTab.jsx';
+import FeedStockRegisterTab from './FeedStockRegisterTab.jsx';
 import { fetchPendingFeedTransfersApi } from '../api/feedTransferApi.js';
 import FeedTransferModal from './FeedTransferModal.jsx';
 import FeedTransferInboxModal from './FeedTransferInboxModal.jsx';
@@ -74,12 +76,12 @@ export default function FeedStockInwardTab({
     initialFarmParam?.toLowerCase() === 'sanjana' ? 'Sanjana' : 'Raghav'
   );
   const [viewMode, setViewMode] = useState(() =>
-    ['daily', 'stock', 'flock'].includes(initialTabParam) ? initialTabParam : 'daily'
+    ['daily', 'stock', 'register', 'flock'].includes(initialTabParam) ? initialTabParam : 'daily'
   );
 
   useEffect(() => {
     const t = searchParams.get('tab');
-    if (['daily', 'stock', 'flock'].includes(t)) {
+    if (['daily', 'stock', 'register', 'flock'].includes(t)) {
       setViewMode(t);
     }
     const f = searchParams.get('farm');
@@ -91,6 +93,8 @@ export default function FeedStockInwardTab({
   const [isTransferModalOpen, setIsTransferModalOpen] = useState(false);
   const [isInboxModalOpen, setIsInboxModalOpen] = useState(false);
   const [pendingTransfers, setPendingTransfers] = useState([]);
+  const [pendingAudits, setPendingAudits] = useState([]);
+  const [registerRefreshKey, setRegisterRefreshKey] = useState(0);
 
   const [farmStocks, setFarmStocks] = useState([]);
   const [inwards, setInwards] = useState([]);
@@ -174,13 +178,13 @@ export default function FeedStockInwardTab({
   }, [loadData]);
 
   const loadPendingTransfers = useCallback(async () => {
-    if (!canTransferFeedRaw) {
-      setPendingTransfers([]);
-      return;
-    }
     try {
-      const res = await fetchPendingFeedTransfersApi({});
-      setPendingTransfers(res?.transfers || []);
+      const [trfRes, audRes] = await Promise.all([
+        canTransferFeedRaw ? fetchPendingFeedTransfersApi({}) : Promise.resolve({ transfers: [] }),
+        fetchPendingFeedStockAuditsApi({}).catch(() => ({ audits: [] })),
+      ]);
+      setPendingTransfers(trfRes?.transfers || []);
+      setPendingAudits(audRes?.audits || []);
     } catch {
       // Keep UI quiet on background badge poll
     }
@@ -188,10 +192,9 @@ export default function FeedStockInwardTab({
 
   useEffect(() => {
     loadPendingTransfers();
-    if (!canTransferFeedRaw) return undefined;
     const timer = setInterval(loadPendingTransfers, 30000);
     return () => clearInterval(timer);
-  }, [loadPendingTransfers, canTransferFeedRaw]);
+  }, [loadPendingTransfers]);
 
   const incomingTransferCount = useMemo(() => {
     if (!activeFirm?._id) return pendingTransfers.length;
@@ -199,6 +202,15 @@ export default function FeedStockInwardTab({
       (t) => String(t.toFarm?._id || t.toFarm) === String(activeFirm._id)
     ).length;
   }, [pendingTransfers, activeFirm?._id]);
+
+  const pendingAuditCount = useMemo(() => {
+    if (!activeFirm?._id) return pendingAudits.length;
+    return pendingAudits.filter(
+      (a) => String(a.farm?._id || a.farm) === String(activeFirm._id)
+    ).length;
+  }, [pendingAudits, activeFirm?._id]);
+
+  const totalActionableRequests = incomingTransferCount + pendingAuditCount;
 
   const outgoingTransferCount = useMemo(() => {
     if (!activeFirm?._id) return 0;
@@ -433,7 +445,7 @@ export default function FeedStockInwardTab({
             ? 'Raw Material'
             : s.stockCategory === 'FEED_MEDICINE'
               ? 'Feed Medicine'
-              : 'Prepared Feed',
+              : 'Feed Formulation',
         Packs: packs,
         'Total In Stock': `${s.currentQty || 0} ${s.baseUom}`,
         Batches: batchText,
@@ -497,7 +509,7 @@ export default function FeedStockInwardTab({
       kind: 'OUT',
       id: b._id,
       sortTime: new Date(b.createdAt || b.productionDate || 0).getTime(),
-      title: b.formulation?.feedName || 'Prepared Feed',
+      title: b.formulation?.feedName || 'Feed Formulation',
       subtitle: [
         b.batchNumber,
         `${b.batchTons} Ton`,
@@ -639,50 +651,50 @@ export default function FeedStockInwardTab({
               <option value="Sanjana">Sanjana</option>
             </select>
 
-            {canTransferFeedRaw && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setIsInboxModalOpen(true)}
-                  className="relative h-7 sm:h-8 px-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 font-bold text-[10px] sm:text-[11px] rounded-lg transition flex items-center gap-1 shrink-0 cursor-pointer"
-                  title="Incoming & Pending Transfer Requests"
-                >
-                  <span>💬</span>
-                  <span className="hidden sm:inline">Requests</span>
-                  {incomingTransferCount > 0 ? (
-                    <span
-                      className="px-1.5 py-0.5 bg-rose-600 text-white rounded-full text-[9px] font-black animate-pulse leading-none"
-                      title={`${incomingTransferCount} incoming transfers waiting for approval`}
-                    >
-                      {incomingTransferCount}
-                    </span>
-                  ) : outgoingTransferCount > 0 ? (
-                    <span
-                      className="px-1.5 py-0.5 bg-blue-600 text-white rounded-full text-[9px] font-black leading-none"
-                      title={`${outgoingTransferCount} outgoing transfers on hold`}
-                    >
-                      {outgoingTransferCount}
-                    </span>
-                  ) : null}
-                </button>
+            {(canTransferFeedRaw || isApprover || canInward || canManage) && (
+              <button
+                type="button"
+                onClick={() => setIsInboxModalOpen(true)}
+                className="relative h-7 sm:h-8 px-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 font-bold text-[10px] sm:text-[11px] rounded-lg transition flex items-center gap-1 shrink-0 cursor-pointer"
+                title="Pending Transfer & Physical Audit Requests"
+              >
+                <span>💬</span>
+                <span className="hidden sm:inline">Requests</span>
+                {totalActionableRequests > 0 ? (
+                  <span
+                    className="px-1.5 py-0.5 bg-rose-600 text-white rounded-full text-[9px] font-black animate-pulse leading-none"
+                    title={`${incomingTransferCount} incoming transfers, ${pendingAuditCount} physical audits waiting for approval`}
+                  >
+                    {totalActionableRequests}
+                  </span>
+                ) : outgoingTransferCount > 0 ? (
+                  <span
+                    className="px-1.5 py-0.5 bg-blue-600 text-white rounded-full text-[9px] font-black leading-none"
+                    title={`${outgoingTransferCount} outgoing transfers on hold`}
+                  >
+                    {outgoingTransferCount}
+                  </span>
+                ) : null}
+              </button>
+            )}
 
-                <button
-                  type="button"
-                  onClick={() => setIsTransferModalOpen(true)}
-                  disabled={!activeFirm?._id}
-                  className="h-7 sm:h-8 px-2 bg-blue-50 hover:bg-blue-100 disabled:opacity-50 text-blue-800 border border-blue-200 font-bold text-[10px] sm:text-[11px] rounded-lg transition flex items-center gap-1 shrink-0 cursor-pointer"
-                  title="Send Raw Material or Feed Medicine to Another Farm"
-                >
-                  <span>🔄</span>
-                  <span>Transfer</span>
-                </button>
-              </>
+            {canTransferFeedRaw && (
+              <button
+                type="button"
+                onClick={() => setIsTransferModalOpen(true)}
+                disabled={!activeFirm?._id}
+                className="h-7 sm:h-8 px-2 bg-blue-50 hover:bg-blue-100 disabled:opacity-50 text-blue-800 border border-blue-200 font-bold text-[10px] sm:text-[11px] rounded-lg transition flex items-center gap-1 shrink-0 cursor-pointer"
+                title="Send Raw Material or Feed Medicine to Another Farm"
+              >
+                <span>🔄</span>
+                <span>Transfer</span>
+              </button>
             )}
           </div>
         </div>
 
-        {/* Full-Width 3-Tab Strip: 1. Item IN/OUT, 2. Stock Report, 3. Flock & Mortality */}
-        <div className="grid grid-cols-3 gap-1 sm:gap-1.5 p-1 bg-slate-100/90 rounded-xl">
+        {/* Full-Width 4-Tab Strip: 1. Item IN/OUT, 2. Stock Report, 3. Stock Register, 4. Flock & Mortality */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 sm:gap-1.5 p-1 bg-slate-100/90 rounded-xl">
           <button
             type="button"
             onClick={() => setViewMode('daily')}
@@ -718,6 +730,20 @@ export default function FeedStockInwardTab({
 
           <button
             type="button"
+            onClick={() => setViewMode('register')}
+            className={`w-full py-2 px-1.5 sm:px-3 rounded-lg text-[11px] sm:text-xs font-bold transition flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer whitespace-nowrap ${
+              viewMode === 'register'
+                ? 'bg-emerald-600 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
+            }`}
+          >
+            <span className="text-xs sm:text-sm shrink-0">📒</span>
+            <span className="sm:hidden">Register</span>
+            <span className="hidden sm:inline">Stock Register</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setViewMode('flock')}
             className={`w-full py-2 px-1.5 sm:px-3 rounded-lg text-[11px] sm:text-xs font-bold transition flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer whitespace-nowrap ${
               viewMode === 'flock'
@@ -744,7 +770,16 @@ export default function FeedStockInwardTab({
         </div>
       )}
 
-      {viewMode === 'flock' ? (
+      {viewMode === 'register' ? (
+        <FeedStockRegisterTab
+          selectedFarm={selectedFarm}
+          activeFirm={activeFirm}
+          registerRefreshKey={registerRefreshKey}
+          onAuditSubmitted={async () => {
+            await Promise.all([loadData(), loadPendingTransfers()]);
+          }}
+        />
+      ) : viewMode === 'flock' ? (
         <FeedFlockMortalityTab
           selectedFarm={selectedFarm}
           activeFirm={activeFirm}
@@ -893,13 +928,13 @@ export default function FeedStockInwardTab({
                       {m.kind === 'IN' ? '📥' : '🥣'}
                     </span>
                     <div className="min-w-0">
-                      <p className="text-xs font-bold text-slate-900 truncate">{m.title}</p>
+                      <p className="text-xs font-semibold text-slate-900 truncate">{m.title}</p>
                       <p className="text-[10px] text-slate-500 truncate">{m.subtitle}</p>
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <span
-                      className={`px-2 py-0.5 rounded-md border font-mono text-xs font-bold ${
+                      className={`px-2 py-0.5 rounded-md border text-xs font-semibold tabular-nums ${
                         m.kind === 'IN'
                           ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
                           : 'bg-blue-50 border-blue-200 text-blue-800'
@@ -949,7 +984,7 @@ export default function FeedStockInwardTab({
                   <option value="All">Category: All ({stockCounts.all})</option>
                   <option value="RAW_MATERIAL">🌾 Raw Material ({stockCounts.raw})</option>
                   <option value="FEED_MEDICINE">💊 Feed Medicine ({stockCounts.med})</option>
-                  <option value="FINISHED_FEED">🥣 Prepared Feed ({stockCounts.feed})</option>
+                  <option value="FINISHED_FEED">🥣 Feed Formulation ({stockCounts.feed})</option>
                 </select>
 
                 <button
@@ -1039,10 +1074,10 @@ export default function FeedStockInwardTab({
             ref={stockReportRef}
             className="hidden sm:block bg-white rounded-xl border border-slate-200 shadow-xs overflow-visible"
           >
-            <table className="w-full text-left border-collapse">
-              <thead className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+            <table className="w-full text-left border-collapse font-sans text-xs">
+              <thead className="bg-slate-100 border-b border-slate-300 text-[11px] font-bold text-slate-800 uppercase tracking-wide">
                 <tr>
-                  <th className="py-3 px-4">Item & Farm</th>
+                  <th className="py-3 px-4">Item &amp; Farm</th>
                   <th className="py-3 px-4 text-center">Packaging (Packs)</th>
                   <th className="py-3 px-4 text-right">Total In Stock</th>
                   <th className="py-3 px-4 text-center">Batch No</th>
@@ -1105,95 +1140,95 @@ export default function FeedStockInwardTab({
                                 <span className="mt-1 w-1.5 h-1.5 rounded-full bg-slate-300 shrink-0" />
                               )}
                               <div>
-                                <p className="font-bold text-slate-900">{name || '—'}</p>
+                                <p className="font-bold text-slate-950">{name || '—'}</p>
                                 <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                                  <span className="px-1.5 py-0.2 bg-slate-100 border border-slate-200 rounded text-[10px] font-semibold text-slate-600">
+                                  <span className="px-1.5 py-0.2 bg-slate-100 border border-slate-300 rounded text-[10px] font-semibold text-slate-700">
                                     🏢 {farmName}
                                   </span>
                                   <span
-                                    className={`px-1.5 py-0.2 rounded text-[9px] font-bold ${
+                                    className={`px-1.5 py-0.2 rounded text-[10px] font-semibold ${
                                       s.stockCategory === 'RAW_MATERIAL'
-                                        ? 'bg-amber-50 text-amber-700'
+                                        ? 'bg-amber-50 text-amber-800'
                                         : s.stockCategory === 'FEED_MEDICINE'
-                                          ? 'bg-purple-50 text-purple-700'
-                                          : 'bg-teal-50 text-teal-700'
+                                          ? 'bg-purple-50 text-purple-800'
+                                          : 'bg-teal-50 text-teal-800'
                                     }`}
                                   >
                                     {s.stockCategory === 'RAW_MATERIAL'
                                       ? 'Raw'
                                       : s.stockCategory === 'FEED_MEDICINE'
                                         ? 'Feed Med'
-                                        : 'Prepared Feed'}
+                                        : 'Feed Formulation'}
                                   </span>
                                 </div>
                               </div>
                             </div>
                           </td>
 
-                          <td className="py-3 px-4 text-center">
+                          <td className="py-3 px-4 text-center tabular-nums">
                             {!isMed ? (
-                              <span className="text-slate-400">—</span>
+                              <span className="text-slate-500 font-medium">—</span>
                             ) : packCount !== null ? (
                               <div className="inline-flex flex-col items-center">
-                                <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold text-[11px]">
+                                <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-300 text-emerald-900 font-bold text-[11px]">
                                   📦 {packCount.toLocaleString()} {pkgType}
                                   {packCount === 1 ? '' : 's'}
                                 </span>
-                                <span className="text-[10px] text-slate-400 mt-0.5">
+                                <span className="text-[10px] text-slate-600 font-medium mt-0.5">
                                   1 {pkgType} = {packSize} {s.baseUom}
                                 </span>
                               </div>
                             ) : (
-                              <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold text-[11px]">
+                              <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-300 text-emerald-900 font-bold text-[11px]">
                                 {Number(s.currentQty || 0).toLocaleString()} {s.baseUom}
                               </span>
                             )}
                           </td>
 
-                          <td className="py-3 px-4 text-right font-mono">
-                            <span className="font-black text-slate-900">
+                          <td className="py-3 px-4 text-right tabular-nums">
+                            <span className="font-bold text-slate-950">
                               {Number(s.currentQty || 0).toLocaleString()}
                             </span>{' '}
-                            <span className="text-slate-500 text-[11px]">{s.baseUom}</span>
+                            <span className="text-slate-700 font-medium text-[11px]">{s.baseUom}</span>
                           </td>
 
-                          <td className="py-3 px-4 text-center">
+                          <td className="py-3 px-4 text-center tabular-nums">
                             {batches.length === 0 ? (
-                              <span className="text-slate-400">—</span>
+                              <span className="text-slate-500 font-medium">—</span>
                             ) : isMultiBatch ? (
                               <button
                                 type="button"
                                 onClick={() => toggleExpandStock(s._id)}
-                                className="px-2.5 py-0.5 rounded-full bg-blue-50 border border-blue-200 text-blue-700 font-bold text-[11px] hover:bg-blue-100 cursor-pointer"
+                                className="px-2.5 py-0.5 rounded-full bg-blue-50 border border-blue-200 text-blue-800 font-bold text-[11px] hover:bg-blue-100 cursor-pointer"
                               >
                                 📦 {batches.length} Batches {isExpanded ? '▲' : '▼'}
                               </button>
                             ) : (
-                              <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-700 font-mono text-[11px] font-bold">
+                              <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-300 text-slate-900 text-[11px] font-semibold">
                                 #{batches[0].batchNumber}
                               </span>
                             )}
                           </td>
 
-                          <td className="py-3 px-4 text-center font-mono font-bold text-slate-700">
+                          <td className="py-3 px-4 text-center font-semibold text-slate-900 tabular-nums">
                             {s.nextExpiry ? formatDateDDMMYYYY(s.nextExpiry) : '—'}
                           </td>
 
                           <td className="py-3 px-4 text-center">
                             {s.shelfStatus === 'OUT' ? (
-                              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
+                              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-300">
                                 ⚪ Out of Stock
                               </span>
                             ) : s.shelfStatus === 'EXPIRED' ? (
-                              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-700 border border-rose-200">
+                              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
                                 🔴 Expired ({Math.abs(s.daysLeft || 0)}d ago)
                               </span>
                             ) : s.shelfStatus === 'SOON' ? (
-                              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
+                              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
                                 🟡 {s.stockCategory === 'FEED_MEDICINE' && s.daysLeft !== null ? `Soon (${s.daysLeft}d)` : 'Low Stock'}
                               </span>
                             ) : (
-                              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-900 border border-emerald-300">
                                 🟢 Safe
                               </span>
                             )}
@@ -1204,7 +1239,7 @@ export default function FeedStockInwardTab({
                               <button
                                 type="button"
                                 onClick={() => toggleExpandStock(s._id)}
-                                className="px-2 py-0.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-bold text-slate-700 cursor-pointer"
+                                className="px-2 py-0.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700 cursor-pointer"
                               >
                                 {isExpanded ? '▲' : '▼'} ({batches.length})
                               </button>
@@ -1299,26 +1334,26 @@ export default function FeedStockInwardTab({
                                       const menuKey = `b-${s._id}-${bIdx}`;
                                       return (
                                         <tr key={`${b.batchNumber}-${b.expiryDate}-${bIdx}`}>
-                                          <td className="py-1.5 px-3 font-mono font-bold text-slate-700">
+                                          <td className="py-1.5 px-3 font-semibold text-slate-900 tabular-nums">
                                             #{b.batchNumber}
                                           </td>
-                                          <td className="py-1.5 px-3 text-right font-mono font-semibold text-slate-800">
+                                          <td className="py-1.5 px-3 text-right font-bold text-slate-950 tabular-nums">
                                             {Number(b.qty || 0).toLocaleString()} {b.uom}
                                           </td>
-                                          <td className="py-1.5 px-3 text-center font-mono text-slate-700">
+                                          <td className="py-1.5 px-3 text-center font-semibold text-slate-900 tabular-nums">
                                             {b.expiryDate ? formatDateDDMMYYYY(b.expiryDate) : '—'}
                                           </td>
                                           <td className="py-1.5 px-3 text-center">
                                             {b.status === 'EXPIRED' ? (
-                                              <span className="text-rose-700 font-bold">
+                                              <span className="text-rose-800 font-bold">
                                                 Expired ({Math.abs(b.daysLeft || 0)}d ago)
                                               </span>
                                             ) : b.status === 'SOON' ? (
-                                              <span className="text-amber-700 font-bold">
+                                              <span className="text-amber-800 font-bold">
                                                 Soon ({b.daysLeft}d)
                                               </span>
                                             ) : (
-                                              <span className="text-emerald-700 font-bold">Safe</span>
+                                              <span className="text-emerald-800 font-bold">Safe</span>
                                             )}
                                           </td>
                                           <td className="py-1.5 px-3 text-center">
@@ -1416,9 +1451,9 @@ export default function FeedStockInwardTab({
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <p className="text-xs font-bold text-slate-900">{name || '—'}</p>
+                        <p className="text-xs font-bold text-slate-950">{name || '—'}</p>
                       </div>
-                      <span className="text-xs font-mono font-black text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-lg">
+                      <span className="text-xs font-bold tabular-nums text-emerald-900 bg-emerald-50 border border-emerald-300 px-2 py-0.5 rounded-lg">
                         {Number(s.currentQty || 0).toLocaleString()} {s.baseUom}
                       </span>
                     </div>
@@ -1428,7 +1463,7 @@ export default function FeedStockInwardTab({
                           ? `Batch: ${batches[0].batchNumber} · Exp: ${formatDateDDMMYYYY(s.nextExpiry)}`
                           : s.stockCategory === 'RAW_MATERIAL'
                             ? 'Raw Material'
-                            : 'Prepared Feed'}
+                            : 'Feed Formulation'}
                       </span>
                       <div className="flex items-center gap-1.5">
                         <span className="font-bold">
@@ -2031,14 +2066,18 @@ export default function FeedStockInwardTab({
         }}
       />
 
-      {/* Transfer Approval / Request Inbox Modal */}
+      {/* Transfer & Physical Audit Approval Inbox Modal */}
       <FeedTransferInboxModal
         isOpen={isInboxModalOpen}
         onClose={() => setIsInboxModalOpen(false)}
         activeFirm={activeFirm}
         onActionSuccess={async (msg) => {
           setSuccessMsg(msg);
+          setRegisterRefreshKey((k) => k + 1);
           await Promise.all([loadData(), loadPendingTransfers()]);
+          if (typeof onRefreshMeta === 'function') {
+            await onRefreshMeta();
+          }
           setTimeout(() => setSuccessMsg(''), 4000);
         }}
       />

@@ -817,7 +817,7 @@ export default function FeedMedRawMasterPage() {
   };
 
   return (
-    <div className="space-y-2 p-1.5 sm:px-3 sm:pt-1.5 sm:pb-3 max-w-7xl mx-auto">
+    <div className="feed-med-raw-sans font-sans space-y-2 p-1.5 sm:px-3 sm:pt-1.5 sm:pb-3 max-w-7xl mx-auto">
       {/* 0. Master Switch Tabs */}
       <div className="grid grid-cols-2 md:grid-cols-4 lg:flex lg:flex-nowrap lg:items-center bg-slate-200/70 p-1.5 lg:p-1 rounded-xl gap-1.5 lg:gap-0.5">
         <button

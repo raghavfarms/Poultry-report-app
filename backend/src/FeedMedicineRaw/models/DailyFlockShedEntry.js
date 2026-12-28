@@ -57,7 +57,32 @@ const shedFeedMortalityLineSchema = new mongoose.Schema(
       min: 0,
       default: 0,
     },
+    liveFemaleAfter: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    liveMaleAfter: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
     liveBirdsAfter: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    avgFeedPerBirdGm: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    femaleAvgGm: {
+      type: Number,
+      min: 0,
+      default: 0,
+    },
+    maleAvgGm: {
       type: Number,
       min: 0,
       default: 0,
