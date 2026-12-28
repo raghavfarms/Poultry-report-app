@@ -2,7 +2,6 @@ import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useAuth } from '../../context/AuthContext.jsx';
 import {
   fetchPendingFeedTransfersApi,
-  fetchFeedTransfersApi,
   acceptFeedTransferApi,
   rejectFeedTransferApi,
   cancelFeedTransferApi,
@@ -15,20 +14,6 @@ function formatQty(n) {
     : num.toLocaleString('en-IN', { maximumFractionDigits: 3 });
 }
 
-function formatDateTime(d) {
-  if (!d) return '—';
-  const dt = new Date(d);
-  if (Number.isNaN(dt.getTime())) return String(d);
-  return dt.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
-}
-
-const STATUS_BADGES = {
-  PENDING: 'bg-amber-100 text-amber-800 border-amber-200',
-  ACCEPTED: 'bg-emerald-100 text-emerald-800 border-emerald-200',
-  REJECTED: 'bg-red-100 text-red-800 border-red-200',
-  CANCELLED: 'bg-slate-100 text-slate-700 border-slate-200',
-};
-
 export default function FeedTransferInboxModal({
   isOpen,
   onClose,
@@ -38,361 +23,397 @@ export default function FeedTransferInboxModal({
   const { user } = useAuth();
   const isApprover = ['admin', 'developer'].includes(user?.role);
 
-  const [tab, setTab] = useState('incoming'); // 'incoming' | 'outgoing' | 'history'
+  const [activeTab, setActiveTab] = useState('incoming'); // 'incoming' | 'outgoing'
   const [showAllFarms, setShowAllFarms] = useState(false);
   const [pendingList, setPendingList] = useState([]);
-  const [historyList, setHistoryList] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [errorMsg, setErrorMsg] = useState('');
-  const [actionBusyId, setActionBusyId] = useState(null);
+  const [actionError, setActionError] = useState('');
+  const [loadingId, setLoadingId] = useState(null);
 
   const [rejectingId, setRejectingId] = useState(null);
   const [rejectReason, setRejectReason] = useState('');
 
+  const currentFarmId = activeFirm?._id ? String(activeFirm._id) : '';
+  const currentFarmName = activeFirm?.name || 'Farm';
+
   const loadInbox = useCallback(async () => {
     try {
       setLoading(true);
-      setErrorMsg('');
-      const [pendingRes, histRes] = await Promise.all([
-        fetchPendingFeedTransfersApi({}),
-        fetchFeedTransfersApi({ farm: !showAllFarms && activeFirm?._id ? activeFirm._id : '' }),
-      ]);
-      setPendingList(pendingRes?.transfers || []);
-      setHistoryList((histRes?.transfers || []).filter((t) => t.status !== 'PENDING'));
+      setActionError('');
+      const res = await fetchPendingFeedTransfersApi({});
+      setPendingList(res?.transfers || []);
     } catch (err) {
-      setErrorMsg(err?.message || 'Failed to load transfer requests.');
+      setActionError(err?.message || 'Failed to load transfer requests.');
     } finally {
       setLoading(false);
     }
-  }, [activeFirm?._id, showAllFarms]);
+  }, []);
 
   useEffect(() => {
     if (!isOpen) return;
+    setActiveTab('incoming');
+    setShowAllFarms(false);
     setRejectingId(null);
     setRejectReason('');
+    setActionError('');
     loadInbox();
   }, [isOpen, loadInbox]);
 
-  const incomingPending = useMemo(() => {
-    if (showAllFarms || !activeFirm?._id) return pendingList;
-    return pendingList.filter((t) => String(t.toFarm?._id || t.toFarm) === String(activeFirm._id));
-  }, [pendingList, activeFirm?._id, showAllFarms]);
+  const incomingList = useMemo(() => {
+    if (showAllFarms || !currentFarmId) return pendingList;
+    return pendingList.filter(
+      (t) => String(t.toFarm?._id || t.toFarm) === currentFarmId
+    );
+  }, [pendingList, currentFarmId, showAllFarms]);
 
-  const outgoingPending = useMemo(() => {
-    if (showAllFarms || !activeFirm?._id) return pendingList;
-    return pendingList.filter((t) => String(t.fromFarm?._id || t.fromFarm) === String(activeFirm._id));
-  }, [pendingList, activeFirm?._id, showAllFarms]);
+  const outgoingList = useMemo(() => {
+    if (showAllFarms || !currentFarmId) return pendingList;
+    return pendingList.filter(
+      (t) => String(t.fromFarm?._id || t.fromFarm) === currentFarmId
+    );
+  }, [pendingList, currentFarmId, showAllFarms]);
 
   const handleAccept = async (id) => {
     if (!isApprover) return;
+    setLoadingId(id);
+    setActionError('');
     try {
-      setActionBusyId(id);
-      setErrorMsg('');
       const res = await acceptFeedTransferApi(id);
       await loadInbox();
       onActionSuccess?.(res?.message || 'Transfer approved.');
     } catch (err) {
-      setErrorMsg(err?.message || 'Failed to approve transfer.');
+      setActionError(err?.message || 'Failed to approve transfer.');
     } finally {
-      setActionBusyId(null);
+      setLoadingId(null);
     }
   };
 
-  const handleRejectConfirm = async (id) => {
+  const handleReject = async (id) => {
     if (!isApprover) return;
+    setLoadingId(id);
+    setActionError('');
     try {
-      setActionBusyId(id);
-      setErrorMsg('');
       const res = await rejectFeedTransferApi(id, rejectReason);
       setRejectingId(null);
       setRejectReason('');
       await loadInbox();
       onActionSuccess?.(res?.message || 'Transfer declined.');
     } catch (err) {
-      setErrorMsg(err?.message || 'Failed to decline transfer.');
+      setActionError(err?.message || 'Failed to decline transfer.');
     } finally {
-      setActionBusyId(null);
+      setLoadingId(null);
     }
   };
 
   const handleCancel = async (id) => {
+    setLoadingId(id);
+    setActionError('');
     try {
-      setActionBusyId(id);
-      setErrorMsg('');
       const res = await cancelFeedTransferApi(id);
       await loadInbox();
       onActionSuccess?.(res?.message || 'Transfer cancelled.');
     } catch (err) {
-      setErrorMsg(err?.message || 'Failed to cancel transfer.');
+      setActionError(err?.message || 'Failed to cancel transfer.');
     } finally {
-      setActionBusyId(null);
+      setLoadingId(null);
     }
   };
 
   if (!isOpen) return null;
 
-  const listToShow =
-    tab === 'incoming' ? incomingPending : tab === 'outgoing' ? outgoingPending : historyList;
+  const displayedList =
+    showAllFarms || !currentFarmId
+      ? pendingList
+      : activeTab === 'incoming'
+      ? incomingList
+      : outgoingList;
+
+  const otherFarmCount = currentFarmId
+    ? pendingList.filter((t) => String(t.toFarm?._id || t.toFarm) !== currentFarmId).length
+    : 0;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-3 sm:p-4">
-      <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden">
+    <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+      <div className="bg-white rounded-2xl w-full max-w-[420px] max-h-[88vh] flex flex-col shadow-2xl border border-slate-100 overflow-hidden my-auto">
         {/* Header */}
-        <div className="bg-gradient-to-r from-amber-500 to-orange-500 px-5 py-3.5 text-white flex items-center justify-between shrink-0">
-          <div>
-            <h2 className="text-base sm:text-lg font-extrabold flex items-center gap-2">
-              <span>💬</span>
-              <span>Feed &amp; Raw Transfer Requests</span>
-            </h2>
-            <p className="text-[11px] sm:text-xs text-amber-50 mt-0.5">
-              {isApprover
-                ? 'Admin / Developer Approval Inbox — verify & approve incoming farm stock'
-                : 'Track transfers (Only Admin or Developer can approve or decline requests)'}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center text-white font-bold cursor-pointer"
-          >
-            ✕
-          </button>
-        </div>
-
-        {/* Tabs & Farm Scope Toggle */}
-        <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
-          <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5">
-            <button
-              type="button"
-              onClick={() => setTab('incoming')}
-              className={`px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
-                tab === 'incoming' ? 'bg-amber-500 text-white' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              📥 Incoming ({incomingPending.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('outgoing')}
-              className={`px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
-                tab === 'outgoing' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              📤 Outgoing ({outgoingPending.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('history')}
-              className={`px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
-                tab === 'history' ? 'bg-slate-800 text-white' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              📜 History ({historyList.length})
-            </button>
+        <div className="flex justify-between items-center px-3.5 py-2.5 bg-gradient-to-r from-amber-500 to-orange-600 text-white shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-lg shrink-0">🔔</span>
+            <div className="min-w-0">
+              <h2 className="text-xs font-black tracking-tight">Transfer Requests</h2>
+              <p className="text-[9px] text-amber-100 font-medium truncate">
+                {showAllFarms || !currentFarmId
+                  ? 'All pending farm transfers'
+                  : `Filtered for ${currentFarmName}`}
+              </p>
+            </div>
           </div>
 
-          {activeFirm?.name && (
+          <div className="flex items-center gap-1.5 shrink-0">
+            {currentFarmId && (isApprover || otherFarmCount > 0) && (
+              <button
+                type="button"
+                onClick={() => setShowAllFarms((prev) => !prev)}
+                className={`px-2 py-0.5 rounded-full text-[9px] font-bold border transition cursor-pointer ${
+                  showAllFarms
+                    ? 'bg-white text-orange-700 border-white'
+                    : 'bg-white/15 hover:bg-white/25 text-white border-white/30'
+                }`}
+              >
+                {showAllFarms ? currentFarmName : `All (${pendingList.length})`}
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => setShowAllFarms((prev) => !prev)}
-              className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer transition ${
-                showAllFarms
-                  ? 'border-indigo-300 bg-indigo-50 text-indigo-800'
-                  : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-100'
-              }`}
+              onClick={onClose}
+              className="text-white/80 hover:text-white p-1 rounded-lg text-sm font-bold leading-none cursor-pointer"
             >
-              {showAllFarms ? '🌐 Showing All Farms' : `🏡 ${activeFirm.name} Only`}
+              ✕
             </button>
-          )}
+          </div>
         </div>
 
-        {/* List Body */}
-        <div className="p-4 space-y-3 overflow-y-auto flex-1">
-          {errorMsg && (
-            <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">
-              {errorMsg}
+        {/* Tab switcher: Incoming vs Outgoing */}
+        {currentFarmId && !showAllFarms && (
+          <div className="flex p-1.5 bg-slate-100 border-b border-slate-200/80 gap-1 text-[11px] font-bold shrink-0">
+            <button
+              type="button"
+              onClick={() => setActiveTab('incoming')}
+              className={`flex-1 py-1 rounded-lg transition flex items-center justify-center gap-1 cursor-pointer ${
+                activeTab === 'incoming'
+                  ? 'bg-white text-emerald-800 shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <span>📥 Incoming</span>
+              <span
+                className={`text-[9px] px-1.5 py-0.2 rounded-full ${
+                  activeTab === 'incoming'
+                    ? 'bg-emerald-100 text-emerald-800 font-black'
+                    : 'bg-slate-200 text-slate-600'
+                }`}
+              >
+                {incomingList.length}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('outgoing')}
+              className={`flex-1 py-1 rounded-lg transition flex items-center justify-center gap-1 cursor-pointer ${
+                activeTab === 'outgoing'
+                  ? 'bg-white text-blue-800 shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <span>📤 Outgoing</span>
+              <span
+                className={`text-[9px] px-1.5 py-0.2 rounded-full ${
+                  activeTab === 'outgoing'
+                    ? 'bg-blue-100 text-blue-800 font-black'
+                    : 'bg-slate-200 text-slate-600'
+                }`}
+              >
+                {outgoingList.length}
+              </span>
+            </button>
+          </div>
+        )}
+
+        {/* Body */}
+        <div className="p-3 overflow-y-auto space-y-2 flex-1 text-xs">
+          {actionError && (
+            <div className="p-2 bg-rose-50 border border-rose-200 text-rose-800 rounded-lg text-[11px] font-semibold flex items-center gap-1.5">
+              <span>⚠️</span>
+              <span>{actionError}</span>
             </div>
           )}
 
           {loading ? (
-            <div className="py-10 text-center text-xs text-slate-500">Loading transfer requests...</div>
-          ) : listToShow.length === 0 ? (
-            <div className="py-10 text-center text-xs text-slate-500">
-              {tab === 'incoming'
-                ? 'No pending incoming transfer requests.'
-                : tab === 'outgoing'
-                ? 'No pending outgoing transfer requests.'
-                : 'No completed transfer history yet.'}
+            <div className="text-center py-8 text-slate-400 text-xs">Loading requests...</div>
+          ) : displayedList.length === 0 ? (
+            <div className="text-center py-8 text-slate-400 space-y-1">
+              <span className="text-2xl block">📭</span>
+              <p className="font-bold text-xs text-slate-700">
+                {showAllFarms || !currentFarmId
+                  ? 'No pending transfer requests'
+                  : activeTab === 'incoming'
+                  ? `No incoming stock for ${currentFarmName}`
+                  : `No outgoing requests from ${currentFarmName}`}
+              </p>
+              <p className="text-[10px]">
+                {activeTab === 'incoming' && !showAllFarms
+                  ? 'When another farm transfers raw material or medicine here, it will appear for approval.'
+                  : 'All transfers are currently settled.'}
+              </p>
             </div>
           ) : (
-            listToShow.map((tr) => {
-              const isRaw = tr.stockCategory === 'RAW_MATERIAL';
-              const isBusy = actionBusyId === tr._id;
-              const isRequester =
-                String(tr.requestedBy?._id || tr.requestedBy) === String(user?._id);
-              const canCancel = tr.status === 'PENDING' && (isApprover || isRequester);
+            <div className="space-y-2">
+              {displayedList.map((t) => {
+                const toId = String(t.toFarm?._id || t.toFarm || '');
+                const fromId = String(t.fromFarm?._id || t.fromFarm || '');
+                const isRaw = t.stockCategory === 'RAW_MATERIAL';
+                const isIncoming = showAllFarms ? true : currentFarmId ? toId === currentFarmId : true;
+                const isOutgoing = !showAllFarms && currentFarmId ? fromId === currentFarmId : false;
+                const isRequester =
+                  String(t.requestedBy?._id || t.requestedBy) === String(user?._id);
+                const canCancel = isApprover || isRequester;
+                const isBusy = loadingId === t._id;
 
-              return (
-                <div
-                  key={tr._id}
-                  className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs space-y-2"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div className="space-y-0.5">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-mono text-[11px] font-bold text-slate-500">
-                          {tr.transferNumber}
-                        </span>
-                        <span
-                          className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                            isRaw ? 'bg-amber-100 text-amber-800' : 'bg-sky-100 text-sky-800'
-                          }`}
-                        >
-                          {isRaw ? '🌾 Raw Material' : '💊 Feed Medicine'}
-                        </span>
-                        <span
-                          className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${
-                            STATUS_BADGES[tr.status] || STATUS_BADGES.PENDING
-                          }`}
-                        >
-                          {tr.status}
-                        </span>
-                      </div>
-
-                      <div className="text-sm font-extrabold text-slate-900">
-                        {tr.item?.name || 'Item'}
-                        {tr.item?.code ? (
-                          <span className="ml-1.5 text-xs font-mono font-normal text-slate-400">
-                            ({tr.item.code})
-                          </span>
-                        ) : null}
-                      </div>
-
-                      <div className="text-xs text-slate-600">
-                        <span className="font-bold text-slate-800">{tr.fromFarm?.name || '—'}</span>
-                        <span className="mx-1.5 text-slate-400">→</span>
-                        <span className="font-bold text-blue-700">{tr.toFarm?.name || '—'}</span>
-                        {!isRaw && (tr.batchNumber || tr.expiryDate) && (
-                          <span className="ml-2 text-[11px] text-slate-500">
-                            • Batch: <span className="font-semibold">{tr.batchNumber || '—'}</span>
-                            {tr.expiryDate ? ` (Exp: ${tr.expiryDate})` : ''}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="text-right">
-                      <div className="text-base font-extrabold text-emerald-700">
-                        {formatQty(tr.quantity)} {tr.baseUom}
-                      </div>
-                      <div className="text-[10px] text-slate-400">
-                        {formatDateTime(tr.transferDate || tr.createdAt)}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Metadata & Action Row */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-[11px] text-slate-500">
-                    <div className="space-y-0.5">
+                return (
+                  <div
+                    key={t._id}
+                    className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2 hover:shadow-2xs transition"
+                  >
+                    {/* Top Row: Direction & Status Pill */}
+                    <div className="flex justify-between items-start gap-1.5">
                       <div>
-                        Requested by <span className="font-semibold text-slate-700">{tr.requestedByName || tr.requestedBy?.name || '—'}</span>
-                        {tr.transportDetails?.carriedBy ? (
-                          <span className="ml-2">• Carried by: {tr.transportDetails.carriedBy}</span>
-                        ) : null}
-                      </div>
-                      {tr.transportDetails?.notes && (
-                        <div className="text-slate-500 italic">Note: {tr.transportDetails.notes}</div>
-                      )}
-                      {tr.status !== 'PENDING' && tr.actionedByName && (
-                        <div className="text-slate-600">
-                          {tr.status === 'ACCEPTED'
-                            ? 'Approved by'
-                            : tr.status === 'REJECTED'
-                            ? 'Declined by'
-                            : 'Cancelled by'}{' '}
-                          <span className="font-semibold">{tr.actionedByName}</span>
-                          {tr.rejectionReason ? ` — "${tr.rejectionReason}"` : ''}
+                        <div className="flex items-center gap-1 font-bold text-[11px] flex-wrap">
+                          <span className="bg-white px-1.5 py-0.5 rounded border border-slate-200 text-blue-700">
+                            🏢 {t.fromFarm?.name || 'Sender'}
+                          </span>
+                          <span className="text-slate-400 text-xs">➔</span>
+                          <span className="bg-white px-1.5 py-0.5 rounded border border-slate-200 text-emerald-700">
+                            🏢 {t.toFarm?.name || 'Receiver'}
+                          </span>
                         </div>
-                      )}
+                        <div className="text-[9px] text-slate-400 font-mono mt-0.5">
+                          {t.transferNumber} • By {t.requestedByName || t.requestedBy?.name || 'User'}
+                        </div>
+                      </div>
+
+                      <span className="px-1.5 py-0.5 bg-amber-100 text-amber-900 border border-amber-200 rounded-full font-bold text-[9px] shrink-0">
+                        🔒 ON HOLD
+                      </span>
                     </div>
 
-                    {/* Strict Admin/Developer Approval Controls */}
-                    {tr.status === 'PENDING' && (
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {tab === 'incoming' && isApprover && rejectingId !== tr._id && (
-                          <>
+                    {/* Item & Qty Card */}
+                    <div className="bg-white p-2 rounded-lg border border-slate-200/90 flex justify-between items-center gap-2">
+                      <div className="min-w-0">
+                        <div className="font-bold text-xs text-slate-900 truncate flex items-center gap-1">
+                          <span>{isRaw ? '🌾' : '💊'}</span>
+                          <span className="truncate">{t.item?.name || 'Item'}</span>
+                        </div>
+                        <div className="text-[10px] text-slate-500 flex items-center gap-1.5 mt-0.5 flex-wrap">
+                          <span
+                            className={`px-1 rounded text-[9px] font-bold ${
+                              isRaw ? 'bg-amber-100 text-amber-800' : 'bg-sky-100 text-sky-800'
+                            }`}
+                          >
+                            {isRaw ? 'Raw Material' : 'Feed Medicine'}
+                          </span>
+                          {!isRaw && t.batchNumber && (
+                            <span className="font-mono bg-slate-100 px-1 rounded border border-slate-200">
+                              #{t.batchNumber}
+                            </span>
+                          )}
+                          {!isRaw && t.expiryDate && <span>Exp: {t.expiryDate}</span>}
+                        </div>
+                      </div>
+
+                      <div className="text-right shrink-0">
+                        <span className="text-sm font-black text-indigo-700">
+                          {formatQty(t.quantity)}
+                        </span>{' '}
+                        <span className="text-[10px] font-semibold text-slate-500">{t.baseUom}</span>
+                      </div>
+                    </div>
+
+                    {/* Carried By */}
+                    {t.transportDetails?.carriedBy && (
+                      <div className="text-[10px] text-slate-600 bg-white px-2 py-0.5 rounded border border-slate-200 flex items-center gap-1">
+                        <span>
+                          👤 Carried By: <strong>{t.transportDetails.carriedBy}</strong>
+                        </span>
+                      </div>
+                    )}
+
+                    {/* Decline Reason Expandable Box (Admin / Dev ONLY) */}
+                    {rejectingId === t._id && isApprover && (
+                      <div className="bg-rose-50 border border-rose-200 p-2 rounded-lg space-y-1.5">
+                        <label className="block text-[9px] font-bold uppercase text-rose-800">
+                          Decline Reason (Optional):
+                        </label>
+                        <input
+                          type="text"
+                          value={rejectReason}
+                          onChange={(e) => setRejectReason(e.target.value)}
+                          placeholder="e.g. Damaged pack, wrong quantity..."
+                          className="w-full h-7 px-2 bg-white border border-rose-300 rounded text-xs text-rose-900 focus:outline-none"
+                        />
+                        <div className="flex justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRejectingId(null);
+                              setRejectReason('');
+                            }}
+                            className="px-2 py-0.5 text-[10px] text-slate-600 bg-white border border-slate-200 rounded font-semibold cursor-pointer"
+                          >
+                            Back
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleReject(t._id)}
+                            disabled={isBusy}
+                            className="px-2.5 py-0.5 text-[10px] bg-rose-600 hover:bg-rose-700 text-white rounded font-bold shadow-2xs cursor-pointer"
+                          >
+                            {isBusy ? 'Declining...' : 'Confirm Decline'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Action Buttons Row */}
+                    {rejectingId !== t._id && (
+                      <div className="pt-1 border-t border-slate-200/80 flex items-center justify-between gap-1.5">
+                        {isOutgoing ? (
+                          <div className="flex items-center justify-between w-full gap-2">
+                            <span className="text-[10px] font-bold text-amber-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+                              ⏳ Awaiting Admin/Dev approval
+                            </span>
+                            {canCancel && (
+                              <button
+                                type="button"
+                                onClick={() => handleCancel(t._id)}
+                                disabled={isBusy}
+                                className="text-[10px] text-rose-600 hover:text-rose-800 font-bold hover:underline cursor-pointer shrink-0"
+                              >
+                                Cancel Request
+                              </button>
+                            )}
+                          </div>
+                        ) : isIncoming && isApprover ? (
+                          <div className="flex items-center justify-end w-full gap-2">
                             <button
                               type="button"
+                              onClick={() => setRejectingId(t._id)}
                               disabled={isBusy}
-                              onClick={() => handleAccept(tr._id)}
-                              className="h-8 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
-                            >
-                              {isBusy ? 'Processing...' : '✅ Approve Stock'}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => {
-                                setRejectingId(tr._id);
-                                setRejectReason('');
-                              }}
-                              className="h-8 px-3 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold cursor-pointer"
+                              className="px-2.5 py-1 text-[11px] font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg cursor-pointer transition"
                             >
                               ❌ Decline
                             </button>
-                          </>
-                        )}
-
-                        {tab === 'incoming' && !isApprover && (
-                          <span className="px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-bold">
-                            🔒 Admin / Developer approval required
-                          </span>
-                        )}
-
-                        {canCancel && tab === 'outgoing' && (
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => handleCancel(tr._id)}
-                            className="h-8 px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer"
-                          >
-                            {isBusy ? 'Cancelling...' : 'Cancel Request'}
-                          </button>
+                            <button
+                              type="button"
+                              onClick={() => handleAccept(t._id)}
+                              disabled={isBusy}
+                              className="px-3 py-1 text-[11px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-2xs cursor-pointer transition flex items-center gap-1"
+                            >
+                              {isBusy ? 'Saving...' : '✅ Accept Stock'}
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="w-full text-right">
+                            <span className="text-[10px] font-bold text-amber-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+                              🔒 Admin / Developer approval required
+                            </span>
+                          </div>
                         )}
                       </div>
                     )}
                   </div>
-
-                  {/* Inline Reject Reason Input (Admin/Dev only) */}
-                  {rejectingId === tr._id && isApprover && (
-                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-red-100">
-                      <input
-                        type="text"
-                        value={rejectReason}
-                        onChange={(e) => setRejectReason(e.target.value)}
-                        placeholder="Reason for declining (optional)..."
-                        className="flex-1 min-w-[200px] h-8 px-2.5 border border-red-200 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-red-400"
-                      />
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => handleRejectConfirm(tr._id)}
-                        className="h-8 px-3 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer"
-                      >
-                        Confirm Decline
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setRejectingId(null)}
-                        className="h-8 px-2.5 rounded-lg border border-slate-300 text-xs font-bold text-slate-600 cursor-pointer"
-                      >
-                        Back
-                      </button>
-                    </div>
-                  )}
-                </div>
-              );
-            })
+                );
+              })}
+            </div>
           )}
         </div>
       </div>

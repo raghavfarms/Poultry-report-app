@@ -165,13 +165,19 @@ export default function FeedStockInwardTab({
     return () => clearInterval(timer);
   }, [loadPendingTransfers, canTransferFeedRaw]);
 
-  const requestBadgeCount = useMemo(() => {
-    if (isApprover) return pendingTransfers.length;
+  const incomingTransferCount = useMemo(() => {
     if (!activeFirm?._id) return pendingTransfers.length;
     return pendingTransfers.filter(
       (t) => String(t.toFarm?._id || t.toFarm) === String(activeFirm._id)
     ).length;
-  }, [pendingTransfers, activeFirm?._id, isApprover]);
+  }, [pendingTransfers, activeFirm?._id]);
+
+  const outgoingTransferCount = useMemo(() => {
+    if (!activeFirm?._id) return 0;
+    return pendingTransfers.filter(
+      (t) => String(t.fromFarm?._id || t.fromFarm) === String(activeFirm._id)
+    ).length;
+  }, [pendingTransfers, activeFirm?._id]);
 
   // Derived modal item & UOM options
   const modalFilteredItems = useMemo(() => {
@@ -560,11 +566,11 @@ export default function FeedStockInwardTab({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1.5 shrink-0">
             <select
               value={selectedFarm}
               onChange={(e) => setSelectedFarm(e.target.value)}
-              className="h-8 sm:h-9 px-3 border border-slate-300 rounded-xl text-xs font-bold text-slate-800 bg-white focus:ring-1 focus:ring-emerald-500 focus:outline-none cursor-pointer"
+              className="h-7 sm:h-8 px-1.5 sm:px-2 border border-slate-300 rounded-lg text-[10px] sm:text-[11px] font-semibold text-slate-700 bg-white focus:outline-none cursor-pointer"
             >
               <option value="Raghav">Raghav</option>
               <option value="Sanjana">Sanjana</option>
@@ -575,22 +581,34 @@ export default function FeedStockInwardTab({
                 <button
                   type="button"
                   onClick={() => setIsInboxModalOpen(true)}
-                  className="relative h-8 sm:h-9 px-3 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-extrabold inline-flex items-center gap-1.5 transition cursor-pointer"
+                  className="relative h-7 sm:h-8 px-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 font-bold text-[10px] sm:text-[11px] rounded-lg transition flex items-center gap-1 shrink-0 cursor-pointer"
+                  title="Incoming & Pending Transfer Requests"
                 >
                   <span>💬</span>
-                  <span>Requests</span>
-                  {requestBadgeCount > 0 && (
-                    <span className="ml-0.5 px-1.5 py-0.5 rounded-full bg-amber-600 text-white text-[10px] font-extrabold leading-none">
-                      {requestBadgeCount}
+                  <span className="hidden sm:inline">Requests</span>
+                  {incomingTransferCount > 0 ? (
+                    <span
+                      className="px-1.5 py-0.5 bg-rose-600 text-white rounded-full text-[9px] font-black animate-pulse leading-none"
+                      title={`${incomingTransferCount} incoming transfers waiting for approval`}
+                    >
+                      {incomingTransferCount}
                     </span>
-                  )}
+                  ) : outgoingTransferCount > 0 ? (
+                    <span
+                      className="px-1.5 py-0.5 bg-blue-600 text-white rounded-full text-[9px] font-black leading-none"
+                      title={`${outgoingTransferCount} outgoing transfers on hold`}
+                    >
+                      {outgoingTransferCount}
+                    </span>
+                  ) : null}
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setIsTransferModalOpen(true)}
                   disabled={!activeFirm?._id}
-                  className="h-8 sm:h-9 px-3 rounded-xl border border-blue-300 bg-blue-50 hover:bg-blue-100 disabled:opacity-50 text-blue-700 text-xs font-extrabold inline-flex items-center gap-1.5 transition cursor-pointer"
+                  className="h-7 sm:h-8 px-2 bg-blue-50 hover:bg-blue-100 disabled:opacity-50 text-blue-800 border border-blue-200 font-bold text-[10px] sm:text-[11px] rounded-lg transition flex items-center gap-1 shrink-0 cursor-pointer"
+                  title="Send Raw Material or Feed Medicine to Another Farm"
                 >
                   <span>🔄</span>
                   <span>Transfer</span>

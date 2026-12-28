@@ -442,6 +442,11 @@ export async function getPendingFeedTransfers(req, res) {
  */
 export async function acceptFeedTransfer(req, res) {
   try {
+    if (!['admin', 'developer'].includes(req.user?.role)) {
+      return res.status(403).json({
+        message: 'Only Admin or Developer can approve transfer requests.',
+      });
+    }
     const { id } = req.params;
     const transfer = await FeedStockTransfer.findOneAndUpdate(
       { _id: id, status: 'PENDING' },
@@ -535,6 +540,11 @@ export async function acceptFeedTransfer(req, res) {
  */
 export async function rejectFeedTransfer(req, res) {
   try {
+    if (!['admin', 'developer'].includes(req.user?.role)) {
+      return res.status(403).json({
+        message: 'Only Admin or Developer can decline transfer requests.',
+      });
+    }
     const { id } = req.params;
     const reason = String(req.body?.reason || '').trim();
 
