@@ -1200,19 +1200,6 @@ export default function FeedFlockMortalityTab({
             </div>
 
             <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5">
-              <select
-                value={filterFlockId}
-                onChange={(e) => setFilterFlockId(e.target.value)}
-                className="col-span-2 sm:w-auto h-8 px-2 border border-slate-300 rounded-lg text-xs font-bold text-slate-700 bg-slate-50 cursor-pointer"
-              >
-                <option value="All">All Flocks</option>
-                {eligibleFlocks.map((fl) => (
-                  <option key={fl._id} value={fl._id}>
-                    {fl.flockName || fl.code}
-                  </option>
-                ))}
-              </select>
-
               <input
                 type="date"
                 value={fromDate}
