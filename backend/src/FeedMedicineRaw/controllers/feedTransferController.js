@@ -380,10 +380,16 @@ export async function createFeedTransfer(req, res) {
  */
 export async function getFeedTransfers(req, res) {
   try {
-    const { farm, status, stockCategory } = req.query;
+    const { farm, status, stockCategory, direction = '', search = '', limit = 250 } = req.query;
     const filter = {};
     if (farm && mongoose.isValidObjectId(farm)) {
-      filter.$or = [{ fromFarm: farm }, { toFarm: farm }];
+      if (direction === 'incoming') {
+        filter.toFarm = farm;
+      } else if (direction === 'outgoing') {
+        filter.fromFarm = farm;
+      } else {
+        filter.$or = [{ fromFarm: farm }, { toFarm: farm }];
+      }
     }
     if (status && ['PENDING', 'ACCEPTED', 'REJECTED', 'CANCELLED'].includes(status)) {
       filter.status = status;
@@ -392,15 +398,33 @@ export async function getFeedTransfers(req, res) {
       filter.stockCategory = stockCategory;
     }
 
-    const transfers = await FeedStockTransfer.find(filter)
+    let transfers = await FeedStockTransfer.find(filter)
       .populate('fromFarm', 'name code')
       .populate('toFarm', 'name code')
       .populate('item', 'name code itemType uom companyName')
       .populate('requestedBy', 'name email role')
       .populate('actionedBy', 'name email role')
       .sort({ createdAt: -1 })
-      .limit(250)
+      .limit(Math.min(Math.max(Number(limit) || 250, 1), 500))
       .lean();
+
+    const q = String(search || '').trim().toLowerCase();
+    if (q) {
+      transfers = transfers.filter((t) => {
+        const fields = [
+          t.transferNumber,
+          t.batchNumber,
+          t.item?.name,
+          t.item?.code,
+          t.fromFarm?.name,
+          t.toFarm?.name,
+          t.requestedByName,
+          t.actionedByName,
+          t.transportDetails?.carriedBy,
+        ];
+        return fields.some((f) => String(f || '').toLowerCase().includes(q));
+      });
+    }
 
     return res.json({ transfers });
   } catch (err) {

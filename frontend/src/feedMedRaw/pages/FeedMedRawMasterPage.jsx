@@ -22,6 +22,8 @@ import FeedFormulationImportModal from '../components/FeedFormulationImportModal
 import FeedSuppliersTab from '../components/FeedSuppliersTab.jsx';
 import FeedShedsTab from '../components/FeedShedsTab.jsx';
 import FeedFlocksTab from '../components/FeedFlocksTab.jsx';
+import FeedBatchTrace from '../components/FeedBatchTrace.jsx';
+import FeedTransferAuditReport from '../components/FeedTransferAuditReport.jsx';
 import { FEED_TYPE_OPTIONS, getFeedTypeLabel } from '../constants/feedStages.js';
 import {
   downloadFormulationTemplateExcel,
@@ -815,13 +817,13 @@ export default function FeedMedRawMasterPage() {
   };
 
   return (
-    <div className="space-y-3 sm:space-y-4 p-2 sm:p-4 max-w-7xl mx-auto">
-      {/* 0. Master Switch Tabs (Medicine, Raw Material, Formulation) */}
-      <div className="flex bg-slate-200/70 p-1 rounded-xl gap-1 overflow-x-auto no-scrollbar">
+    <div className="space-y-2 p-1.5 sm:px-3 sm:pt-1.5 sm:pb-3 max-w-7xl mx-auto">
+      {/* 0. Master Switch Tabs */}
+      <div className="grid grid-cols-2 md:grid-cols-4 lg:flex lg:flex-nowrap lg:items-center bg-slate-200/70 p-1.5 lg:p-1 rounded-xl gap-1.5 lg:gap-0.5">
         <button
           type="button"
           onClick={() => setActiveTab('feed-medicine')}
-          className={`flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3 sm:px-5 py-2 rounded-lg text-xs sm:text-sm font-bold transition cursor-pointer shrink-0 ${
+          className={`w-full lg:flex-1 flex items-center justify-center gap-1 px-2 lg:px-1.5 xl:px-2.5 py-1.5 lg:py-2 rounded-lg text-[11px] font-bold transition cursor-pointer whitespace-nowrap ${
             activeTab === 'feed-medicine'
               ? 'bg-white text-purple-900 shadow-xs border border-slate-200'
               : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
@@ -830,7 +832,7 @@ export default function FeedMedRawMasterPage() {
           <span>💊</span>
           <span>Feed Medicine</span>
           <span
-            className={`text-[10px] px-2 py-0.5 rounded-full font-black ${
+            className={`text-[9px] px-1.5 py-0.2 rounded-full font-black ${
               activeTab === 'feed-medicine'
                 ? 'bg-purple-100 text-purple-800'
                 : 'bg-slate-200 text-slate-600'
@@ -843,7 +845,7 @@ export default function FeedMedRawMasterPage() {
         <button
           type="button"
           onClick={() => setActiveTab('raw-material')}
-          className={`flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3 sm:px-5 py-2 rounded-lg text-xs sm:text-sm font-bold transition cursor-pointer shrink-0 ${
+          className={`w-full lg:flex-1 flex items-center justify-center gap-1 px-2 lg:px-1.5 xl:px-2.5 py-1.5 lg:py-2 rounded-lg text-[11px] font-bold transition cursor-pointer whitespace-nowrap ${
             activeTab === 'raw-material'
               ? 'bg-white text-amber-900 shadow-xs border border-slate-200'
               : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
@@ -852,7 +854,7 @@ export default function FeedMedRawMasterPage() {
           <span>🌾</span>
           <span>Raw Material</span>
           <span
-            className={`text-[10px] px-2 py-0.5 rounded-full font-black ${
+            className={`text-[9px] px-1.5 py-0.2 rounded-full font-black ${
               activeTab === 'raw-material'
                 ? 'bg-amber-100 text-amber-800'
                 : 'bg-slate-200 text-slate-600'
@@ -865,7 +867,7 @@ export default function FeedMedRawMasterPage() {
         <button
           type="button"
           onClick={() => setActiveTab('feed-formulation')}
-          className={`flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3 sm:px-5 py-2 rounded-lg text-xs sm:text-sm font-bold transition cursor-pointer shrink-0 ${
+          className={`w-full lg:flex-1 flex items-center justify-center gap-1 px-2 lg:px-1.5 xl:px-2.5 py-1.5 lg:py-2 rounded-lg text-[11px] font-bold transition cursor-pointer whitespace-nowrap ${
             activeTab === 'feed-formulation'
               ? 'bg-white text-teal-900 shadow-xs border border-slate-200'
               : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
@@ -874,7 +876,7 @@ export default function FeedMedRawMasterPage() {
           <span>🥣</span>
           <span>Feed Formulation</span>
           <span
-            className={`text-[10px] px-2 py-0.5 rounded-full font-black ${
+            className={`text-[9px] px-1.5 py-0.2 rounded-full font-black ${
               activeTab === 'feed-formulation'
                 ? 'bg-teal-100 text-teal-800'
                 : 'bg-slate-200 text-slate-600'
@@ -887,7 +889,7 @@ export default function FeedMedRawMasterPage() {
         <button
           type="button"
           onClick={() => setActiveTab('suppliers')}
-          className={`flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3 sm:px-5 py-2 rounded-lg text-xs sm:text-sm font-bold transition cursor-pointer shrink-0 ${
+          className={`w-full lg:flex-1 flex items-center justify-center gap-1 px-2 lg:px-1.5 xl:px-2.5 py-1.5 lg:py-2 rounded-lg text-[11px] font-bold transition cursor-pointer whitespace-nowrap ${
             activeTab === 'suppliers'
               ? 'bg-white text-emerald-800 shadow-xs border border-slate-200'
               : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
@@ -896,7 +898,7 @@ export default function FeedMedRawMasterPage() {
           <span>🏭</span>
           <span>Suppliers</span>
           <span
-            className={`text-[10px] px-2 py-0.5 rounded-full font-black ${
+            className={`text-[9px] px-1.5 py-0.2 rounded-full font-black ${
               activeTab === 'suppliers'
                 ? 'bg-emerald-100 text-emerald-800'
                 : 'bg-slate-200 text-slate-600'
@@ -909,7 +911,7 @@ export default function FeedMedRawMasterPage() {
         <button
           type="button"
           onClick={() => setActiveTab('sheds')}
-          className={`flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3 sm:px-5 py-2 rounded-lg text-xs sm:text-sm font-bold transition cursor-pointer shrink-0 ${
+          className={`w-full lg:flex-1 flex items-center justify-center gap-1 px-2 lg:px-1.5 xl:px-2.5 py-1.5 lg:py-2 rounded-lg text-[11px] font-bold transition cursor-pointer whitespace-nowrap ${
             activeTab === 'sheds'
               ? 'bg-white text-blue-800 shadow-xs border border-slate-200'
               : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
@@ -918,7 +920,7 @@ export default function FeedMedRawMasterPage() {
           <span>🏠</span>
           <span>Sheds</span>
           <span
-            className={`text-[10px] px-2 py-0.5 rounded-full font-black ${
+            className={`text-[9px] px-1.5 py-0.2 rounded-full font-black ${
               activeTab === 'sheds'
                 ? 'bg-blue-100 text-blue-800'
                 : 'bg-slate-200 text-slate-600'
@@ -931,7 +933,7 @@ export default function FeedMedRawMasterPage() {
         <button
           type="button"
           onClick={() => setActiveTab('flocks')}
-          className={`flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3 sm:px-5 py-2 rounded-lg text-xs sm:text-sm font-bold transition cursor-pointer shrink-0 ${
+          className={`w-full lg:flex-1 flex items-center justify-center gap-1 px-2 lg:px-1.5 xl:px-2.5 py-1.5 lg:py-2 rounded-lg text-[11px] font-bold transition cursor-pointer whitespace-nowrap ${
             activeTab === 'flocks'
               ? 'bg-white text-emerald-800 shadow-xs border border-slate-200'
               : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
@@ -940,7 +942,7 @@ export default function FeedMedRawMasterPage() {
           <span>🐥</span>
           <span>Flocks</span>
           <span
-            className={`text-[10px] px-2 py-0.5 rounded-full font-black ${
+            className={`text-[9px] px-1.5 py-0.2 rounded-full font-black ${
               activeTab === 'flocks'
                 ? 'bg-emerald-100 text-emerald-800'
                 : 'bg-slate-200 text-slate-600'
@@ -948,6 +950,32 @@ export default function FeedMedRawMasterPage() {
           >
             {allFlocks.length}
           </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('trace')}
+          className={`w-full lg:flex-1 flex items-center justify-center gap-1 px-2 lg:px-1.5 xl:px-2.5 py-1.5 lg:py-2 rounded-lg text-[11px] font-bold transition cursor-pointer whitespace-nowrap ${
+            activeTab === 'trace'
+              ? 'bg-white text-indigo-800 shadow-xs border border-slate-200'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
+          }`}
+        >
+          <span>🔍</span>
+          <span>Trace Item</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('transfers')}
+          className={`w-full lg:flex-1 flex items-center justify-center gap-1 px-2 lg:px-1.5 xl:px-2.5 py-1.5 lg:py-2 rounded-lg text-[11px] font-bold transition cursor-pointer whitespace-nowrap ${
+            activeTab === 'transfers'
+              ? 'bg-white text-blue-800 shadow-xs border border-slate-200'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
+          }`}
+        >
+          <span>📋</span>
+          <span>Transfer History</span>
         </button>
       </div>
 
@@ -975,16 +1003,27 @@ export default function FeedMedRawMasterPage() {
           allSheds={allSheds}
           firms={firms}
         />
+      ) : activeTab === 'trace' ? (
+        <FeedBatchTrace
+          firms={firms}
+          allItems={allItems}
+          initialQuery={searchParams.get('q') || ''}
+          initialInwardId={searchParams.get('inwardId') || ''}
+          initialItemId={searchParams.get('itemId') || ''}
+          initialFarm={searchParams.get('farm') || ''}
+        />
+      ) : activeTab === 'transfers' ? (
+        <FeedTransferAuditReport firms={firms} />
       ) : (
         <>
-      {/* 1. Header Section */}
-      <div className="flex flex-wrap justify-between items-center gap-2 bg-white p-3 sm:p-5 rounded-xl border border-slate-200 shadow-xs">
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5 sm:gap-2">
-            <span className="text-lg sm:text-2xl shrink-0">
+      {/* 1. Compact Header + Inline Search & Filters */}
+      <div className="bg-white rounded-xl border border-slate-200 shadow-xs divide-y divide-slate-100">
+        <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 px-3 py-2 sm:px-4 sm:py-2.5">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-base sm:text-xl shrink-0">
               {activeTab === 'feed-medicine' ? '💊' : activeTab === 'raw-material' ? '🌾' : '🥣'}
             </span>
-            <h1 className="text-sm sm:text-2xl font-bold text-slate-800 leading-snug">
+            <h1 className="text-sm sm:text-lg font-extrabold text-slate-800 leading-snug truncate">
               {activeTab === 'feed-medicine'
                 ? 'Feed Medicine Master'
                 : activeTab === 'raw-material'
@@ -992,220 +1031,191 @@ export default function FeedMedRawMasterPage() {
                   : 'Feed Formulation Master (BOM)'}
             </h1>
           </div>
-          <p className="text-xs text-slate-500 hidden sm:block mt-0.5">
-            {activeTab === 'feed-medicine'
-              ? 'Manage routine premixes, additives, and treatment feed medicines'
-              : activeTab === 'raw-material'
-                ? 'Manage bulk grains, protein meals, minerals, and oils'
-                : 'Manage 1 Ton (1,000 kg) standard feed recipes, Bill of Materials, and mixing ratios'}
-          </p>
-        </div>
 
-        <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2 shrink-0">
-          {/* Hidden file input for Excel upload */}
-          <input
-            type="file"
-            ref={fileInputRef}
-            onChange={handleFileUpload}
-            accept=".xlsx, .xls"
-            className="hidden"
-          />
+          <div className="flex flex-wrap items-center sm:justify-end gap-1.5 shrink-0">
+            {/* Hidden file input for Excel upload */}
+            <input
+              type="file"
+              ref={fileInputRef}
+              onChange={handleFileUpload}
+              accept=".xlsx, .xls"
+              className="hidden"
+            />
 
-          {/* Excel Template & Upload buttons in Header for Feed Medicine & Raw Material tabs */}
-          {(activeTab === 'feed-medicine' || activeTab === 'raw-material') && (
-            <>
-              {/* 1. Download Sample Button */}
-              <button
-                type="button"
-                onClick={handleDownloadSampleExcel}
-                className="bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 font-semibold px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-lg shadow-2xs transition flex items-center gap-1.5 cursor-pointer text-xs shrink-0"
-                title={`Download sample ${
-                  activeTab === 'feed-medicine' ? 'Feed Medicine' : 'Raw Material'
-                } Excel template`}
-              >
-                <span>📥</span>
-                <span className="hidden sm:inline">Sample Excel</span>
-              </button>
-
-              {/* 2. Upload Excel Button */}
-              {canManage && (
+            {/* Excel Template & Upload buttons in Header for Feed Medicine & Raw Material tabs */}
+            {(activeTab === 'feed-medicine' || activeTab === 'raw-material') && (
+              <>
                 <button
                   type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-lg shadow-xs transition flex items-center gap-1.5 cursor-pointer text-xs shrink-0"
-                  title={`Upload ${
+                  onClick={handleDownloadSampleExcel}
+                  className="bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 font-semibold h-8 px-2.5 rounded-lg transition flex items-center gap-1 cursor-pointer text-xs shrink-0"
+                  title={`Download sample ${
                     activeTab === 'feed-medicine' ? 'Feed Medicine' : 'Raw Material'
-                  } Excel sheet`}
+                  } Excel template`}
                 >
-                  <span>📊</span>
-                  <span>Upload Excel</span>
+                  <span>📥</span>
+                  <span className="hidden sm:inline">Sample Excel</span>
                 </button>
-              )}
-            </>
-          )}
 
-          {/* Farm Switcher Toggle (Only Raghav & Sanjana on side of Add button) */}
-          {activeTab === 'feed-formulation' && (
-            <div className="inline-flex p-0.5 sm:p-1 bg-slate-100 rounded-lg border border-slate-300 text-xs font-bold shrink-0">
-              <button
-                type="button"
-                onClick={() => setFormulationFarmFilter('Raghav')}
-                className={`px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-md transition cursor-pointer flex items-center gap-1 sm:gap-1.5 text-xs font-bold ${
-                  formulationFarmFilter === 'Raghav'
-                    ? 'bg-blue-600 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
-                }`}
-                title="View Raghav Farm Formulations"
-              >
-                <span>🏡</span>
-                <span>Raghav</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setFormulationFarmFilter('Sanjana')}
-                className={`px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-md transition cursor-pointer flex items-center gap-1 sm:gap-1.5 text-xs font-bold ${
-                  formulationFarmFilter === 'Sanjana'
-                    ? 'bg-purple-600 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
-                }`}
-                title="View Sanjana Farm Formulations"
-              >
-                <span>🏡</span>
-                <span>Sanjana</span>
-              </button>
-            </div>
-          )}
+                {canManage && (
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="bg-blue-600 hover:bg-blue-700 text-white font-semibold h-8 px-2.5 sm:px-3 rounded-lg shadow-2xs transition flex items-center gap-1 cursor-pointer text-xs shrink-0"
+                    title={`Upload ${
+                      activeTab === 'feed-medicine' ? 'Feed Medicine' : 'Raw Material'
+                    } Excel sheet`}
+                  >
+                    <span>📊</span>
+                    <span>Upload Excel</span>
+                  </button>
+                )}
+              </>
+            )}
 
-          {/* 3. Regular Add Button */}
-          {canManage && (
-            <button
-              onClick={() => {
-                if (activeTab === 'feed-formulation') {
-                  setEditingFormulation(null);
-                  setIsFormulationModalOpen(true);
-                } else {
-                  handleOpenAddModal(
-                    activeTab === 'feed-medicine' ? 'Feed Medicine' : 'Raw Material'
-                  );
-                }
-              }}
-              className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-lg shadow-xs transition flex items-center gap-1 cursor-pointer text-xs sm:text-sm whitespace-nowrap"
-            >
-              <span className="text-base leading-none font-bold">+</span>
-              <span>
-                Add{' '}
-                {activeTab === 'feed-medicine'
-                  ? 'Medicine'
+            {/* Farm Switcher Toggle for Formulations */}
+            {activeTab === 'feed-formulation' && (
+              <div className="inline-flex p-0.5 bg-slate-100 rounded-lg border border-slate-300 text-xs font-bold shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setFormulationFarmFilter('Raghav')}
+                  className={`px-2.5 py-1 rounded-md transition cursor-pointer flex items-center gap-1 text-xs font-bold ${
+                    formulationFarmFilter === 'Raghav'
+                      ? 'bg-blue-600 text-white shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
+                  }`}
+                  title="View Raghav Farm Formulations"
+                >
+                  <span>🏡</span>
+                  <span>Raghav</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFormulationFarmFilter('Sanjana')}
+                  className={`px-2.5 py-1 rounded-md transition cursor-pointer flex items-center gap-1 text-xs font-bold ${
+                    formulationFarmFilter === 'Sanjana'
+                      ? 'bg-purple-600 text-white shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
+                  }`}
+                  title="View Sanjana Farm Formulations"
+                >
+                  <span>🏡</span>
+                  <span>Sanjana</span>
+                </button>
+              </div>
+            )}
+
+            {canManage && (
+              <button
+                onClick={() => {
+                  if (activeTab === 'feed-formulation') {
+                    setEditingFormulation(null);
+                    setIsFormulationModalOpen(true);
+                  } else {
+                    handleOpenAddModal(
+                      activeTab === 'feed-medicine' ? 'Feed Medicine' : 'Raw Material'
+                    );
+                  }
+                }}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold h-8 px-3 rounded-lg shadow-2xs transition flex items-center gap-1 cursor-pointer text-xs whitespace-nowrap"
+              >
+                <span className="text-sm leading-none font-bold">+</span>
+                <span>
+                  Add{' '}
+                  {activeTab === 'feed-medicine'
+                    ? 'Medicine'
+                    : activeTab === 'raw-material'
+                      ? 'Raw Material'
+                      : 'Formulation'}
+                </span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Notifications (inside flow right below header if active) */}
+        {successMsg && (
+          <div className="px-3 py-2 bg-emerald-50 text-emerald-800 text-xs sm:text-sm font-medium">
+            ✓ {successMsg}
+          </div>
+        )}
+        {error && !isModalOpen && !isFormulationModalOpen && (
+          <div className="px-3 py-2 bg-rose-50 text-rose-800 text-xs sm:text-sm font-medium">
+            ⚠ {error}
+          </div>
+        )}
+
+        {/* Inline Single-Row Filters & Search */}
+        <div className="px-3 py-2 sm:px-4 flex flex-col sm:flex-row gap-2 sm:items-center">
+          <div className="relative flex-1 min-w-0">
+            <span className="absolute left-2.5 top-2 text-xs text-slate-400">🔍</span>
+            <input
+              type="text"
+              placeholder={
+                activeTab === 'feed-medicine'
+                  ? 'Search medicine code, name, company, or alias...'
                   : activeTab === 'raw-material'
-                    ? 'Raw Material'
-                    : 'Formulation'}
-              </span>
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Notifications */}
-      {successMsg && (
-        <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-lg text-xs sm:text-sm font-medium animate-in fade-in">
-          ✓ {successMsg}
-        </div>
-      )}
-      {error && !isModalOpen && !isFormulationModalOpen && (
-        <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-lg text-xs sm:text-sm font-medium">
-          ⚠ {error}
-        </div>
-      )}
-
-      {/* 2. Filters & Search Bar */}
-      <div className="bg-white p-3 sm:p-4 rounded-xl border border-slate-200 shadow-xs space-y-2 sm:space-y-0 sm:flex sm:gap-4 sm:items-center">
-        {/* Search */}
-        <div className="flex-1">
-          <label className="block text-[10px] sm:text-[11px] font-semibold text-slate-600 uppercase mb-0.5">
-            Search
-          </label>
-          <input
-            type="text"
-            placeholder={
-              activeTab === 'feed-medicine'
-                ? 'Search medicine code, name, company, or alias...'
-                : activeTab === 'raw-material'
-                  ? 'Search raw material code or name...'
-                  : 'Search formulation name, BOM code, flock, or stage...'
-            }
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full h-8 sm:h-10 px-2.5 sm:px-3 border border-slate-300 rounded-lg text-xs sm:text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none"
-          />
-        </div>
-
-        {/* Feed Stage Filter for Formulations only */}
-        {activeTab === 'feed-formulation' && (
-          <div className="sm:w-44">
-            <label className="block text-[10px] sm:text-[11px] font-semibold text-slate-600 uppercase mb-0.5">
-              Feed Stage
-            </label>
-            <select
-              value={feedTypeFilter}
-              onChange={(e) => setFeedTypeFilter(e.target.value)}
-              className="w-full h-8 sm:h-10 px-2 sm:px-3 border border-slate-300 rounded-lg text-xs sm:text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none bg-white cursor-pointer font-medium"
-            >
-              <option value="All">All Feed Stages</option>
-              {FEED_TYPE_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
+                    ? 'Search raw material code or name...'
+                    : 'Search formulation name, BOM code, flock, or stage...'
+              }
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="w-full h-8 sm:h-9 pl-7 pr-3 border border-slate-300 rounded-lg text-xs sm:text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none bg-slate-50/40"
+            />
           </div>
-        )}
 
-        {/* Status Filter */}
-        <div className={activeTab === 'feed-formulation' ? 'sm:w-36' : 'sm:w-44'}>
-          <label className="block text-[10px] sm:text-[11px] font-semibold text-slate-600 uppercase mb-0.5">
-            Status
-          </label>
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="w-full h-8 sm:h-10 px-2 sm:px-3 border border-slate-300 rounded-lg text-xs sm:text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none bg-white cursor-pointer font-medium"
-          >
-            <option value="active">Active Only</option>
-            <option value="all">All Status</option>
-            <option value="inactive">Inactive Only</option>
-          </select>
-        </div>
-
-        {/* Bulk Excel Import / Template (Feed Formulation tab - cleanly aligned in toolbar) */}
-        {activeTab === 'feed-formulation' && (
-          <div className="shrink-0">
-            <label className="block text-[10px] sm:text-[11px] font-semibold text-slate-600 uppercase mb-0.5">
-              Bulk Excel
-            </label>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={handleDownloadSampleExcel}
-                className="h-8 sm:h-10 px-2.5 sm:px-3 bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 font-semibold rounded-lg transition flex items-center gap-1.5 cursor-pointer text-xs whitespace-nowrap"
-                title="Download sample Feed Formulation Excel template"
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
+            {activeTab === 'feed-formulation' && (
+              <select
+                value={feedTypeFilter}
+                onChange={(e) => setFeedTypeFilter(e.target.value)}
+                className="h-8 sm:h-9 px-2.5 border border-slate-300 rounded-lg text-xs sm:text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none bg-white cursor-pointer font-medium"
               >
-                <span>📥</span>
-                <span>Template</span>
-              </button>
-              {canManage && (
+                <option value="All">All Feed Stages</option>
+                {FEED_TYPE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="h-8 sm:h-9 px-2.5 border border-slate-300 rounded-lg text-xs sm:text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none bg-white cursor-pointer font-medium"
+            >
+              <option value="active">Active Only</option>
+              <option value="all">All Status</option>
+              <option value="inactive">Inactive Only</option>
+            </select>
+
+            {activeTab === 'feed-formulation' && (
+              <>
                 <button
                   type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="h-8 sm:h-10 px-2.5 sm:px-3.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg shadow-2xs transition flex items-center gap-1.5 cursor-pointer text-xs whitespace-nowrap"
-                  title="Upload filled Feed Formulation Excel sheet"
+                  onClick={handleDownloadSampleExcel}
+                  className="h-8 sm:h-9 px-2.5 bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 font-semibold rounded-lg transition flex items-center gap-1 cursor-pointer text-xs whitespace-nowrap"
+                  title="Download sample Feed Formulation Excel template"
                 >
-                  <span>📊</span>
-                  <span>Upload</span>
+                  <span>📥</span>
+                  <span>Template</span>
                 </button>
-              )}
-            </div>
+                {canManage && (
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="h-8 sm:h-9 px-2.5 sm:px-3 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg shadow-2xs transition flex items-center gap-1 cursor-pointer text-xs whitespace-nowrap"
+                    title="Upload filled Feed Formulation Excel sheet"
+                  >
+                    <span>📊</span>
+                    <span>Upload</span>
+                  </button>
+                )}
+              </>
+            )}
           </div>
-        )}
+        </div>
       </div>
 
       {/* 3. Table / Directory (Desktop Table + Mobile Cards) */}

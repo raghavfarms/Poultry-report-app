@@ -962,22 +962,17 @@ export default function FeedFlocksTab({
   );
 
   return (
-    <div className="space-y-3 sm:space-y-4">
+    <div className="space-y-2">
       {/* Header */}
-      <div className="flex justify-between items-center gap-2 bg-white p-3 sm:p-5 rounded-xl border border-slate-200 shadow-xs">
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5 sm:gap-2">
-            <span className="text-lg sm:text-2xl shrink-0">🐥</span>
-            <h1 className="text-sm sm:text-2xl font-bold text-slate-800 truncate">
-              Flock &amp; Multi-Placement Master
-            </h1>
-          </div>
-          <p className="text-xs text-slate-500 hidden sm:block mt-0.5">
-            Track Flock No, Start &amp; End Dates, Initial Birds (Female/Male), Cumulative Mortality, and Live Birds per shed.
-          </p>
+      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 bg-white px-3 py-2 sm:px-4 sm:py-2.5 rounded-xl border border-slate-200 shadow-xs">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="text-base sm:text-xl shrink-0">🐥</span>
+          <h1 className="text-sm sm:text-lg font-extrabold text-slate-800 truncate">
+            Flock &amp; Multi-Placement Master
+          </h1>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
           {/* Farm Switcher Toggle: Raghav | Sanjana */}
           <div className="inline-flex p-0.5 sm:p-1 bg-slate-100 rounded-lg border border-slate-300 text-xs font-bold shrink-0">
             <button

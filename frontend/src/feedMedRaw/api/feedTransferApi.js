@@ -20,6 +20,9 @@ export async function fetchFeedTransfersApi(params = {}) {
   if (params.farm) query.append('farm', params.farm);
   if (params.status) query.append('status', params.status);
   if (params.stockCategory) query.append('stockCategory', params.stockCategory);
+  if (params.direction) query.append('direction', params.direction);
+  if (params.search) query.append('search', params.search);
+  if (params.limit) query.append('limit', String(params.limit));
   const qs = query.toString() ? `?${query.toString()}` : '';
   return await api(`/feed-med-raw/transfers${qs}`);
 }

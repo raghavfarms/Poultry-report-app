@@ -151,6 +151,10 @@ export default function App() {
         <Route path="feed-med-raw/sheds" element={<Navigate to="/admin/feed-med-raw/master?tab=sheds" replace />} />
         <Route path="admin/feed-med-raw/flocks" element={<Navigate to="/admin/feed-med-raw/master?tab=flocks" replace />} />
         <Route path="feed-med-raw/flocks" element={<Navigate to="/admin/feed-med-raw/master?tab=flocks" replace />} />
+        <Route path="admin/feed-med-raw/trace" element={<Navigate to="/admin/feed-med-raw/master?tab=trace" replace />} />
+        <Route path="feed-med-raw/trace" element={<Navigate to="/admin/feed-med-raw/master?tab=trace" replace />} />
+        <Route path="admin/feed-med-raw/transfers" element={<Navigate to="/admin/feed-med-raw/master?tab=transfers" replace />} />
+        <Route path="feed-med-raw/transfers" element={<Navigate to="/admin/feed-med-raw/master?tab=transfers" replace />} />
         <Route path="admin/feed-med-raw/stock-inward" element={<Navigate to="/reports/feed-med-raw" replace />} />
         <Route path="feed-med-raw/stock-inward" element={<Navigate to="/reports/feed-med-raw" replace />} />
 

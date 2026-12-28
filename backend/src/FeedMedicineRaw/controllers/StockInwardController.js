@@ -305,6 +305,7 @@ export async function getFarmStocks(req, res) {
         existing.qty = Number((existing.qty + (Number(inw.baseQty) || 0)).toFixed(3));
       } else {
         list.push({
+          inwardId: inw._id,
           batchNumber: batchNo,
           expiryDate: exp,
           qty: Number(inw.baseQty) || 0,
