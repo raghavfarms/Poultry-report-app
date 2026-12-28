@@ -17,7 +17,12 @@ export default function FeedTransferModal({
   onSuccess,
   fromFirm,
   firms = [],
+  toFirms = [],
 }) {
+  const destinationFirms = useMemo(
+    () => (toFirms.length > 0 ? toFirms : firms),
+    [toFirms, firms]
+  );
   const [fromFarmId, setFromFarmId] = useState('');
   const [toFarmId, setToFarmId] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('ALL'); // ALL | RAW_MATERIAL | FEED_MEDICINE
@@ -36,7 +41,7 @@ export default function FeedTransferModal({
   useEffect(() => {
     if (!isOpen) return;
     const initFrom = fromFirm?._id || firms[0]?._id || '';
-    const firstOther = firms.find((f) => String(f._id) !== String(initFrom));
+    const firstOther = destinationFirms.find((f) => String(f._id) !== String(initFrom));
     setFromFarmId(initFrom);
     setToFarmId(firstOther?._id || '');
     setCategoryFilter('ALL');
@@ -45,7 +50,7 @@ export default function FeedTransferModal({
     setSelectedBatches({});
     setCarriedBy('');
     setErrorMsg('');
-  }, [isOpen, fromFirm?._id, firms]);
+  }, [isOpen, fromFirm?._id, firms, destinationFirms]);
 
   // Fetch transferable stock for currently selected sender farm
   useEffect(() => {
@@ -80,7 +85,7 @@ export default function FeedTransferModal({
     setRawQty('');
     setSelectedBatches({});
     if (String(toFarmId) === String(nextFromId)) {
-      const other = firms.find((f) => String(f._id) !== String(nextFromId));
+      const other = destinationFirms.find((f) => String(f._id) !== String(nextFromId));
       setToFarmId(other?._id || '');
     }
   };
@@ -282,7 +287,7 @@ export default function FeedTransferModal({
                 className="w-full h-8 px-2 bg-white border border-slate-300 rounded-lg text-xs font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
               >
                 <option value="">-- Destination --</option>
-                {firms
+                {destinationFirms
                   .filter((f) => String(f._id) !== String(fromFarmId))
                   .map((f) => (
                     <option key={f._id} value={f._id}>

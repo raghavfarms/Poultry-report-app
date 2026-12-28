@@ -4,6 +4,8 @@ import FeedFormulation from '../models/FeedFormulation.js';
 import FarmStock from '../models/FarmStock.js';
 import FeedStockInward from '../models/FeedStockInward.js';
 import Firm from '../../models/Firm.js';
+import { canAccessFirm } from '../../middleware/auth.js';
+import { getPermittedFirmsForModule } from '../../utils/userFirms.js';
 import {
   getNextProductionBatchNumber,
   calculateScaledIngredients,
@@ -50,6 +52,9 @@ export async function createProductionBatch(req, res) {
     const farmId = await resolveFarmId(farm);
     if (!farmId) {
       return res.status(400).json({ success: false, message: 'Valid Farm is required.' });
+    }
+    if (!canAccessFirm(req.user, farmId, 'feed-med-raw')) {
+      return res.status(403).json({ success: false, message: 'You do not have access to this farm.' });
     }
     if (!formulationId || !mongoose.Types.ObjectId.isValid(formulationId)) {
       return res.status(400).json({ success: false, message: 'Valid Feed Formulation recipe is required.' });
@@ -223,7 +228,15 @@ export async function getProductionBatches(req, res) {
     const filter = {};
 
     if (farm && mongoose.Types.ObjectId.isValid(farm)) {
+      if (!canAccessFirm(req.user, farm, 'feed-med-raw')) {
+        return res.status(403).json({ success: false, message: 'You do not have access to this farm.' });
+      }
       filter.farm = farm;
+    } else {
+      const permitted = getPermittedFirmsForModule(req.user, 'feed-med-raw');
+      if (permitted !== null) {
+        filter.farm = { $in: permitted };
+      }
     }
     if (status && ['COMPLETED', 'CANCELLED'].includes(status)) {
       filter.status = status;

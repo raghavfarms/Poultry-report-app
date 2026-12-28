@@ -1,9 +1,17 @@
 import { api } from '../../api/client.js';
 
 /**
- * Fetch available poultry farms (Firm documents)
+ * Fetch poultry farms permitted for the logged-in user in FeedMedRaw module
  */
 export async function fetchShedFirms() {
+  const res = await api('/firms?module=feed-med-raw');
+  return res?.firms || [];
+}
+
+/**
+ * Fetch all active poultry farms (used as Transfer destination farms)
+ */
+export async function fetchAllTransferFirms() {
   const res = await api('/firms');
   return res?.firms || [];
 }

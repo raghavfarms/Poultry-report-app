@@ -24,9 +24,11 @@ export default function FeedTransferInboxModal({
   onClose,
   onActionSuccess,
   activeFirm,
+  canShowAllFarms,
 }) {
   const { user } = useAuth();
   const isApprover = ['admin', 'developer'].includes(user?.role);
+  const allowAllFarmsToggle = canShowAllFarms !== undefined ? canShowAllFarms : isApprover;
 
   const [activeTab, setActiveTab] = useState('incoming'); // 'incoming' | 'outgoing' | 'audits'
   const [showAllFarms, setShowAllFarms] = useState(false);
@@ -211,7 +213,7 @@ export default function FeedTransferInboxModal({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {currentFarmId && (
+            {currentFarmId && allowAllFarmsToggle && (
               <button
                 type="button"
                 onClick={() => setShowAllFarms((prev) => !prev)}

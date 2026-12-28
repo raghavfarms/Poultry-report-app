@@ -5,6 +5,8 @@ import FeedMedRawMaster from '../models/FeedMedRawMaster.js';
 import FeedFormulation from '../models/FeedFormulation.js';
 import FeedSupplier from '../models/FeedSupplier.js';
 import Firm from '../../models/Firm.js';
+import { canAccessFirm } from '../../middleware/auth.js';
+import { getPermittedFirmsForModule } from '../../utils/userFirms.js';
 import { toBaseQuantity, getNextInwardNumber } from '../services/stockUnitService.js';
 
 function escapeRegex(str) {
@@ -44,6 +46,9 @@ export async function createStockInward(req, res) {
     const farmId = await resolveFarmId(farm);
     if (!farmId) {
       return res.status(400).json({ success: false, message: 'Valid Farm is required.' });
+    }
+    if (!canAccessFirm(req.user, farmId, 'feed-med-raw')) {
+      return res.status(403).json({ success: false, message: 'You do not have access to this farm.' });
     }
 
     if (!item || !mongoose.Types.ObjectId.isValid(item)) {
@@ -164,7 +169,15 @@ export async function getStockInwards(req, res) {
     const filter = {};
 
     if (farm && mongoose.Types.ObjectId.isValid(farm)) {
+      if (!canAccessFirm(req.user, farm, 'feed-med-raw')) {
+        return res.status(403).json({ success: false, message: 'You do not have access to this farm.' });
+      }
       filter.farm = farm;
+    } else {
+      const permitted = getPermittedFirmsForModule(req.user, 'feed-med-raw');
+      if (permitted !== null) {
+        filter.farm = { $in: permitted };
+      }
     }
     if (itemType && itemType !== 'All') {
       filter.itemType = itemType;
@@ -268,7 +281,15 @@ export async function getFarmStocks(req, res) {
     const filter = {};
 
     if (farm && mongoose.Types.ObjectId.isValid(farm)) {
+      if (!canAccessFirm(req.user, farm, 'feed-med-raw')) {
+        return res.status(403).json({ success: false, message: 'You do not have access to this farm.' });
+      }
       filter.farm = farm;
+    } else {
+      const permitted = getPermittedFirmsForModule(req.user, 'feed-med-raw');
+      if (permitted !== null) {
+        filter.farm = { $in: permitted };
+      }
     }
     if (stockCategory && stockCategory !== 'All') {
       filter.stockCategory = stockCategory;

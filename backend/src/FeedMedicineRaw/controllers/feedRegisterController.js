@@ -5,6 +5,8 @@ import FeedProductionBatch from '../models/FeedProductionBatch.js';
 import FeedStockTransfer from '../models/FeedStockTransfer.js';
 import FeedStockAudit from '../models/FeedStockAudit.js';
 import Firm from '../../models/Firm.js';
+import { canAccessFirm } from '../../middleware/auth.js';
+import { getPermittedFirmsForModule } from '../../utils/userFirms.js';
 import { toBaseQuantity } from '../services/stockUnitService.js';
 
 function escapeRegex(str) {
@@ -122,6 +124,9 @@ export async function getFeedStockRegister(req, res) {
     const farmId = await resolveFarmId(req.query.farm);
     if (!farmId) {
       return res.status(400).json({ success: false, message: 'Valid Farm is required.' });
+    }
+    if (!canAccessFirm(req.user, farmId, 'feed-med-raw')) {
+      return res.status(403).json({ success: false, message: 'You do not have access to this farm.' });
     }
 
     const todayYmd = IST_DATE_FMT.format(new Date());
@@ -417,6 +422,9 @@ export async function saveFeedStockAudit(req, res) {
     if (!farmId) {
       return res.status(400).json({ success: false, message: 'Valid Farm is required.' });
     }
+    if (!canAccessFirm(req.user, farmId, 'feed-med-raw')) {
+      return res.status(403).json({ success: false, message: 'You do not have access to this farm.' });
+    }
     const cleanDate = toYMD(date) || IST_DATE_FMT.format(new Date());
 
     const existing = await FeedStockAudit.findOne({ farm: farmId, date: cleanDate });
@@ -507,6 +515,9 @@ export async function approveFeedStockAudit(req, res) {
     const farmId = await resolveFarmId(farm);
     if (!farmId) {
       return res.status(400).json({ success: false, message: 'Valid Farm is required.' });
+    }
+    if (!canAccessFirm(req.user, farmId, 'feed-med-raw')) {
+      return res.status(403).json({ success: false, message: 'You do not have access to this farm.' });
     }
     const cleanDate = toYMD(date) || IST_DATE_FMT.format(new Date());
 
@@ -655,6 +666,9 @@ export async function rejectFeedStockAudit(req, res) {
     if (!farmId) {
       return res.status(400).json({ success: false, message: 'Valid Farm is required.' });
     }
+    if (!canAccessFirm(req.user, farmId, 'feed-med-raw')) {
+      return res.status(403).json({ success: false, message: 'You do not have access to this farm.' });
+    }
     const cleanDate = toYMD(date) || IST_DATE_FMT.format(new Date());
 
     const audit = await FeedStockAudit.findOne({ farm: farmId, date: cleanDate });
@@ -697,6 +711,9 @@ export async function clearFeedStockAudit(req, res) {
     if (!farmId) {
       return res.status(400).json({ success: false, message: 'Valid Farm is required.' });
     }
+    if (!canAccessFirm(req.user, farmId, 'feed-med-raw')) {
+      return res.status(403).json({ success: false, message: 'You do not have access to this farm.' });
+    }
     const cleanDate = toYMD(req.query.date || req.body?.date) || IST_DATE_FMT.format(new Date());
 
     const existing = await FeedStockAudit.findOne({ farm: farmId, date: cleanDate });
@@ -730,7 +747,15 @@ export async function getPendingFeedStockAudits(req, res) {
   try {
     const filter = { status: { $in: ['PENDING_APPROVAL', 'SUBMITTED'] } };
     if (req.query.farm && mongoose.Types.ObjectId.isValid(req.query.farm)) {
+      if (!canAccessFirm(req.user, req.query.farm, 'feed-med-raw')) {
+        return res.status(403).json({ success: false, message: 'You do not have access to this farm.' });
+      }
       filter.farm = req.query.farm;
+    } else {
+      const permitted = getPermittedFirmsForModule(req.user, 'feed-med-raw');
+      if (permitted !== null) {
+        filter.farm = { $in: permitted };
+      }
     }
 
     const audits = await FeedStockAudit.find(filter)

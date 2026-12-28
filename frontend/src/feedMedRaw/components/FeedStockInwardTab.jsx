@@ -61,6 +61,7 @@ export default function FeedStockInwardTab({
   generalMedicines = [],
   allSuppliers = [],
   firms = [],
+  transferFirms = [],
   onRefreshMeta,
 }) {
   const { user } = useAuth();
@@ -70,14 +71,42 @@ export default function FeedStockInwardTab({
   const canTransferFeedRaw =
     isApprover || user?.permissions?.feed_raw_transfer === true;
 
+  const availableFirms = useMemo(() => {
+    const list = (firms || []).filter((f) => f && f.active !== false);
+    return [...list].sort((a, b) => {
+      const aR = a.name?.toLowerCase().includes('raghav') ? -1 : 0;
+      const bR = b.name?.toLowerCase().includes('raghav') ? -1 : 0;
+      if (aR !== bR) return aR - bR;
+      return (a.name || '').localeCompare(b.name || '');
+    });
+  }, [firms]);
+
   const initialTabParam = searchParams.get('tab');
   const initialFarmParam = searchParams.get('farm');
-  const [selectedFarm, setSelectedFarm] = useState(() =>
-    initialFarmParam?.toLowerCase() === 'sanjana' ? 'Sanjana' : 'Raghav'
-  );
+  const [selectedFarm, setSelectedFarm] = useState(() => {
+    if (initialFarmParam && availableFirms.length > 0) {
+      const found = availableFirms.find((f) =>
+        f.name?.toLowerCase().includes(initialFarmParam.toLowerCase())
+      );
+      if (found) return found.name;
+    }
+    if (availableFirms.length > 0) return availableFirms[0].name;
+    return initialFarmParam?.toLowerCase() === 'sanjana' ? 'Sanjana' : 'Raghav';
+  });
   const [viewMode, setViewMode] = useState(() =>
     ['daily', 'stock', 'register', 'flock'].includes(initialTabParam) ? initialTabParam : 'daily'
   );
+
+  // Keep selectedFarm strictly synced to the user's permitted farms
+  useEffect(() => {
+    if (availableFirms.length === 0) return;
+    const isPermitted = availableFirms.some(
+      (f) => f.name?.toLowerCase() === selectedFarm?.toLowerCase()
+    );
+    if (!isPermitted) {
+      setSelectedFarm(availableFirms[0].name);
+    }
+  }, [availableFirms, selectedFarm]);
 
   useEffect(() => {
     const t = searchParams.get('tab');
@@ -85,10 +114,13 @@ export default function FeedStockInwardTab({
       setViewMode(t);
     }
     const f = searchParams.get('farm');
-    if (f && ['raghav', 'sanjana'].includes(f.toLowerCase())) {
-      setSelectedFarm(f.toLowerCase() === 'sanjana' ? 'Sanjana' : 'Raghav');
+    if (f && availableFirms.length > 0) {
+      const match = availableFirms.find((item) =>
+        item.name?.toLowerCase().includes(f.toLowerCase())
+      );
+      if (match) setSelectedFarm(match.name);
     }
-  }, [searchParams]);
+  }, [searchParams, availableFirms]);
 
   const [isTransferModalOpen, setIsTransferModalOpen] = useState(false);
   const [isInboxModalOpen, setIsInboxModalOpen] = useState(false);
@@ -139,8 +171,16 @@ export default function FeedStockInwardTab({
   const [editSaving, setEditSaving] = useState(false);
 
   const activeFirm = useMemo(
-    () => firms.find((f) => f.name?.toLowerCase().includes(selectedFarm.toLowerCase())) || null,
-    [firms, selectedFarm]
+    () =>
+      availableFirms.find(
+        (f) => f.name?.toLowerCase() === selectedFarm?.toLowerCase()
+      ) ||
+      availableFirms.find((f) =>
+        f.name?.toLowerCase().includes((selectedFarm || '').toLowerCase())
+      ) ||
+      availableFirms[0] ||
+      null,
+    [availableFirms, selectedFarm]
   );
 
   const activeItems = useMemo(
@@ -642,14 +682,28 @@ export default function FeedStockInwardTab({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            <select
-              value={selectedFarm}
-              onChange={(e) => setSelectedFarm(e.target.value)}
-              className="h-7 sm:h-8 px-1.5 sm:px-2 border border-slate-300 rounded-lg text-[10px] sm:text-[11px] font-semibold text-slate-700 bg-white focus:outline-none cursor-pointer"
-            >
-              <option value="Raghav">Raghav</option>
-              <option value="Sanjana">Sanjana</option>
-            </select>
+            {availableFirms.length === 0 ? (
+              <span className="h-7 sm:h-8 px-2.5 border border-rose-200 bg-rose-50 text-rose-700 rounded-lg text-[10px] sm:text-[11px] font-bold inline-flex items-center">
+                No Farm Assigned
+              </span>
+            ) : availableFirms.length === 1 ? (
+              <span className="h-7 sm:h-8 px-2.5 border border-emerald-200 bg-emerald-50 text-emerald-900 rounded-lg text-[10px] sm:text-[11px] font-bold inline-flex items-center gap-1">
+                <span>🏢</span>
+                <span>{availableFirms[0].name}</span>
+              </span>
+            ) : (
+              <select
+                value={activeFirm?.name || selectedFarm}
+                onChange={(e) => setSelectedFarm(e.target.value)}
+                className="h-7 sm:h-8 px-1.5 sm:px-2 border border-slate-300 rounded-lg text-[10px] sm:text-[11px] font-semibold text-slate-700 bg-white focus:outline-none cursor-pointer"
+              >
+                {availableFirms.map((f) => (
+                  <option key={f._id} value={f.name}>
+                    {f.name}
+                  </option>
+                ))}
+              </select>
+            )}
 
             {(canTransferFeedRaw || isApprover || canInward || canManage) && (
               <button
@@ -2058,7 +2112,8 @@ export default function FeedStockInwardTab({
         isOpen={isTransferModalOpen}
         onClose={() => setIsTransferModalOpen(false)}
         fromFirm={activeFirm}
-        firms={firms}
+        firms={availableFirms}
+        toFirms={transferFirms.length > 0 ? transferFirms : availableFirms}
         onSuccess={async (msg) => {
           setSuccessMsg(msg);
           await Promise.all([loadData(), loadPendingTransfers()]);
@@ -2071,6 +2126,7 @@ export default function FeedStockInwardTab({
         isOpen={isInboxModalOpen}
         onClose={() => setIsInboxModalOpen(false)}
         activeFirm={activeFirm}
+        canShowAllFarms={isApprover || availableFirms.length > 1}
         onActionSuccess={async (msg) => {
           setSuccessMsg(msg);
           setRegisterRefreshKey((k) => k + 1);

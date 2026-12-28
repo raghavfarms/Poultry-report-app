@@ -4,6 +4,8 @@ import FeedStockInward from '../models/FeedStockInward.js';
 import FarmStock from '../models/FarmStock.js';
 import FeedMedRawMaster from '../models/FeedMedRawMaster.js';
 import Firm from '../../models/Firm.js';
+import { canAccessFirm } from '../../middleware/auth.js';
+import { getPermittedFirmsForModule } from '../../utils/userFirms.js';
 import { getNextInwardNumber } from '../services/stockUnitService.js';
 
 function getTodayYMD() {
@@ -77,6 +79,9 @@ export async function getAvailableStockForTransfer(req, res) {
     const { farm, category = 'ALL' } = req.query;
     if (!farm || !mongoose.isValidObjectId(farm)) {
       return res.status(400).json({ message: 'Valid farm ID is required.' });
+    }
+    if (!canAccessFirm(req.user, farm, 'feed-med-raw')) {
+      return res.status(403).json({ message: 'You do not have access to this farm.' });
     }
 
     const stockFilter = { farm, currentQty: { $gt: 0 } };
@@ -181,6 +186,9 @@ export async function createFeedTransfer(req, res) {
 
     if (!fromFarm || !toFarm || !item || !stockCategory) {
       return res.status(400).json({ message: 'fromFarm, toFarm, stockCategory, and item are required.' });
+    }
+    if (!canAccessFirm(req.user, fromFarm, 'feed-med-raw')) {
+      return res.status(403).json({ message: 'You do not have access to transfer from this farm.' });
     }
     if (String(fromFarm) === String(toFarm)) {
       return res.status(400).json({ message: 'Source and destination farms must be different.' });
@@ -383,12 +391,20 @@ export async function getFeedTransfers(req, res) {
     const { farm, status, stockCategory, direction = '', search = '', limit = 250 } = req.query;
     const filter = {};
     if (farm && mongoose.isValidObjectId(farm)) {
+      if (!canAccessFirm(req.user, farm, 'feed-med-raw')) {
+        return res.status(403).json({ message: 'You do not have access to this farm.' });
+      }
       if (direction === 'incoming') {
         filter.toFarm = farm;
       } else if (direction === 'outgoing') {
         filter.fromFarm = farm;
       } else {
         filter.$or = [{ fromFarm: farm }, { toFarm: farm }];
+      }
+    } else {
+      const permitted = getPermittedFirmsForModule(req.user, 'feed-med-raw');
+      if (permitted !== null) {
+        filter.$or = [{ fromFarm: { $in: permitted } }, { toFarm: { $in: permitted } }];
       }
     }
     if (status && ['PENDING', 'ACCEPTED', 'REJECTED', 'CANCELLED'].includes(status)) {
@@ -442,7 +458,15 @@ export async function getPendingFeedTransfers(req, res) {
     const { farm } = req.query;
     const filter = { status: 'PENDING' };
     if (farm && mongoose.isValidObjectId(farm)) {
+      if (!canAccessFirm(req.user, farm, 'feed-med-raw')) {
+        return res.status(403).json({ message: 'You do not have access to this farm.' });
+      }
       filter.$or = [{ fromFarm: farm }, { toFarm: farm }];
+    } else {
+      const permitted = getPermittedFirmsForModule(req.user, 'feed-med-raw');
+      if (permitted !== null) {
+        filter.$or = [{ fromFarm: { $in: permitted } }, { toFarm: { $in: permitted } }];
+      }
     }
 
     const transfers = await FeedStockTransfer.find(filter)
