@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { createFormulationApi, updateFormulationApi } from '../api/feedFormulationApi.js';
 import { FEED_TYPE_OPTIONS, LEGACY_FEED_TYPE_LABELS } from '../constants/feedStages.js';
 
@@ -93,6 +93,7 @@ export default function FeedFormulationModal({
   const [bulkPickerType, setBulkPickerType] = useState(null); // 'Raw Material' | 'Feed Medicine' | null
   const [bulkSearch, setBulkSearch] = useState('');
   const [bulkSelectedIds, setBulkSelectedIds] = useState([]);
+  const tableScrollRef = useRef(null);
 
   // Group master items for quick selection
   const rawMaterials = useMemo(
@@ -155,8 +156,8 @@ export default function FeedFormulationModal({
   const isUnderweight = batchDiff > 0.001;
   const isOverweight = batchDiff < -0.001;
 
-  // Add a new blank ingredient row
-  const handleAddRow = (preferredType = 'Raw Material') => {
+  // Add a new blank ingredient row (supports selecting both Raw Material and Feed Medicine)
+  const handleAddRow = (preferredType = 'ALL') => {
     setItems((prev) => [
       ...prev,
       {
@@ -168,6 +169,11 @@ export default function FeedFormulationModal({
         uom: 'kg',
       },
     ]);
+    requestAnimationFrame(() => {
+      if (tableScrollRef.current) {
+        tableScrollRef.current.scrollTop = tableScrollRef.current.scrollHeight;
+      }
+    });
   };
 
   // Remove an ingredient row
@@ -198,6 +204,18 @@ export default function FeedFormulationModal({
 
   // Change selected item
   const handleItemSelect = (index, selectedId) => {
+    if (!selectedId) {
+      setItems((prev) => {
+        const copy = [...prev];
+        copy[index] = {
+          ...copy[index],
+          itemId: '',
+          itemName: '',
+        };
+        return copy;
+      });
+      return;
+    }
     const selected = masterItems.find((m) => m._id === selectedId);
     if (!selected) return;
 
@@ -412,7 +430,7 @@ export default function FeedFormulationModal({
       onClick={onClose}
     >
       <div
-        className="bg-white w-full max-w-xl sm:max-w-[670px] rounded-xl shadow-2xl animate-in fade-in zoom-in-95 duration-150 my-auto cursor-default max-h-[92vh] sm:max-h-[88vh] flex flex-col overflow-hidden border border-slate-200"
+        className="bg-white w-full max-w-xl sm:max-w-[720px] rounded-xl shadow-2xl animate-in fade-in zoom-in-95 duration-150 my-auto cursor-default max-h-[92vh] sm:max-h-[88vh] flex flex-col overflow-hidden border border-slate-200"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
@@ -570,27 +588,30 @@ export default function FeedFormulationModal({
             </div>
 
             {/* Section 2: Dynamic Ingredients Table with Multi-Select Pickers */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-1 flex-wrap">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50/90 border border-slate-200/90 rounded-lg px-2.5 py-1.5">
                 <div className="flex items-center gap-1.5">
-                  <span className="text-sm">📋</span>
-                  <h4 className="text-xs font-bold text-slate-800">
-                    Formula Ingredients <span className="text-slate-500 font-normal">({items.length})</span>
+                  <span className="text-sm leading-none">📋</span>
+                  <h4 className="text-xs font-bold text-slate-800 whitespace-nowrap">
+                    Formula Ingredients
                   </h4>
+                  <span className="inline-flex items-center justify-center min-w-5 h-5 px-1.5 rounded-full bg-slate-200/80 text-slate-700 text-[10px] font-bold font-mono">
+                    {items.length}
+                  </span>
                 </div>
 
-                {/* Top Action Buttons (Multi-Select Pickers) */}
-                <div className="flex items-center flex-wrap gap-1">
+                {/* Top Action Buttons (Uniform Height & Clean Spacing) */}
+                <div className="flex items-center flex-wrap gap-1.5">
                   <button
                     type="button"
                     onClick={() => handleOpenBulkPicker('Raw Material')}
-                    className="px-2 py-0.5 bg-amber-50 text-amber-900 border border-amber-300 hover:bg-amber-100 rounded-md text-[11px] font-bold transition flex items-center gap-1 shadow-2xs cursor-pointer"
+                    className="h-7 px-2.5 bg-amber-50 text-amber-900 border border-amber-300 hover:bg-amber-100 rounded-md text-[11px] font-bold transition inline-flex items-center gap-1.5 shadow-2xs cursor-pointer whitespace-nowrap"
                     title="Select multiple Raw Materials"
                   >
-                    <span>🌾</span>
-                    <span>Select Raw Materials</span>
+                    <span className="text-xs leading-none">🌾</span>
+                    <span>Raw Materials</span>
                     {rawMaterialsInFormulaCount > 0 && (
-                      <span className="bg-amber-200 text-amber-900 text-[9px] px-1 rounded-full font-mono">
+                      <span className="bg-amber-200/90 text-amber-950 text-[10px] px-1.5 py-0.2 rounded-full font-mono leading-tight">
                         {rawMaterialsInFormulaCount}
                       </span>
                     )}
@@ -599,13 +620,13 @@ export default function FeedFormulationModal({
                   <button
                     type="button"
                     onClick={() => handleOpenBulkPicker('Feed Medicine')}
-                    className="px-2 py-0.5 bg-purple-50 text-purple-900 border border-purple-300 hover:bg-purple-100 rounded-md text-[11px] font-bold transition flex items-center gap-1 shadow-2xs cursor-pointer"
+                    className="h-7 px-2.5 bg-purple-50 text-purple-900 border border-purple-300 hover:bg-purple-100 rounded-md text-[11px] font-bold transition inline-flex items-center gap-1.5 shadow-2xs cursor-pointer whitespace-nowrap"
                     title="Select multiple Feed Medicines"
                   >
-                    <span>💊</span>
-                    <span>Select Feed Medicine</span>
+                    <span className="text-xs leading-none">💊</span>
+                    <span>Feed Medicine</span>
                     {feedMedicinesInFormulaCount > 0 && (
-                      <span className="bg-purple-200 text-purple-900 text-[9px] px-1 rounded-full font-mono">
+                      <span className="bg-purple-200/90 text-purple-950 text-[10px] px-1.5 py-0.2 rounded-full font-mono leading-tight">
                         {feedMedicinesInFormulaCount}
                       </span>
                     )}
@@ -613,27 +634,19 @@ export default function FeedFormulationModal({
 
                   <button
                     type="button"
-                    onClick={() => handleAddRow('Raw Material')}
-                    className="px-1.5 py-0.5 bg-slate-100 text-slate-700 hover:bg-slate-200 rounded-md text-[11px] font-semibold transition cursor-pointer"
-                    title="Add single row"
+                    onClick={() => handleAddRow('ALL')}
+                    className="h-7 px-2.5 bg-white text-slate-700 border border-slate-300 hover:bg-slate-100 rounded-md text-[11px] font-bold transition inline-flex items-center gap-1 shadow-2xs cursor-pointer whitespace-nowrap"
+                    title="Add single row (choose Raw Material or Feed Medicine)"
                   >
-                    + 1 Row
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setItems(buildDefaultIngredients(masterItems))}
-                    className="px-1.5 py-0.5 bg-teal-50 text-teal-800 hover:bg-teal-100 border border-teal-200 rounded-md text-[11px] font-semibold transition cursor-pointer"
-                    title="Restore all 24 standard recipe ingredients"
-                  >
-                    Standard (24)
+                    <span>+ 1 Row</span>
                   </button>
 
                   {items.length > 0 && (
                     <button
                       type="button"
                       onClick={handleClearAll}
-                      className="text-[10px] text-rose-600 hover:text-rose-800 font-semibold px-1 py-0.5 hover:bg-rose-50 rounded transition cursor-pointer"
+                      className="h-7 px-2.5 bg-rose-50/80 text-rose-600 border border-rose-200 hover:bg-rose-100 hover:text-rose-700 rounded-md text-[11px] font-bold transition inline-flex items-center cursor-pointer whitespace-nowrap"
+                      title="Clear all ingredient rows"
                     >
                       Clear
                     </button>
@@ -646,33 +659,28 @@ export default function FeedFormulationModal({
                 <div className="py-4 px-3 text-center bg-slate-50 border border-dashed border-slate-200 rounded-lg">
                   <span className="text-xl inline-block mb-1">🥣</span>
                   <p className="text-xs font-semibold text-slate-700">No ingredients in this formulation yet</p>
-                  <p className="text-[11px] text-slate-400 mt-0.5 mb-2.5">
-                    Click below to load the 24 standard recipe ingredients or use the selectors above.
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    Use Raw Materials, Feed Medicine, or + 1 Row above to add ingredients.
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => setItems(buildDefaultIngredients(masterItems))}
-                    className="px-3 py-1 bg-teal-600 hover:bg-teal-700 text-white rounded-md text-xs font-bold transition shadow-xs cursor-pointer inline-flex items-center gap-1.5"
-                  >
-                    <span>📋</span> <span>Load 24 Standard Ingredients</span>
-                  </button>
                 </div>
               ) : (
-                <div className="border border-slate-200 rounded-lg overflow-hidden shadow-2xs max-h-56 sm:max-h-64 overflow-y-auto">
+                <div
+                  ref={tableScrollRef}
+                  className="border border-slate-200 rounded-lg overflow-hidden shadow-2xs max-h-56 sm:max-h-64 overflow-y-auto"
+                >
                   <table className="w-full text-left border-collapse text-xs">
                     <thead className="bg-slate-100 sticky top-0 z-10 border-b border-slate-200 text-[10px] font-bold text-slate-600 uppercase tracking-wider">
                       <tr>
-                        <th className="py-1.5 px-2 w-8 text-center">#</th>
-                        <th className="py-1.5 px-2 w-24">Type</th>
-                        <th className="py-1.5 px-2 min-w-[160px]">Ingredient Name</th>
-                        <th className="py-1.5 px-2 w-24 sm:w-28 text-right">Qty (kg)</th>
+                        <th className="py-1.5 px-2 w-9 text-center">#</th>
+                        <th className="py-1.5 px-2 w-28 text-center">Type</th>
+                        <th className="py-1.5 px-2 min-w-[180px]">Ingredient Name</th>
+                        <th className="py-1.5 px-2 w-28 text-center">Qty (kg)</th>
                         <th className="py-1.5 px-2 w-16 text-center hidden sm:table-cell">% Ratio</th>
-                        <th className="py-1.5 px-1.5 text-center w-8"></th>
+                        <th className="py-1.5 px-1.5 text-center w-9"></th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 bg-white">
                       {items.map((row, idx) => {
-                        const availableList = row.itemType === 'Raw Material' ? rawMaterials : feedMedicines;
                         return (
                           <tr key={idx} className="hover:bg-slate-50/80 transition">
                             {/* Row Number */}
@@ -680,18 +688,23 @@ export default function FeedFormulationModal({
                               {idx + 1}
                             </td>
 
-                            {/* Item Type Badge */}
+                            {/* Item Type Selector (Both / Raw Mat / Feed Med) */}
                             <td className="py-1.5 px-2">
-                              <span
-                                className={`inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[9px] font-bold border ${
+                              <select
+                                value={row.itemType || 'ALL'}
+                                onChange={(e) => handleItemTypeChange(idx, e.target.value)}
+                                className={`w-full h-6.5 px-1 rounded text-[10px] font-bold border focus:outline-none cursor-pointer ${
                                   row.itemType === 'Raw Material'
                                     ? 'bg-amber-50 text-amber-900 border-amber-200'
-                                    : 'bg-purple-50 text-purple-900 border-purple-200'
+                                    : row.itemType === 'Feed Medicine'
+                                      ? 'bg-purple-50 text-purple-900 border-purple-200'
+                                      : 'bg-teal-50 text-teal-900 border-teal-200'
                                 }`}
                               >
-                                <span>{row.itemType === 'Raw Material' ? '🌾' : '💊'}</span>
-                                <span>{row.itemType === 'Raw Material' ? 'Raw Mat' : 'Feed Med'}</span>
-                              </span>
+                                <option value="ALL">🌾💊 Both</option>
+                                <option value="Raw Material">🌾 Raw Mat</option>
+                                <option value="Feed Medicine">💊 Feed Med</option>
+                              </select>
                             </td>
 
                             {/* Ingredient Picker from Master */}
@@ -701,12 +714,34 @@ export default function FeedFormulationModal({
                                 onChange={(e) => handleItemSelect(idx, e.target.value)}
                                 className="w-full h-6.5 px-1.5 border border-slate-300 rounded text-xs font-medium text-slate-800 focus:ring-1 focus:ring-emerald-500 focus:outline-none bg-white cursor-pointer"
                               >
-                                <option value="">-- Choose {row.itemType} --</option>
-                                {availableList.map((m) => (
-                                  <option key={m._id} value={m._id}>
-                                    {m.name}
-                                  </option>
-                                ))}
+                                {row.itemType === 'ALL' ? (
+                                  <>
+                                    <option value="">-- Choose Raw Material or Feed Medicine --</option>
+                                    <optgroup label="🌾 Raw Materials">
+                                      {rawMaterials.map((m) => (
+                                        <option key={m._id} value={m._id}>
+                                          {m.name}
+                                        </option>
+                                      ))}
+                                    </optgroup>
+                                    <optgroup label="💊 Feed Medicines">
+                                      {feedMedicines.map((m) => (
+                                        <option key={m._id} value={m._id}>
+                                          {m.name}
+                                        </option>
+                                      ))}
+                                    </optgroup>
+                                  </>
+                                ) : (
+                                  <>
+                                    <option value="">-- Choose {row.itemType} --</option>
+                                    {(row.itemType === 'Raw Material' ? rawMaterials : feedMedicines).map((m) => (
+                                      <option key={m._id} value={m._id}>
+                                        {m.name}
+                                      </option>
+                                    ))}
+                                  </>
+                                )}
                               </select>
                             </td>
 

@@ -249,8 +249,8 @@ export default function FeedTransferAuditReport({
         </div>
       ) : (
         <>
-          {/* Desktop Table View */}
-          <div className="hidden md:block overflow-x-auto">
+          {/* Unified Table View Across Every Screen */}
+          <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="bg-slate-50/80 border-b border-slate-200 text-[10px] font-black uppercase text-slate-500 tracking-wider">
@@ -390,53 +390,6 @@ export default function FeedTransferAuditReport({
                 })}
               </tbody>
             </table>
-          </div>
-
-          {/* Mobile Card View */}
-          <div className="md:hidden divide-y divide-slate-100 p-2.5 space-y-2">
-            {transfers.map((t) => {
-              const isRaw = t.stockCategory === 'RAW_MATERIAL';
-              return (
-                <div
-                  key={t._id}
-                  className="p-2.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-1.5 text-xs"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <span className="font-mono font-bold text-[11px] text-slate-600">
-                        {t.transferNumber}
-                      </span>
-                      <div className="font-bold text-slate-900 text-xs mt-0.5">
-                        {isRaw ? '🌾' : '💊'} {t.item?.name || 'Item'}
-                      </div>
-                    </div>
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[9px] font-bold border shrink-0 ${
-                        statusColors[t.status] || 'bg-slate-100'
-                      }`}
-                    >
-                      {renderStatusLabel(t.status)}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="font-bold text-slate-700">
-                      {t.fromFarm?.name} ➔ {t.toFarm?.name}
-                    </span>
-                    <span className="font-black text-indigo-700">
-                      {formatQty(t.quantity)} {t.baseUom}
-                    </span>
-                  </div>
-
-                  <div className="text-[10px] text-slate-500 flex flex-wrap justify-between gap-1 pt-1 border-t border-slate-200/70">
-                    <span>Req: {t.requestedByName || 'User'}</span>
-                    <span>
-                      {t.actionedByName ? `Act: ${t.actionedByName}` : 'Pending approval'}
-                    </span>
-                  </div>
-                </div>
-              );
-            })}
           </div>
         </>
       )}

@@ -68,6 +68,11 @@ const INGREDIENT_ALIASES = {
   nspzyme: 'nspzymekenzyme',
   bambercine: 'bambercinplus',
   bambercin: 'bambercinplus',
+  oregostim: 'oregostimpwd',
+  orego: 'oregostimpwd',
+  oregostimpdr: 'oregostimpwd',
+  breedonactivinm: 'breedon',
+  activinm: 'breedon',
 };
 
 function orderMasterItemsForTemplate(masterItems = []) {
@@ -231,25 +236,29 @@ export function downloadFormulationTemplateExcel({ masterItems = [], activeFlock
         biortronic: 1.5,
         hyd: 0.25,
         nausadar: 0.5,
+        oregostimpwd: 0.5,
         gallipro: 0.25,
         nargomune: 0.5,
+        bambercinplus: 0.35,
       },
     },
     {
-      feedName: 'SANJANA BP-11 PHASE-4',
-      farm: 'Sanjana',
-      feedType: 'PHASE-4',
-      flockName: 'BP11',
+      feedName: 'RAGHAV BP-15 PHASE-3',
+      farm: 'Raghav',
+      feedType: 'PHASE-3',
+      flockName: 'BP15',
       consumedBy: 'FEMALE',
       batchSize: 1000,
       notes: '',
       qtys: {
-        maize: 740,
-        soya: 70,
-        dorb: 131.15,
-        marblepowder: 35,
-        dcp: 13,
+        maize: 730,
+        soya: 80,
+        dorb: 134.65,
+        marblepowder: 30,
+        dcp: 10,
         phytase: 0.1,
+        salt: 2.5,
+        soda: 1.5,
         dlmethioninedlm: 0.6,
         lysine: 0.6,
         cholinechloride: 2,
@@ -261,8 +270,10 @@ export function downloadFormulationTemplateExcel({ masterItems = [], activeFlock
         biortronic: 1.5,
         hyd: 0.25,
         nausadar: 0.5,
+        oregostimpwd: 0.5,
         gallipro: 0.25,
         nargomune: 0.5,
+        bambercinplus: 0.35,
       },
     },
     {
@@ -295,6 +306,7 @@ export function downloadFormulationTemplateExcel({ masterItems = [], activeFlock
         nausadar: 0.5,
         gallipro: 0.25,
         nargomune: 0.5,
+        breedon: 0.5,
       },
     },
   ];
@@ -390,7 +402,13 @@ export function downloadFormulationTemplateExcel({ masterItems = [], activeFlock
     orderedItems.forEach((item, idx) => {
       const rIdx = 4 + idx;
       const key = normalizeMatchKey(item.name);
-      const qty = recipe.qtys[key] !== undefined ? recipe.qtys[key] : '';
+      const aliasedKey = INGREDIENT_ALIASES[key] || key;
+      const qty =
+        recipe.qtys[key] !== undefined
+          ? recipe.qtys[key]
+          : recipe.qtys[aliasedKey] !== undefined
+            ? recipe.qtys[aliasedKey]
+            : '';
       const hasQty = typeof qty === 'number';
       if (hasQty) runningSum += qty;
 
@@ -482,11 +500,16 @@ export function downloadFormulationTemplateExcel({ masterItems = [], activeFlock
   );
   for (let i = 0; i < maxLen; i += 1) {
     const fl = activeFlocks[i];
+    const farmLabel = fl
+      ? typeof fl.farm === 'object'
+        ? fl.farm?.name || 'Raghav'
+        : fl.farm || 'Raghav'
+      : 'Raghav';
     guideRows.push([
       VALID_FARMS[i] || '',
       FEED_TYPE_OPTIONS[i] ? `${FEED_TYPE_OPTIONS[i].value}  (${FEED_TYPE_OPTIONS[i].label})` : '',
       VALID_CONSUMED_BY[i] || '',
-      fl ? `${fl.flockName} (${fl.farm || 'Raghav'} - ${fl.stage || ''})` : '',
+      fl ? `${fl.flockName} (${farmLabel} - ${fl.stage || ''})` : '',
     ]);
   }
 

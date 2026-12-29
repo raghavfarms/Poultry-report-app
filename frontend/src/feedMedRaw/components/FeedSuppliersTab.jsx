@@ -368,13 +368,12 @@ export default function FeedSuppliersTab({
         </div>
       </div>
 
-      {/* Suppliers Table & Cards */}
+      {/* Suppliers Table (Same Desktop UI on Every Screen) */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-        {/* Desktop View */}
-        <div className="hidden sm:block overflow-x-auto">
+        <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase text-[10px] tracking-wider">
+              <tr className="bg-slate-100 border-b border-slate-200 text-slate-700 font-bold uppercase text-[10px] tracking-wider whitespace-nowrap">
                 <th className="py-2.5 px-3">Code</th>
                 <th className="py-2.5 px-3">Company / Supplier Name</th>
                 <th className="py-2.5 px-3">Contact Person</th>
@@ -501,139 +500,6 @@ export default function FeedSuppliersTab({
               )}
             </tbody>
           </table>
-        </div>
-
-        {/* Mobile View */}
-        <div className="sm:hidden divide-y divide-slate-100">
-          {loadingSuppliers ? (
-            <div className="p-6 text-center text-xs text-slate-400">Loading suppliers...</div>
-          ) : filteredSuppliers.length === 0 ? (
-            <div className="p-6 text-center text-xs text-slate-400">
-              No suppliers found matching your filters.
-            </div>
-          ) : (
-            filteredSuppliers.map((s) => {
-              const hasContact = Boolean(s.contactPerson);
-              const hasPhone = Boolean(s.mobile);
-              const hasAddress = Boolean(s.address);
-              const isActive = s.active !== false;
-
-              return (
-                <div key={s._id} className="p-2.5 space-y-1.5 hover:bg-slate-50/80 transition">
-                  {/* Row 1: Name, Code & Status / Actions */}
-                  <div className="flex items-center justify-between gap-1.5">
-                    <div className="min-w-0 flex items-center gap-1.5 flex-1">
-                      <h4 className="font-bold text-xs text-slate-900 truncate">{s.name}</h4>
-                      {s.code && (
-                        <span className="font-mono text-[9px] bg-slate-100 text-slate-500 px-1 py-0.2 rounded border border-slate-200 shrink-0">
-                          {s.code}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-1 shrink-0">
-                      <span
-                        className={`px-1.5 py-0.5 rounded-full text-[9px] font-bold shrink-0 ${
-                          isActive
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : 'bg-slate-100 text-slate-600'
-                        }`}
-                      >
-                        {isActive ? 'Active' : 'Inactive'}
-                      </span>
-
-                      {canManage && (
-                        <div className="relative inline-block text-left ml-0.5">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setOpenSupplierMenuId(
-                                openSupplierMenuId === `m_${s._id}` ? null : `m_${s._id}`
-                              );
-                            }}
-                            className="w-6 h-6 inline-flex items-center justify-center rounded-lg hover:bg-slate-200/70 text-slate-500 hover:text-slate-900 transition cursor-pointer text-base font-bold leading-none"
-                            title="Actions"
-                          >
-                            <span className="block mb-0.5 font-mono">⋮</span>
-                          </button>
-
-                          {openSupplierMenuId === `m_${s._id}` && (
-                            <div
-                              onClick={(e) => e.stopPropagation()}
-                              className="absolute right-0 top-full mt-1 w-36 bg-white rounded-xl shadow-xl border border-slate-200 py-1.5 z-50 animate-in fade-in zoom-in-95 duration-100 text-left"
-                            >
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setOpenSupplierMenuId(null);
-                                  handleOpenEditSupplierModal(s);
-                                }}
-                                className="w-full text-left px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer transition"
-                              >
-                                <span>✏️</span>
-                                <span>Edit</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setOpenSupplierMenuId(null);
-                                  handleToggleSupplierStatus(s);
-                                }}
-                                className={`w-full text-left px-3 py-1.5 text-xs font-semibold flex items-center gap-2 cursor-pointer transition ${
-                                  isActive
-                                    ? 'text-rose-600 hover:bg-rose-50'
-                                    : 'text-emerald-600 hover:bg-emerald-50'
-                                }`}
-                              >
-                                <span>{isActive ? '🚫' : '🟢'}</span>
-                                <span>{isActive ? 'Deactivate' : 'Activate'}</span>
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Row 2: Contact, Phone, GSTIN */}
-                  {(hasContact || hasPhone || s.gstin) && (
-                    <div className="flex items-center gap-3 text-[10px] text-slate-600 flex-wrap">
-                      {hasContact && (
-                        <span className="flex items-center gap-1">
-                          <span className="text-slate-400">👤</span>
-                          <span className="font-medium text-slate-700">{s.contactPerson}</span>
-                        </span>
-                      )}
-                      {hasPhone && (
-                        <a
-                          href={`tel:${s.mobile}`}
-                          className="flex items-center gap-1 text-emerald-700 font-medium hover:underline"
-                        >
-                          <span>📞</span>
-                          <span>{s.mobile}</span>
-                        </a>
-                      )}
-                      {s.gstin && (
-                        <span className="flex items-center gap-1 font-mono font-bold text-slate-800 bg-slate-100 px-1.5 py-0.2 rounded border border-slate-200">
-                          <span className="text-slate-400 font-sans font-normal">GST:</span>
-                          <span>{s.gstin}</span>
-                        </span>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Row 3: Address */}
-                  {hasAddress && (
-                    <div className="text-[10px] text-slate-500 bg-slate-50 px-2 py-1 rounded border border-slate-100 truncate flex items-center gap-1">
-                      <span>📍</span>
-                      <span className="truncate">{s.address}</span>
-                    </div>
-                  )}
-                </div>
-              );
-            })
-          )}
         </div>
       </div>
 

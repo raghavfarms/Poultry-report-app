@@ -567,9 +567,8 @@ export default function FeedProductionMonthlyTab({
                 : `No feed issued to sheds in ${monthHeading}.`}
             </div>
           ) : (
-            <>
-              <div className="hidden sm:block overflow-x-auto">
-                <table className="w-full text-center border-collapse text-xs tabular-nums">
+            <div className="overflow-x-auto">
+              <table className="w-full text-center border-collapse text-xs tabular-nums">
                   <thead>
                     <tr className="bg-slate-100 border-b border-slate-200 text-[11px] font-bold text-slate-700 uppercase">
                       <th className="py-2.5 px-3 border-r border-slate-200">Flock</th>
@@ -638,27 +637,6 @@ export default function FeedProductionMonthlyTab({
                   </tfoot>
                 </table>
               </div>
-
-              <div className="sm:hidden divide-y divide-slate-200">
-                {shedSummary.rows.map((s) => (
-                  <div key={s.key} className="p-3 space-y-1 text-xs tabular-nums">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-slate-950">
-                        {s.flockName} · {s.shedName}
-                      </span>
-                      <span className="font-bold text-amber-900">
-                        {fmtKg(s.totalKg)} kg ({fmtTons(s.totalKg)} T)
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-slate-600">
-                      {s.feedList.length === 1
-                        ? s.feedList[0].name
-                        : s.feedList.map((f) => `${f.name}: ${fmtKg(f.kg)} kg`).join(' | ')}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </>
           )}
         </div>
 
@@ -699,9 +677,8 @@ export default function FeedProductionMonthlyTab({
               <strong>+ Prepare Feed</strong> when you mix a new batch.
             </div>
           ) : (
-            <>
-              <div className="hidden sm:block overflow-visible">
-                <table className="w-full text-center border-collapse text-xs tabular-nums">
+            <div className="overflow-x-auto overflow-y-visible">
+              <table className="w-full text-center border-collapse text-xs tabular-nums">
                   <thead>
                     <tr className="bg-slate-100 border-b border-slate-200 text-[11px] font-bold text-slate-700 uppercase">
                       <th className="py-2.5 px-3 border-r border-slate-200">Date</th>
@@ -821,45 +798,6 @@ export default function FeedProductionMonthlyTab({
                   </tfoot>
                 </table>
               </div>
-
-              <div className="sm:hidden divide-y divide-slate-200">
-                {liveAvailableBatches.map((b) => {
-                  const leftKg = Number(b.remainingQtyKg ?? 0);
-                  return (
-                    <div key={b._id} className="p-3 space-y-1.5 text-xs tabular-nums">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-slate-950">
-                          {b.formulation?.feedName || 'Feed Formulation'}
-                        </span>
-                        <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 font-bold text-emerald-900">
-                          {fmtKg(leftKg)} kg left
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between text-[11px] text-slate-600">
-                        <span>
-                          {formatDateDDMMYYYY(b.productionDate)} · #{b.batchNumber} ·{' '}
-                          {fmtBatchTons(b.batchTons)}
-                        </span>
-                        {typeof onTraceBatch === 'function' && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onTraceBatch(
-                                { _id: b._id, batchNumber: b.batchNumber },
-                                { farm: activeFirm, formulation: b.formulation }
-                              )
-                            }
-                            className="px-2.5 py-0.5 rounded-lg bg-indigo-50 text-indigo-800 border border-indigo-200 text-[11px] font-bold cursor-pointer"
-                          >
-                            🔍 Trace
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </>
           )}
         </div>
       </div>

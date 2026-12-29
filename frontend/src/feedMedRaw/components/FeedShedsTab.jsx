@@ -390,13 +390,12 @@ export default function FeedShedsTab({
         </div>
       </div>
 
-      {/* Sheds Table & Cards */}
+      {/* Sheds Table (Same Desktop UI on Every Screen) */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-        {/* Desktop View */}
-        <div className="hidden sm:block overflow-x-auto">
+        <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase text-[10px] tracking-wider">
+              <tr className="bg-slate-100 border-b border-slate-200 text-slate-700 font-bold uppercase text-[10px] tracking-wider whitespace-nowrap">
                 <th className="py-2.5 px-3">Code</th>
                 <th className="py-2.5 px-3">Shed Name</th>
                 <th className="py-2.5 px-3">Farm</th>
@@ -559,127 +558,6 @@ export default function FeedShedsTab({
               </tfoot>
             )}
           </table>
-        </div>
-
-        {/* Mobile View */}
-        <div className="sm:hidden divide-y divide-slate-100">
-          {loadingSheds ? (
-            <div className="p-6 text-center text-xs text-slate-400">Loading sheds...</div>
-          ) : filteredSheds.length === 0 ? (
-            <div className="p-6 text-center text-xs text-slate-400">
-              No sheds found. Tap &quot;+ Add Shed&quot; to create one.
-            </div>
-          ) : (
-            filteredSheds.map((s) => {
-              const isActive = s.active !== false;
-              const farmLabel = getShortFarmLabel(s.farm?.name || '');
-              const isSanjana = farmLabel.toLowerCase().includes('sanjana');
-              const female = Number(s.femaleCapacity) || 0;
-              const male = Number(s.maleCapacity) || 0;
-              const birds = Number(s.totalBirds) || female + male;
-              const cap = Number(s.capacity) || 0;
-
-              return (
-                <div key={s._id} className="p-2.5 space-y-1.5 hover:bg-slate-50/80 transition">
-                  <div className="flex items-center justify-between gap-1.5">
-                    <div className="min-w-0 flex items-center gap-1.5 flex-1">
-                      <span className="font-mono text-[10px] font-bold bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded border border-slate-200 shrink-0">
-                        {s.code}
-                      </span>
-                      <h4 className="font-bold text-xs text-slate-900 truncate">{s.name}</h4>
-                    </div>
-
-                    <div className="flex items-center gap-1 shrink-0">
-                      <span
-                        className={`px-1.5 py-0.5 rounded-full text-[9px] font-bold shrink-0 ${
-                          isActive
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : 'bg-slate-100 text-slate-600'
-                        }`}
-                      >
-                        {isActive ? 'Active' : 'Inactive'}
-                      </span>
-
-                      {canManage && (
-                        <div className="relative inline-block text-left ml-0.5">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setOpenShedMenuId(
-                                openShedMenuId === `m_${s._id}` ? null : `m_${s._id}`
-                              );
-                            }}
-                            className="w-6 h-6 inline-flex items-center justify-center rounded-lg hover:bg-slate-200/70 text-slate-500 hover:text-slate-900 transition cursor-pointer text-base font-bold leading-none"
-                            title="Actions"
-                          >
-                            <span className="block mb-0.5 font-mono">⋮</span>
-                          </button>
-
-                          {openShedMenuId === `m_${s._id}` && (
-                            <div
-                              onClick={(e) => e.stopPropagation()}
-                              className="absolute right-0 top-full mt-1 w-36 bg-white rounded-xl shadow-xl border border-slate-200 py-1.5 z-50 animate-in fade-in zoom-in-95 duration-100 text-left"
-                            >
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setOpenShedMenuId(null);
-                                  handleOpenEditShedModal(s);
-                                }}
-                                className="w-full text-left px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer transition"
-                              >
-                                <span>✏️</span>
-                                <span>Edit</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setOpenShedMenuId(null);
-                                  handleToggleShedStatus(s);
-                                }}
-                                className={`w-full text-left px-3 py-1.5 text-xs font-semibold flex items-center gap-2 cursor-pointer transition ${
-                                  isActive
-                                    ? 'text-rose-600 hover:bg-rose-50'
-                                    : 'text-emerald-600 hover:bg-emerald-50'
-                                }`}
-                              >
-                                <span>{isActive ? '🚫' : '🟢'}</span>
-                                <span>{isActive ? 'Deactivate' : 'Activate'}</span>
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between text-[10px] text-slate-600 flex-wrap gap-1">
-                    <div className="flex items-center gap-1.5">
-                      <span
-                        className={`px-1.5 py-0.2 rounded font-bold border ${
-                          isSanjana
-                            ? 'bg-purple-100 text-purple-800 border-purple-200'
-                            : 'bg-blue-100 text-blue-800 border-blue-200'
-                        }`}
-                      >
-                        {farmLabel || '—'}
-                      </span>
-                      {s.shedType && (
-                        <span className="px-1.5 py-0.2 rounded bg-amber-50 text-amber-800 border border-amber-200 font-semibold">
-                          {s.shedType}
-                        </span>
-                      )}
-                    </div>
-                    <span className="font-mono font-bold text-slate-800">
-                      F: {female.toLocaleString()} • M: {male.toLocaleString()} • Birds:{' '}
-                      {birds.toLocaleString()} • Cap: {cap.toLocaleString()}
-                    </span>
-                  </div>
-                </div>
-              );
-            })
-          )}
         </div>
       </div>
 

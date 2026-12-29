@@ -967,8 +967,8 @@ export default function FeedFlocksTab({
       <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 bg-white px-3 py-2 sm:px-4 sm:py-2.5 rounded-xl border border-slate-200 shadow-xs">
         <div className="flex items-center gap-2 min-w-0">
           <span className="text-base sm:text-xl shrink-0">🐥</span>
-          <h1 className="text-sm sm:text-lg font-extrabold text-slate-800 truncate">
-            Flock &amp; Multi-Placement Master
+          <h1 className="text-sm sm:text-base font-extrabold text-slate-800 whitespace-nowrap">
+            Flock Master
           </h1>
         </div>
 
@@ -1031,7 +1031,7 @@ export default function FeedFlocksTab({
         <div className="relative flex-1">
           <input
             type="text"
-            placeholder="Search flock no, flock name, or stage..."
+            placeholder="Search flock or stage..."
             value={flockSearch}
             onChange={(e) => setFlockSearch(e.target.value)}
             className="w-full h-8 sm:h-9 pl-7 pr-7 border border-slate-300 rounded-lg text-xs font-medium focus:ring-1 focus:ring-emerald-500 focus:outline-none bg-slate-50/50"
@@ -1101,13 +1101,12 @@ export default function FeedFlocksTab({
         </div>
       </div>
 
-      {/* Flocks Table & Mobile Cards */}
+      {/* Flocks Table (Same Desktop UI on Every Screen) */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-        {/* Desktop View */}
-        <div className="hidden md:block overflow-x-auto">
+        <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase text-[10px] tracking-wider">
+              <tr className="bg-slate-100 border-b border-slate-200 text-slate-700 font-bold uppercase text-[10px] tracking-wider whitespace-nowrap">
                 <th className="py-2.5 px-3">Flock No</th>
                 <th className="py-2.5 px-3">Flock Name</th>
                 <th className="py-2.5 px-3">Start Date &amp; Age</th>
@@ -1424,114 +1423,6 @@ export default function FeedFlocksTab({
               )}
             </tbody>
           </table>
-        </div>
-
-        {/* Mobile View */}
-        <div className="md:hidden divide-y divide-slate-100">
-          {loadingFlocks ? (
-            <div className="p-6 text-center text-xs text-slate-400">Loading flocks...</div>
-          ) : filteredFlocks.length === 0 ? (
-            <div className="p-6 text-center text-xs text-slate-400">
-              No flocks found. Tap &quot;+ Add Flock&quot; to place a batch.
-            </div>
-          ) : (
-            filteredFlocks.map((fl) => {
-              const isExpanded = expandedFlockId === fl._id;
-              const age = calculateBirdAge(fl.placementDate, fl.endDate);
-              const initTot = Number(fl.totalBirds) || 0;
-              const mortTot = Number(fl.cumulativeMortalityTotal) || 0;
-              const liveTot =
-                fl.liveTotalBirds !== undefined ? Number(fl.liveTotalBirds) : initTot - mortTot;
-
-              return (
-                <div key={fl._id} className="p-2.5 space-y-1.5 hover:bg-slate-50/80 transition">
-                  <div className="flex items-center justify-between gap-1.5">
-                    <div
-                      className="min-w-0 flex items-center gap-1.5 flex-1 cursor-pointer"
-                      onClick={() => setExpandedFlockId(isExpanded ? null : fl._id)}
-                    >
-                      <span className="font-mono text-[10px] font-bold bg-teal-50 text-teal-800 px-1.5 py-0.5 rounded border border-teal-200 shrink-0">
-                        {fl.code}
-                      </span>
-                      <h4 className="font-bold text-xs text-slate-900 truncate">{fl.flockName}</h4>
-                    </div>
-
-                    <div className="flex items-center gap-1 shrink-0">
-                      <span
-                        className={`px-1.5 py-0.5 rounded-full text-[9px] font-bold ${
-                          fl.status === 'Active'
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : fl.status === 'Completed'
-                              ? 'bg-blue-100 text-blue-800'
-                              : 'bg-slate-100 text-slate-600'
-                        }`}
-                      >
-                        {fl.status}
-                      </span>
-                      {canManage && renderFlockActionMenu(fl, isExpanded)}
-                    </div>
-                  </div>
-
-                  <div
-                    className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10px] text-slate-600 cursor-pointer"
-                    onClick={() => setExpandedFlockId(isExpanded ? null : fl._id)}
-                  >
-                    <span>
-                      📅 {formatShortDate(fl.placementDate)} •{' '}
-                      <strong className="text-emerald-700">{age.label}</strong>
-                      {(fl.placements?.length || 0) === 0 && (
-                        <span className="ml-1 text-amber-700 font-semibold">• No Shed Yet</span>
-                      )}
-                    </span>
-                    <span className="font-mono font-bold text-slate-800">
-                      Init: {initTot.toLocaleString()} • Mort: {mortTot.toLocaleString()} • Live:{' '}
-                      {liveTot.toLocaleString()}
-                    </span>
-                  </div>
-
-                  {isExpanded && ((fl.placements?.length || 0) > 0 || (fl.shiftHistory?.length || 0) > 0) && (
-                    <div className="mt-1.5 bg-slate-50 rounded-lg border border-slate-200 p-2 space-y-1.5 text-[10px]">
-                      {(fl.placements || []).map((p, idx) => (
-                        <div
-                          key={p._id || idx}
-                          className="flex items-center justify-between border-b last:border-0 border-slate-200/70 pb-1 last:pb-0"
-                        >
-                          <span className="font-bold text-slate-800">
-                            {p.shed?.name || 'Shed'} ({formatShortDate(p.placementDate)})
-                          </span>
-                          <span className="font-mono text-slate-700">
-                            Init: {p.totalBirds || 0} • Mort: {p.mortalityTotal || 0} • Live:{' '}
-                            <strong>
-                              {p.liveTotal !== undefined
-                                ? p.liveTotal
-                                : (p.totalBirds || 0) - (p.mortalityTotal || 0)}
-                            </strong>
-                          </span>
-                        </div>
-                      ))}
-                      {(fl.shiftHistory || []).map((h, hIdx) => (
-                        <div
-                          key={h._id || `h-${hIdx}`}
-                          className="flex items-center justify-between text-teal-800 border-t border-teal-100 pt-1"
-                        >
-                          <span>
-                            {h.shiftType === 'SAME_SHED' ? '🏠' : '🔄'} {formatShortDate(h.shiftDate)} →{' '}
-                            <strong>{h.targetFlockName || fl.flockName}</strong>
-                          </span>
-                          <span className="font-mono font-semibold">
-                            {(Number(h.totalBirds) || 0).toLocaleString()} shifted
-                            {(Number(h.mortalityFemale) || 0) + (Number(h.mortalityMale) || 0) > 0
-                              ? ` (Mort ${(Number(h.mortalityFemale) || 0) + (Number(h.mortalityMale) || 0)})`
-                              : ''}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              );
-            })
-          )}
         </div>
       </div>
 

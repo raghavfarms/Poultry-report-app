@@ -819,11 +819,11 @@ export default function FeedMedRawMasterPage() {
   return (
     <div className="feed-med-raw-sans font-sans space-y-2 p-1.5 sm:px-3 sm:pt-1.5 sm:pb-3 max-w-7xl mx-auto">
       {/* 0. Master Switch Tabs */}
-      <div className="grid grid-cols-2 md:grid-cols-4 lg:flex lg:flex-nowrap lg:items-center bg-slate-200/70 p-1.5 lg:p-1 rounded-xl gap-1.5 lg:gap-0.5">
+      <div className="grid grid-cols-4 lg:flex lg:flex-nowrap lg:items-center bg-slate-200/70 p-1 rounded-xl gap-1 lg:gap-0.5">
         <button
           type="button"
           onClick={() => setActiveTab('feed-medicine')}
-          className={`w-full lg:flex-1 flex items-center justify-center gap-1 px-2 lg:px-1.5 xl:px-2.5 py-1.5 lg:py-2 rounded-lg text-[11px] font-bold transition cursor-pointer whitespace-nowrap ${
+          className={`w-full lg:flex-1 flex items-center justify-center gap-1 px-1.5 xl:px-2.5 py-1.5 rounded-lg text-[10px] sm:text-[11px] font-bold transition cursor-pointer whitespace-nowrap truncate ${
             activeTab === 'feed-medicine'
               ? 'bg-white text-purple-900 shadow-xs border border-slate-200'
               : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
@@ -845,7 +845,7 @@ export default function FeedMedRawMasterPage() {
         <button
           type="button"
           onClick={() => setActiveTab('raw-material')}
-          className={`w-full lg:flex-1 flex items-center justify-center gap-1 px-2 lg:px-1.5 xl:px-2.5 py-1.5 lg:py-2 rounded-lg text-[11px] font-bold transition cursor-pointer whitespace-nowrap ${
+          className={`w-full lg:flex-1 flex items-center justify-center gap-1 px-1.5 xl:px-2.5 py-1.5 rounded-lg text-[10px] sm:text-[11px] font-bold transition cursor-pointer whitespace-nowrap truncate ${
             activeTab === 'raw-material'
               ? 'bg-white text-amber-900 shadow-xs border border-slate-200'
               : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
@@ -867,7 +867,7 @@ export default function FeedMedRawMasterPage() {
         <button
           type="button"
           onClick={() => setActiveTab('feed-formulation')}
-          className={`w-full lg:flex-1 flex items-center justify-center gap-1 px-2 lg:px-1.5 xl:px-2.5 py-1.5 lg:py-2 rounded-lg text-[11px] font-bold transition cursor-pointer whitespace-nowrap ${
+          className={`w-full lg:flex-1 flex items-center justify-center gap-1 px-1.5 xl:px-2.5 py-1.5 rounded-lg text-[10px] sm:text-[11px] font-bold transition cursor-pointer whitespace-nowrap truncate ${
             activeTab === 'feed-formulation'
               ? 'bg-white text-teal-900 shadow-xs border border-slate-200'
               : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
@@ -889,7 +889,7 @@ export default function FeedMedRawMasterPage() {
         <button
           type="button"
           onClick={() => setActiveTab('suppliers')}
-          className={`w-full lg:flex-1 flex items-center justify-center gap-1 px-2 lg:px-1.5 xl:px-2.5 py-1.5 lg:py-2 rounded-lg text-[11px] font-bold transition cursor-pointer whitespace-nowrap ${
+          className={`w-full lg:flex-1 flex items-center justify-center gap-1 px-1.5 xl:px-2.5 py-1.5 rounded-lg text-[10px] sm:text-[11px] font-bold transition cursor-pointer whitespace-nowrap truncate ${
             activeTab === 'suppliers'
               ? 'bg-white text-emerald-800 shadow-xs border border-slate-200'
               : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
@@ -911,7 +911,7 @@ export default function FeedMedRawMasterPage() {
         <button
           type="button"
           onClick={() => setActiveTab('sheds')}
-          className={`w-full lg:flex-1 flex items-center justify-center gap-1 px-2 lg:px-1.5 xl:px-2.5 py-1.5 lg:py-2 rounded-lg text-[11px] font-bold transition cursor-pointer whitespace-nowrap ${
+          className={`w-full lg:flex-1 flex items-center justify-center gap-1 px-1.5 xl:px-2.5 py-1.5 rounded-lg text-[10px] sm:text-[11px] font-bold transition cursor-pointer whitespace-nowrap truncate ${
             activeTab === 'sheds'
               ? 'bg-white text-blue-800 shadow-xs border border-slate-200'
               : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
@@ -933,7 +933,7 @@ export default function FeedMedRawMasterPage() {
         <button
           type="button"
           onClick={() => setActiveTab('flocks')}
-          className={`w-full lg:flex-1 flex items-center justify-center gap-1 px-2 lg:px-1.5 xl:px-2.5 py-1.5 lg:py-2 rounded-lg text-[11px] font-bold transition cursor-pointer whitespace-nowrap ${
+          className={`w-full lg:flex-1 flex items-center justify-center gap-1 px-1.5 xl:px-2.5 py-1.5 rounded-lg text-[10px] sm:text-[11px] font-bold transition cursor-pointer whitespace-nowrap truncate ${
             activeTab === 'flocks'
               ? 'bg-white text-emerald-800 shadow-xs border border-slate-200'
               : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
@@ -955,7 +955,7 @@ export default function FeedMedRawMasterPage() {
         <button
           type="button"
           onClick={() => setActiveTab('trace')}
-          className={`w-full lg:flex-1 flex items-center justify-center gap-1 px-2 lg:px-1.5 xl:px-2.5 py-1.5 lg:py-2 rounded-lg text-[11px] font-bold transition cursor-pointer whitespace-nowrap ${
+          className={`w-full lg:flex-1 flex items-center justify-center gap-1 px-1.5 xl:px-2.5 py-1.5 rounded-lg text-[10px] sm:text-[11px] font-bold transition cursor-pointer whitespace-nowrap truncate ${
             activeTab === 'trace'
               ? 'bg-white text-indigo-800 shadow-xs border border-slate-200'
               : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
@@ -968,7 +968,7 @@ export default function FeedMedRawMasterPage() {
         <button
           type="button"
           onClick={() => setActiveTab('transfers')}
-          className={`w-full lg:flex-1 flex items-center justify-center gap-1 px-2 lg:px-1.5 xl:px-2.5 py-1.5 lg:py-2 rounded-lg text-[11px] font-bold transition cursor-pointer whitespace-nowrap ${
+          className={`w-full lg:flex-1 flex items-center justify-center gap-1 px-1.5 xl:px-2.5 py-1.5 rounded-lg text-[10px] sm:text-[11px] font-bold transition cursor-pointer whitespace-nowrap truncate ${
             activeTab === 'transfers'
               ? 'bg-white text-blue-800 shadow-xs border border-slate-200'
               : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
@@ -1221,12 +1221,9 @@ export default function FeedMedRawMasterPage() {
         </div>
       </div>
 
-      {/* 3. Table / Directory (Desktop Table + Mobile Cards) */}
+      {/* 3. Table / Directory (Same Desktop UI on Every Screen) */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-        {/* ======================================================== */}
-        {/* A. DESKTOP VIEW                                          */}
-        {/* ======================================================== */}
-        <div className="hidden md:block overflow-x-auto min-h-[350px]">
+        <div className="overflow-x-auto min-h-[350px]">
           {activeTab === 'feed-formulation' ? (
             /* ==================================== */
             /* 1. FEED FORMULATION DESKTOP TABLE    */
@@ -1698,324 +1695,6 @@ export default function FeedMedRawMasterPage() {
                 )}
               </tbody>
             </table>
-          )}
-        </div>
-
-        {/* ======================================================== */}
-        {/* B. MOBILE VIEW                                           */}
-        {/* ======================================================== */}
-        <div className="md:hidden divide-y divide-slate-100">
-          {activeTab === 'feed-formulation' ? (
-            /* FORMULATION MOBILE CARDS */
-            loadingFormulations ? (
-              <div className="p-8 text-center text-slate-500 font-medium">Loading formulations...</div>
-            ) : filteredFormulations.length === 0 ? (
-              <div className="p-8 text-center text-slate-500">
-                <p className="text-base font-semibold">No feed formulations found</p>
-                <p className="text-xs mt-1">Tap &quot;+ Add Formulation&quot; to create a new recipe.</p>
-              </div>
-            ) : (
-              filteredFormulations.map((item, idx) => {
-                const isDropup = idx >= filteredFormulations.length - 2 && idx > 0;
-                const isBalanced = Math.abs((item.totalWeight || 0) - (item.targetBatchSize || 1000)) < 0.001;
-                const isExpanded = expandedRecipeId === item._id;
-
-                return (
-                  <div key={item._id} className="p-3 hover:bg-slate-50/80 transition space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <div
-                        className="flex items-center gap-1.5 min-w-0 flex-1 cursor-pointer"
-                        onClick={() => setExpandedRecipeId(isExpanded ? null : item._id)}
-                      >
-                        <span className="font-mono text-[10px] font-bold text-teal-800 bg-teal-50 px-1.5 py-0.5 rounded border border-teal-200 shrink-0">
-                          {item.bomNumber}
-                        </span>
-                        <span className="font-bold text-xs text-slate-900 truncate">
-                          {item.feedName}
-                        </span>
-                        {item.farm === 'Raghav' ? (
-                          <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-blue-100 text-blue-800 shrink-0">
-                            Raghav
-                          </span>
-                        ) : item.farm === 'Sanjana' ? (
-                          <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-purple-100 text-purple-800 shrink-0">
-                            Sanjana
-                          </span>
-                        ) : null}
-                      </div>
-
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <span
-                          className={`px-1.5 py-0.5 rounded-full text-[9px] font-bold ${
-                            item.isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
-                          }`}
-                        >
-                          {item.isActive ? 'Active' : 'Inactive'}
-                        </span>
-
-                        {canManage && (
-                          <div className="relative">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setOpenActionId(openActionId === `mf-${item._id}` ? null : `mf-${item._id}`);
-                              }}
-                              className="p-1 rounded-lg text-slate-400 hover:text-slate-800 hover:bg-slate-100 transition focus:outline-none cursor-pointer"
-                              title="Actions"
-                            >
-                              <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
-                                <path d="M10 6a2 2 0 110-4 2 2 0 010 4zM10 12a2 2 0 110-4 2 2 0 010 4zM10 18a2 2 0 110-4 2 2 0 010 4z" />
-                              </svg>
-                            </button>
-
-                            {openActionId === `mf-${item._id}` && (
-                              <>
-                                <div
-                                  className="fixed inset-0 z-20 cursor-default"
-                                  onClick={() => setOpenActionId(null)}
-                                />
-                                <div
-                                  className={`absolute right-0 ${
-                                    isDropup ? 'bottom-full mb-1 origin-bottom-right' : 'top-full mt-1 origin-top-right'
-                                  } w-40 bg-white rounded-xl shadow-xl border border-slate-200 py-1 z-30 text-left animate-in fade-in zoom-in-95 duration-100`}
-                                >
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setOpenActionId(null);
-                                      setEditingFormulation(item);
-                                      setIsFormulationModalOpen(true);
-                                    }}
-                                    className="w-full px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-emerald-700 flex items-center gap-2 transition cursor-pointer"
-                                  >
-                                    <span>✏️</span> Edit Recipe
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={async () => {
-                                      setOpenActionId(null);
-                                      try {
-                                        await toggleFormulationStatusApi(item._id);
-                                        await loadFormulations();
-                                        setSuccessMsg(`${item.feedName} status updated!`);
-                                        setTimeout(() => setSuccessMsg(''), 3000);
-                                      } catch (err) {
-                                        alert(err?.message || 'Failed to update status');
-                                      }
-                                    }}
-                                    className={`w-full px-3 py-1.5 text-xs font-semibold flex items-center gap-2 transition cursor-pointer ${
-                                      item.isActive ? 'text-amber-700 hover:bg-amber-50' : 'text-emerald-700 hover:bg-emerald-50'
-                                    }`}
-                                  >
-                                    <span>{item.isActive ? '⏸️' : '▶️'}</span>
-                                    {item.isActive ? 'Deactivate' : 'Activate'}
-                                  </button>
-                                  <div className="my-1 border-t border-slate-100" />
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDeleteFormulation(item)}
-                                    className="w-full px-3 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 flex items-center gap-2 transition cursor-pointer"
-                                  >
-                                    <span>🗑️</span> Delete
-                                  </button>
-                                </div>
-                              </>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2 text-[10px] text-slate-600">
-                      <span className="px-1.5 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200 font-bold">
-                        {getFeedTypeLabel(item.feedType)}
-                      </span>
-                      <span>• {item.consumedBy}</span>
-                      <span>• {item.flockName || 'All Flocks'}</span>
-                    </div>
-
-                    <div
-                      className="flex items-center justify-between text-[10px] pt-0.5 cursor-pointer"
-                      onClick={() => setExpandedRecipeId(isExpanded ? null : item._id)}
-                    >
-                      <span
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                          isBalanced
-                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                            : 'bg-amber-50 text-amber-800 border-amber-200'
-                        }`}
-                      >
-                        <span>{isBalanced ? '🟢' : '🟡'}</span>
-                        <span>Total: {item.totalWeight} kg</span>
-                      </span>
-
-                      <span className="text-[10px] text-teal-700 font-bold">
-                        {item.items?.length || 0} Ingredients {isExpanded ? '▲' : '▼'}
-                      </span>
-                    </div>
-
-                    {isExpanded && (
-                      <div className="mt-2 pt-2 border-t border-slate-100 space-y-1.5">
-                        {item.items?.map((it, iIdx) => (
-                          <div key={iIdx} className="flex justify-between items-center text-[10px] bg-slate-50 p-1.5 rounded">
-                            <span className="font-semibold text-slate-800 truncate mr-2">{it.itemName}</span>
-                            <span className="font-mono font-bold text-slate-900 shrink-0">{it.quantity} kg ({it.percentage}%)</span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                );
-              })
-            )
-          ) : (
-            /* MEDICINE / RAW MATERIAL MOBILE CARDS */
-            loading ? (
-              <div className="p-8 text-center text-slate-500 font-medium">Loading items...</div>
-            ) : filteredItems.length === 0 ? (
-              <div className="p-8 text-center text-slate-500">
-                <p className="text-base font-semibold">No items found</p>
-                <p className="text-xs mt-1">Try changing filters or add a new item.</p>
-              </div>
-            ) : (
-              filteredItems.map((item, idx) => {
-                const isDropup = idx >= filteredItems.length - 2 && idx > 0;
-                return (
-                  <div
-                    key={item._id}
-                    className="p-3 hover:bg-slate-50/80 transition space-y-2"
-                  >
-                    {/* Row 1: Code, Name, Alias (Feed Med only) & 3-dot Action */}
-                    <div className="flex items-center justify-between gap-2">
-                      <div
-                        className="flex items-center gap-1.5 min-w-0 flex-1 cursor-pointer"
-                        onClick={() => handleOpenEditModal(item)}
-                      >
-                        <span className="font-mono text-[10px] font-bold text-emerald-800 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200 shrink-0">
-                          {item.code}
-                        </span>
-                        <span className="font-bold text-xs text-slate-900 truncate">
-                          {item.name}
-                        </span>
-                        {activeTab === 'feed-medicine' && item.aliasName && (
-                          <span className="text-[10px] text-emerald-700 italic truncate shrink-0">
-                            ({item.aliasName})
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <span
-                          className={`px-1.5 py-0.5 rounded-full text-[9px] font-bold ${
-                            item.isActive
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-rose-100 text-rose-800'
-                          }`}
-                        >
-                          {item.isActive ? 'Active' : 'Inactive'}
-                        </span>
-
-                        {canManage && (
-                          <div className="relative">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setOpenActionId(openActionId === `m-${item._id}` ? null : `m-${item._id}`);
-                              }}
-                              className="p-1 rounded-lg text-slate-400 hover:text-slate-800 hover:bg-slate-100 transition focus:outline-none cursor-pointer"
-                              title="Actions"
-                            >
-                              <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
-                                <path d="M10 6a2 2 0 110-4 2 2 0 010 4zM10 12a2 2 0 110-4 2 2 0 010 4zM10 18a2 2 0 110-4 2 2 0 010 4z" />
-                              </svg>
-                            </button>
-
-                            {openActionId === `m-${item._id}` && (
-                              <>
-                                <div
-                                  className="fixed inset-0 z-20 cursor-default"
-                                  onClick={() => setOpenActionId(null)}
-                                />
-                                <div
-                                  className={`absolute right-0 ${
-                                    isDropup ? 'bottom-full mb-1 origin-bottom-right' : 'top-full mt-1 origin-top-right'
-                                  } w-40 bg-white rounded-xl shadow-xl border border-slate-200 py-1 z-30 text-left animate-in fade-in zoom-in-95 duration-100`}
-                                >
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setOpenActionId(null);
-                                      handleOpenEditModal(item);
-                                    }}
-                                    className="w-full px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-emerald-700 flex items-center gap-2 transition cursor-pointer"
-                                  >
-                                    <span>✏️</span> Edit Details
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setOpenActionId(null);
-                                      handleToggleStatus(item);
-                                    }}
-                                    className={`w-full px-3 py-1.5 text-xs font-semibold flex items-center gap-2 transition cursor-pointer ${
-                                      item.isActive ? 'text-amber-700 hover:bg-amber-50' : 'text-emerald-700 hover:bg-emerald-50'
-                                    }`}
-                                  >
-                                    <span>{item.isActive ? '⏸️' : '▶️'}</span>
-                                    {item.isActive ? 'Deactivate' : 'Activate'}
-                                  </button>
-                                </div>
-                              </>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Row 2: Category (Feed Med only), Packaging & Rule, Company (Feed Med only) */}
-                    <div
-                      className="flex flex-wrap items-center gap-2 text-[10px] text-slate-600 cursor-pointer"
-                      onClick={() => handleOpenEditModal(item)}
-                    >
-                      {activeTab === 'feed-medicine' && item.category && (
-                        <span className="px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200 font-semibold text-[9px]">
-                          {item.category}
-                        </span>
-                      )}
-
-                      <span className="text-emerald-700 font-medium">
-                        {activeTab === 'raw-material'
-                          ? `Unit: ${item.uom || 'kg'}`
-                          : `1 ${item.packagingType} = ${item.packSize || 1} ${item.uom}`}
-                      </span>
-
-                      {activeTab === 'feed-medicine' && item.companyName && (
-                        <span className="text-slate-500 font-medium">
-                          • {item.companyName}
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Row 3: Stock Pill & Low Stock Alert */}
-                    <div
-                      className="flex items-center justify-between text-[10px] pt-0.5 cursor-pointer"
-                      onClick={() => handleOpenEditModal(item)}
-                    >
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                        <span>🟢</span> Stock: {item.currentStock || 0}{' '}
-                        {activeTab === 'raw-material' ? item.uom : item.packagingType}
-                      </span>
-                      <span className="text-[10px] text-amber-700 font-medium">
-                        Alert &lt; {item.reorderLevel || 20}{' '}
-                        {activeTab === 'raw-material' ? item.uom : item.packagingType}
-                      </span>
-                    </div>
-                  </div>
-                );
-              })
-            )
           )}
         </div>
       </div>
