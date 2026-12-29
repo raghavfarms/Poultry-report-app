@@ -15,6 +15,7 @@ import {
   issueExtraGeneralMedicinesFEFO,
   reverseExtraGeneralMedicines,
 } from '../services/feedProductionService.js';
+import { ensureBatchesInitialized } from '../services/feedBatchFifoService.js';
 
 function escapeRegex(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -191,6 +192,7 @@ export async function createProductionBatch(req, res) {
       grossProducedKg,
       lossKg: Number(lossNum.toFixed(3)),
       totalProducedKg,
+      remainingQtyKg: totalProducedKg,
       ingredientsUsed: scaledIngredients,
       extraGeneralMedicines: extraSnapshots,
       preparedBy: operatorName,
@@ -255,6 +257,10 @@ export async function getProductionBatches(req, res) {
       filter.batchNumber = { $regex: q, $options: 'i' };
     }
 
+    if (filter.farm && typeof filter.farm === 'string') {
+      await ensureBatchesInitialized(filter.farm);
+    }
+
     const batches = await FeedProductionBatch.find(filter)
       .populate('farm', 'name code')
       .populate('formulation', 'bomNumber feedName feedType targetBatchSize')
@@ -279,6 +285,17 @@ export async function cancelProductionBatch(req, res) {
     }
     if (batch.status === 'CANCELLED') {
       return res.status(400).json({ success: false, message: 'This production batch is already cancelled.' });
+    }
+
+    if (
+      batch.remainingQtyKg !== undefined &&
+      batch.remainingQtyKg !== null &&
+      Number(batch.remainingQtyKg) + 0.0001 < Number(batch.totalProducedKg)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: `Cannot cancel ${batch.batchNumber}: part of this batch has already been issued to sheds (${batch.remainingQtyKg} kg left of ${batch.totalProducedKg} kg).`,
+      });
     }
 
     const reversedFeed = await FarmStock.findOneAndUpdate(

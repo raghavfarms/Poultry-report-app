@@ -1,5 +1,26 @@
 import mongoose from 'mongoose';
 
+const feedBatchAllocationSchema = new mongoose.Schema(
+  {
+    productionBatch: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'FeedProductionBatch',
+      required: true,
+    },
+    batchNumber: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    deductedQtyKg: {
+      type: Number,
+      required: true,
+      min: 0,
+    },
+  },
+  { _id: false }
+);
+
 const shedFeedMortalityLineSchema = new mongoose.Schema(
   {
     shed: {
@@ -27,6 +48,10 @@ const shedFeedMortalityLineSchema = new mongoose.Schema(
       min: 0,
       default: 0,
     },
+    feedBatchAllocations: {
+      type: [feedBatchAllocationSchema],
+      default: [],
+    },
     maleFormulation: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'FeedFormulation',
@@ -41,6 +66,10 @@ const shedFeedMortalityLineSchema = new mongoose.Schema(
       type: Number,
       min: 0,
       default: 0,
+    },
+    maleFeedBatchAllocations: {
+      type: [feedBatchAllocationSchema],
+      default: [],
     },
     femaleMortality: {
       type: Number,

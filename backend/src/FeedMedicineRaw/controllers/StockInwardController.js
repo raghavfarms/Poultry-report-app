@@ -8,6 +8,8 @@ import Firm from '../../models/Firm.js';
 import { canAccessFirm } from '../../middleware/auth.js';
 import { getPermittedFirmsForModule } from '../../utils/userFirms.js';
 import { toBaseQuantity, getNextInwardNumber } from '../services/stockUnitService.js';
+import { ensureBatchesInitialized, syncBatchesToFarmQty } from '../services/feedBatchFifoService.js';
+import FeedProductionBatch from '../models/FeedProductionBatch.js';
 
 function escapeRegex(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -335,6 +337,45 @@ export async function getFarmStocks(req, res) {
       }
     }
 
+    // Attach active live (> 0 kg) prepared feed batches for FINISHED_FEED rows (FIFO ordered)
+    const finishedFarmIds = Array.from(
+      new Set(
+        stocks
+          .filter((s) => s.stockCategory === 'FINISHED_FEED')
+          .map((s) => String(s.farm?._id || s.farm))
+      )
+    );
+    for (const fId of finishedFarmIds) {
+      await ensureBatchesInitialized(fId);
+    }
+
+    const finishedBatchesByKey = new Map();
+    if (finishedFarmIds.length > 0) {
+      const liveProdBatches = await FeedProductionBatch.find({
+        farm: { $in: finishedFarmIds },
+        status: 'COMPLETED',
+        remainingQtyKg: { $gt: 0 },
+      })
+        .sort({ productionDate: 1, createdAt: 1 })
+        .select('farm formulation batchNumber productionDate batchTons totalProducedKg remainingQtyKg preparedBy')
+        .lean();
+
+      for (const pb of liveProdBatches) {
+        const key = `${String(pb.farm)}:${String(pb.formulation)}`;
+        if (!finishedBatchesByKey.has(key)) finishedBatchesByKey.set(key, []);
+        finishedBatchesByKey.get(key).push({
+          productionBatchId: pb._id,
+          batchNumber: pb.batchNumber,
+          productionDate: pb.productionDate,
+          batchTons: pb.batchTons,
+          producedQty: Number(pb.totalProducedKg) || 0,
+          qty: Number(pb.remainingQtyKg) || 0,
+          uom: 'kg',
+          preparedBy: pb.preparedBy || '—',
+        });
+      }
+    }
+
     const todayMidnight = new Date();
     todayMidnight.setHours(0, 0, 0, 0);
 
@@ -352,15 +393,17 @@ export async function getFarmStocks(req, res) {
     const enriched = stocks.map((s) => {
       const farmId = String(s.farm?._id || s.farm);
       const itemId = s.item ? String(s.item._id || s.item) : null;
-      const rawBatches =
-        s.stockCategory === 'FEED_MEDICINE' && itemId
-          ? (batchesByKey.get(`${farmId}:${itemId}`) || []).map((b) => {
-              const meta = getExpiryMeta(b.expiryDate);
-              return { ...b, daysLeft: meta.daysLeft, status: meta.status };
-            })
-          : [];
-
-      rawBatches.sort((a, b) => (a.expiryDate || '9999-99-99').localeCompare(b.expiryDate || '9999-99-99'));
+      const formId = s.formulation ? String(s.formulation._id || s.formulation) : null;
+      let rawBatches = [];
+      if (s.stockCategory === 'FEED_MEDICINE' && itemId) {
+        rawBatches = (batchesByKey.get(`${farmId}:${itemId}`) || []).map((b) => {
+          const meta = getExpiryMeta(b.expiryDate);
+          return { ...b, daysLeft: meta.daysLeft, status: meta.status };
+        });
+        rawBatches.sort((a, b) => (a.expiryDate || '9999-99-99').localeCompare(b.expiryDate || '9999-99-99'));
+      } else if (s.stockCategory === 'FINISHED_FEED' && formId) {
+        rawBatches = finishedBatchesByKey.get(`${farmId}:${formId}`) || [];
+      }
 
       const nextBatch = rawBatches.find((b) => b.expiryDate) || rawBatches[0] || null;
       const nextExpiry = nextBatch?.expiryDate || '';
@@ -566,6 +609,9 @@ export async function updateFarmStock(req, res) {
       }
     } else {
       stock.currentQty = normalizedQty;
+      if (stock.stockCategory === 'FINISHED_FEED' && stock.formulation) {
+        await syncBatchesToFarmQty(stock.farm, stock.formulation, normalizedQty);
+      }
     }
 
     stock.lastUpdatedBy = req.user._id;

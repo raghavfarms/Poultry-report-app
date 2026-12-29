@@ -1007,9 +1007,12 @@ export default function FeedMedRawMasterPage() {
         <FeedBatchTrace
           firms={firms}
           allItems={allItems}
+          allFormulations={allFormulations}
           initialQuery={searchParams.get('q') || ''}
           initialInwardId={searchParams.get('inwardId') || ''}
           initialItemId={searchParams.get('itemId') || ''}
+          initialProductionBatchId={searchParams.get('productionBatchId') || ''}
+          initialFormulationId={searchParams.get('formulationId') || ''}
           initialFarm={searchParams.get('farm') || ''}
         />
       ) : activeTab === 'transfers' ? (

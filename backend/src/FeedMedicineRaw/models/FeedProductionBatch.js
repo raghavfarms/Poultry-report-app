@@ -149,6 +149,11 @@ const feedProductionBatchSchema = new mongoose.Schema(
       required: true,
       min: 0.001,
     },
+    remainingQtyKg: {
+      type: Number,
+      min: 0,
+      default: undefined,
+    },
     ingredientsUsed: {
       type: [ingredientUsedSchema],
       default: [],

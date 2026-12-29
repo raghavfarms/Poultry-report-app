@@ -7,6 +7,10 @@ import Firm from '../../models/Firm.js';
 import { canAccessFirm } from '../../middleware/auth.js';
 import { getPermittedFirmsForModule } from '../../utils/userFirms.js';
 import { recomputeFlockTotals } from './flockController.js';
+import {
+  allocateFeedBatchesFIFO,
+  restoreFeedBatches,
+} from '../services/feedBatchFifoService.js';
 
 function escapeRegex(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -405,9 +409,11 @@ function buildFinalShedEntries(flock, placementMap, parsedLines, formNameMap) {
       formulation: line.formulationId,
       feedName: line.formulationId ? formNameMap.get(line.formulationId) || '' : '',
       feedQtyKg: line.feedQtyKg,
+      feedBatchAllocations: line.feedBatchAllocations || [],
       maleFormulation: line.maleFormulationId,
       maleFeedName: line.maleFormulationId ? formNameMap.get(line.maleFormulationId) || '' : '',
       maleFeedQtyKg: line.maleFeedQtyKg,
+      maleFeedBatchAllocations: line.maleFeedBatchAllocations || [],
       femaleMortality: line.femaleMortality,
       maleMortality: line.maleMortality,
       totalMortality: line.femaleMortality + line.maleMortality,
@@ -494,6 +500,24 @@ export async function createDailyFlockShedEntry(req, res) {
       return res.status(stockResult.status).json({ success: false, message: stockResult.error });
     }
     const { formNameMap } = stockResult;
+
+    // Allocate FIFO from live FeedProductionBatch docs for exact per-batch Traceability
+    for (const line of parsedLines) {
+      if (line.feedQtyKg > 0 && line.formulationId) {
+        line.feedBatchAllocations = await allocateFeedBatchesFIFO({
+          farmId,
+          formulationId: line.formulationId,
+          qtyKg: line.feedQtyKg,
+        });
+      }
+      if (line.maleFeedQtyKg > 0 && line.maleFormulationId) {
+        line.maleFeedBatchAllocations = await allocateFeedBatchesFIFO({
+          farmId,
+          formulationId: line.maleFormulationId,
+          qtyKg: line.maleFeedQtyKg,
+        });
+      }
+    }
 
     // Apply Daily Mortality to Flock placements (or unplaced pool) & recompute live birds
     for (const line of parsedLines) {
@@ -613,6 +637,42 @@ export async function updateDailyFlockShedEntry(req, res) {
       return res.status(stockResult.status).json({ success: false, message: stockResult.error });
     }
     const { formNameMap } = stockResult;
+
+    // Restore prior FIFO batch allocations, then allocate new FIFO batch slices
+    for (const oldLine of existing.shedEntries || []) {
+      if (oldLine.formulation && oldLine.feedQtyKg > 0) {
+        await restoreFeedBatches({
+          farmId: existing.farm,
+          formulationId: oldLine.formulation,
+          allocations: oldLine.feedBatchAllocations,
+          fallbackQtyKg: oldLine.feedQtyKg,
+        });
+      }
+      if (oldLine.maleFormulation && oldLine.maleFeedQtyKg > 0) {
+        await restoreFeedBatches({
+          farmId: existing.farm,
+          formulationId: oldLine.maleFormulation,
+          allocations: oldLine.maleFeedBatchAllocations,
+          fallbackQtyKg: oldLine.maleFeedQtyKg,
+        });
+      }
+    }
+    for (const line of parsedLines) {
+      if (line.feedQtyKg > 0 && line.formulationId) {
+        line.feedBatchAllocations = await allocateFeedBatchesFIFO({
+          farmId: existing.farm,
+          formulationId: line.formulationId,
+          qtyKg: line.feedQtyKg,
+        });
+      }
+      if (line.maleFeedQtyKg > 0 && line.maleFormulationId) {
+        line.maleFeedBatchAllocations = await allocateFeedBatchesFIFO({
+          farmId: existing.farm,
+          formulationId: line.maleFormulationId,
+          qtyKg: line.maleFeedQtyKg,
+        });
+      }
+    }
 
     // Reverse old mortality from Flock, then apply new mortality cleanly
     for (const [key, oldM] of oldMortByKey.entries()) {
@@ -806,6 +866,26 @@ export async function cancelDailyFlockShedEntry(req, res) {
         { farm: entry.farm, stockCategory: 'FINISHED_FEED', formulation: fId },
         { $inc: { currentQty: qty }, $set: { lastUpdatedBy: req.user._id } }
       );
+    }
+
+    // 1b. Restore FIFO FeedProductionBatch remaining balances
+    for (const line of entry.shedEntries || []) {
+      if (line.formulation && line.feedQtyKg > 0) {
+        await restoreFeedBatches({
+          farmId: entry.farm,
+          formulationId: line.formulation,
+          allocations: line.feedBatchAllocations,
+          fallbackQtyKg: line.feedQtyKg,
+        });
+      }
+      if (line.maleFormulation && line.maleFeedQtyKg > 0) {
+        await restoreFeedBatches({
+          farmId: entry.farm,
+          formulationId: line.maleFormulation,
+          allocations: line.maleFeedBatchAllocations,
+          fallbackQtyKg: line.maleFeedQtyKg,
+        });
+      }
     }
 
     // 2. Subtract daily mortality back from Flock placements or unplaced pool

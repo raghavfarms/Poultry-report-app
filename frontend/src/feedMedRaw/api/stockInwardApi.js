@@ -49,6 +49,8 @@ export async function fetchFeedTraceabilityApi(params = {}) {
   if (params.q) query.append('q', params.q);
   if (params.inwardId) query.append('inwardId', params.inwardId);
   if (params.itemId) query.append('itemId', params.itemId);
+  if (params.productionBatchId) query.append('productionBatchId', params.productionBatchId);
+  if (params.formulationId) query.append('formulationId', params.formulationId);
   if (params.farm) query.append('farm', params.farm);
   const qs = query.toString() ? `?${query.toString()}` : '';
   return await api(`/feed-med-raw/inward/trace${qs}`);

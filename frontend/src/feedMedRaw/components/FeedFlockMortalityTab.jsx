@@ -51,6 +51,7 @@ export default function FeedFlockMortalityTab({
   productions = [],
   canManage = false,
   defaultOperator = '',
+  onOpenFeedReport,
   onRefreshAll,
 }) {
   // Excel Report Filters (Default: Last 1 Week / 7 days inclusive)
@@ -724,6 +725,8 @@ export default function FeedFlockMortalityTab({
       }
     }
 
+    const unassignedFeeds = [];
+
     for (const row of perFormulation) {
       const formObj = formMetaMap.get(row.formulationId) || {};
       const isMale = isMaleFeedStock({ formulation: formObj });
@@ -766,6 +769,8 @@ export default function FeedFlockMortalityTab({
         targetBucket.producedKg = Number((targetBucket.producedKg + row.producedKg).toFixed(3));
         targetBucket.issuedKg = Number((targetBucket.issuedKg + row.issuedKg).toFixed(3));
         targetBucket.leftKg = Number((targetBucket.leftKg + row.leftKg).toFixed(3));
+      } else if (row.leftKg > 0) {
+        unassignedFeeds.push(row);
       }
     }
 
@@ -785,6 +790,7 @@ export default function FeedFlockMortalityTab({
       balanceKg: Number(balanceKg.toFixed(3)),
       formulations: perFormulation,
       flockWisePools,
+      unassignedFeeds,
     };
   }, [allFinishedFeeds, eligibleFlocks, productions, entries, preparedFeeds, activeFilterFlock]);
 
@@ -1273,7 +1279,7 @@ export default function FeedFlockMortalityTab({
           </div>
         </div>
 
-        {/* Compact Flock-wise Feed Cards (No Total Farm card) */}
+        {/* Compact Flock/Batch Feed Cards Only */}
         {(feedStockSummary.flockWisePools || []).length > 0 && (
           <div className="mt-2 pt-2 border-t border-slate-200 flex flex-wrap items-center gap-2">
             {feedStockSummary.flockWisePools.map((b) => {

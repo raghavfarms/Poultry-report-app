@@ -15,6 +15,7 @@ import { fetchProductionBatches } from '../api/feedProductionApi.js';
 import FeedProductionModal from './FeedProductionModal.jsx';
 import FeedFlockMortalityTab from './FeedFlockMortalityTab.jsx';
 import FeedStockRegisterTab from './FeedStockRegisterTab.jsx';
+import FeedProductionMonthlyTab from './FeedProductionMonthlyTab.jsx';
 import { fetchPendingFeedTransfersApi } from '../api/feedTransferApi.js';
 import FeedTransferModal from './FeedTransferModal.jsx';
 import FeedTransferInboxModal from './FeedTransferInboxModal.jsx';
@@ -94,7 +95,9 @@ export default function FeedStockInwardTab({
     return initialFarmParam?.toLowerCase() === 'sanjana' ? 'Sanjana' : 'Raghav';
   });
   const [viewMode, setViewMode] = useState(() =>
-    ['daily', 'stock', 'register', 'flock'].includes(initialTabParam) ? initialTabParam : 'daily'
+    ['daily', 'stock', 'register', 'flock', 'feed-report'].includes(initialTabParam)
+      ? initialTabParam
+      : 'daily'
   );
 
   // Keep selectedFarm strictly synced to the user's permitted farms
@@ -110,7 +113,7 @@ export default function FeedStockInwardTab({
 
   useEffect(() => {
     const t = searchParams.get('tab');
-    if (['daily', 'stock', 'register', 'flock'].includes(t)) {
+    if (['daily', 'stock', 'register', 'flock', 'feed-report'].includes(t)) {
       setViewMode(t);
     }
     const f = searchParams.get('farm');
@@ -293,21 +296,25 @@ export default function FeedStockInwardTab({
     [form.quantity, effectiveUom]
   );
 
+  // Stock Report covers Raw Material + Feed Medicine ONLY (Prepared Feeds live in Feed Report tab)
+  const reportStocks = useMemo(
+    () => farmStocks.filter((s) => s.stockCategory !== 'FINISHED_FEED'),
+    [farmStocks]
+  );
+
   // Stock counts & filtered list
   const stockCounts = useMemo(() => {
     let raw = 0;
     let med = 0;
-    let feed = 0;
     let safe = 0;
     let soon = 0;
     let expired = 0;
     let out = 0;
     let alertCount = 0;
 
-    for (const s of farmStocks) {
+    for (const s of reportStocks) {
       if (s.stockCategory === 'RAW_MATERIAL') raw++;
       else if (s.stockCategory === 'FEED_MEDICINE') med++;
-      else if (s.stockCategory === 'FINISHED_FEED') feed++;
 
       if (s.shelfStatus === 'EXPIRED') {
         expired++;
@@ -322,11 +329,11 @@ export default function FeedStockInwardTab({
         safe++;
       }
     }
-    return { all: farmStocks.length, raw, med, feed, safe, soon, expired, out, low: alertCount };
-  }, [farmStocks]);
+    return { all: reportStocks.length, raw, med, safe, soon, expired, out, low: alertCount };
+  }, [reportStocks]);
 
   const filteredStocks = useMemo(() => {
-    let list = farmStocks;
+    let list = reportStocks;
     if (stockCategoryFilter !== 'All') {
       list = list.filter((s) => s.stockCategory === stockCategoryFilter);
     }
@@ -336,23 +343,23 @@ export default function FeedStockInwardTab({
     if (stockSearch.trim()) {
       const q = stockSearch.trim().toLowerCase();
       list = list.filter((s) => {
-        const title = s.item?.name || s.formulation?.feedName || '';
-        const code = s.item?.code || s.formulation?.bomNumber || '';
+        const title = s.item?.name || '';
+        const code = s.item?.code || '';
         const batchMatch = (s.batches || []).some((b) =>
           b.batchNumber?.toLowerCase().includes(q)
         );
         return title.toLowerCase().includes(q) || code.toLowerCase().includes(q) || batchMatch;
       });
     }
-    const categoryRank = { FEED_MEDICINE: 0, RAW_MATERIAL: 1, FINISHED_FEED: 2 };
+    const categoryRank = { FEED_MEDICINE: 0, RAW_MATERIAL: 1 };
     return [...list].sort((a, b) => {
       const rankDiff = (categoryRank[a.stockCategory] ?? 9) - (categoryRank[b.stockCategory] ?? 9);
       if (rankDiff !== 0) return rankDiff;
-      const nameA = (a.stockCategory === 'FINISHED_FEED' ? a.formulation?.feedName : a.item?.name) || '';
-      const nameB = (b.stockCategory === 'FINISHED_FEED' ? b.formulation?.feedName : b.item?.name) || '';
+      const nameA = a.item?.name || '';
+      const nameB = b.item?.name || '';
       return nameA.localeCompare(nameB, undefined, { sensitivity: 'base' });
     });
-  }, [farmStocks, stockCategoryFilter, stockStatusFilter, stockSearch]);
+  }, [reportStocks, stockCategoryFilter, stockStatusFilter, stockSearch]);
 
   const toggleExpandStock = (id) => {
     setExpandedStockIds((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -369,6 +376,20 @@ export default function FeedStockInwardTab({
     } else if (stock?.item?._id) {
       params.set('itemId', stock.item._id);
       params.set('q', stock.item.name || '');
+    }
+    navigate(`/admin/feed-med-raw/master?${params.toString()}`);
+  };
+
+  const handleTracePreparedFeed = (batch = null, stock = null) => {
+    const params = new URLSearchParams({ tab: 'trace' });
+    const farmId = stock?.farm?._id || activeFirm?._id || '';
+    if (farmId) params.set('farm', farmId);
+    if (batch?.productionBatchId || batch?._id) {
+      params.set('productionBatchId', batch.productionBatchId || batch._id);
+      params.set('q', batch.batchNumber || stock?.formulation?.feedName || '');
+    } else if (stock?.formulation?._id) {
+      params.set('formulationId', stock.formulation._id);
+      params.set('q', stock.formulation.feedName || '');
     }
     navigate(`/admin/feed-med-raw/master?${params.toString()}`);
   };
@@ -747,8 +768,8 @@ export default function FeedStockInwardTab({
           </div>
         </div>
 
-        {/* Full-Width 4-Tab Strip: 1. Item IN/OUT, 2. Stock Report, 3. Stock Register, 4. Flock & Mortality */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 sm:gap-1.5 p-1 bg-slate-100/90 rounded-xl">
+        {/* Full-Width 5-Tab Strip */}
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-1 sm:gap-1.5 p-1 bg-slate-100/90 rounded-xl">
           <button
             type="button"
             onClick={() => setViewMode('daily')}
@@ -809,6 +830,20 @@ export default function FeedStockInwardTab({
             <span className="sm:hidden">Flock</span>
             <span className="hidden sm:inline">Flock &amp; Mortality</span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => setViewMode('feed-report')}
+            className={`col-span-2 sm:col-span-1 w-full py-2 px-1.5 sm:px-3 rounded-lg text-[11px] sm:text-xs font-bold transition flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer whitespace-nowrap ${
+              viewMode === 'feed-report'
+                ? 'bg-emerald-600 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
+            }`}
+          >
+            <span className="text-xs sm:text-sm shrink-0">🥣</span>
+            <span className="sm:hidden">Feed Report</span>
+            <span className="hidden sm:inline">Feed Report</span>
+          </button>
         </div>
       </div>
 
@@ -842,6 +877,26 @@ export default function FeedStockInwardTab({
           productions={productions}
           canManage={canManage}
           defaultOperator={user?.name || ''}
+          onOpenFeedReport={() => setViewMode('feed-report')}
+          onRefreshAll={async () => {
+            await loadData();
+            if (typeof onRefreshMeta === 'function') {
+              await onRefreshMeta();
+            }
+          }}
+        />
+      ) : viewMode === 'feed-report' ? (
+        <FeedProductionMonthlyTab
+          selectedFarm={selectedFarm}
+          activeFirm={activeFirm}
+          farmStocks={farmStocks}
+          productions={productions}
+          allFlocks={allFlocks}
+          canManage={canManage}
+          canInward={canInward}
+          onOpenProductionModal={() => setIsProductionModalOpen(true)}
+          onEditStock={(s) => openEditStockModal(s, null)}
+          onTraceBatch={handleTracePreparedFeed}
           onRefreshAll={async () => {
             await loadData();
             if (typeof onRefreshMeta === 'function') {
@@ -1038,7 +1093,6 @@ export default function FeedStockInwardTab({
                   <option value="All">Category: All ({stockCounts.all})</option>
                   <option value="RAW_MATERIAL">🌾 Raw Material ({stockCounts.raw})</option>
                   <option value="FEED_MEDICINE">💊 Feed Medicine ({stockCounts.med})</option>
-                  <option value="FINISHED_FEED">🥣 Feed Formulation ({stockCounts.feed})</option>
                 </select>
 
                 <button
