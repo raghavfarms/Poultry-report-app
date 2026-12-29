@@ -16,6 +16,7 @@ import {
   reverseExtraGeneralMedicines,
 } from '../services/feedProductionService.js';
 import { ensureBatchesInitialized } from '../services/feedBatchFifoService.js';
+import { validateEntryDateWindow } from '../services/dateWindowService.js';
 
 function escapeRegex(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -59,6 +60,11 @@ export async function createProductionBatch(req, res) {
     }
     if (!formulationId || !mongoose.Types.ObjectId.isValid(formulationId)) {
       return res.status(400).json({ success: false, message: 'Valid Feed Formulation recipe is required.' });
+    }
+
+    const dateCheck = validateEntryDateWindow(productionDate, req.user?.role, 'Production Date');
+    if (dateCheck.error) {
+      return res.status(dateCheck.status).json({ success: false, message: dateCheck.error });
     }
 
     const formulation = await FeedFormulation.findById(formulationId).lean();
@@ -185,7 +191,7 @@ export async function createProductionBatch(req, res) {
     // 7. Save immutable FeedProductionBatch record
     const createdBatch = await FeedProductionBatch.create({
       batchNumber,
-      productionDate: productionDate ? new Date(productionDate) : new Date(),
+      productionDate: dateCheck.date,
       farm: farmId,
       formulation: formulation._id,
       batchTons: tons,

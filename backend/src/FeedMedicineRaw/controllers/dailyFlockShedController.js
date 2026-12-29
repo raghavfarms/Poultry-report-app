@@ -11,6 +11,7 @@ import {
   allocateFeedBatchesFIFO,
   restoreFeedBatches,
 } from '../services/feedBatchFifoService.js';
+import { validateEntryDateWindow } from '../services/dateWindowService.js';
 
 function escapeRegex(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -490,6 +491,11 @@ export async function createDailyFlockShedEntry(req, res) {
     }
     const { parsedLines, feedNeededByFormulation } = validation;
 
+    const dateCheck = validateEntryDateWindow(entryDate, req.user?.role, 'Entry Date');
+    if (dateCheck.error) {
+      return res.status(dateCheck.status).json({ success: false, message: dateCheck.error });
+    }
+
     const stockResult = await applyNetFeedStockDeltas({
       farmId,
       oldNeededMap: new Map(),
@@ -548,7 +554,7 @@ export async function createDailyFlockShedEntry(req, res) {
     const entryNumber = await getNextFlockEntryNumber();
     const created = await DailyFlockShedEntry.create({
       entryNumber,
-      entryDate: entryDate ? String(entryDate).slice(0, 10) : new Date().toISOString().slice(0, 10),
+      entryDate: dateCheck.ymd,
       farm: farmId,
       flock: flock._id,
       flockCode: flock.code || '',
@@ -602,6 +608,20 @@ export async function updateDailyFlockShedEntry(req, res) {
     }
 
     const { entryDate, shedEntries = [], recordedByName, notes } = req.body;
+    if (entryDate) {
+      const cleanNext = String(entryDate).slice(0, 10);
+      if (cleanNext !== existing.entryDate) {
+        const dateCheck = validateEntryDateWindow(entryDate, req.user?.role, 'Entry Date');
+        if (dateCheck.error) {
+          return res.status(dateCheck.status).json({ success: false, message: dateCheck.error });
+        }
+      } else {
+        const futureOnly = validateEntryDateWindow(entryDate, 'admin', 'Entry Date');
+        if (futureOnly.error) {
+          return res.status(futureOnly.status).json({ success: false, message: futureOnly.error });
+        }
+      }
+    }
     if (!Array.isArray(shedEntries) || shedEntries.length === 0) {
       return res.status(400).json({
         success: false,

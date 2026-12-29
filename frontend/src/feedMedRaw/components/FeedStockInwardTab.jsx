@@ -40,7 +40,14 @@ function toBasePreview(quantity, uom = 'kg') {
   return { baseQty: Number(qty.toFixed(3)), baseUom: 'kg' };
 }
 
+function getLocalYMD(daysOffset = 0) {
+  const dt = new Date();
+  dt.setDate(dt.getDate() + daysOffset);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+}
+
 const INITIAL_FORM = {
+  inwardDate: getLocalYMD(),
   itemTypeFilter: 'All',
   item: '',
   itemSearchText: '',
@@ -69,6 +76,8 @@ export default function FeedStockInwardTab({
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const isApprover = ['admin', 'developer'].includes(user?.role);
+  const maxEntryDate = getLocalYMD(0);
+  const minUserEntryDate = isApprover ? undefined : getLocalYMD(-2);
   const canTransferFeedRaw =
     isApprover || user?.permissions?.feed_raw_transfer === true;
 
@@ -82,17 +91,24 @@ export default function FeedStockInwardTab({
     });
   }, [firms]);
 
+  const FARM_STORAGE_KEY = `feedMedRaw_selectedFarm_${user?._id || 'default'}`;
   const initialTabParam = searchParams.get('tab');
   const initialFarmParam = searchParams.get('farm');
   const [selectedFarm, setSelectedFarm] = useState(() => {
-    if (initialFarmParam && availableFirms.length > 0) {
-      const found = availableFirms.find((f) =>
-        f.name?.toLowerCase().includes(initialFarmParam.toLowerCase())
+    const savedFarm =
+      typeof window !== 'undefined' ? window.localStorage.getItem(FARM_STORAGE_KEY) || '' : '';
+    const candidate = initialFarmParam || savedFarm;
+    if (candidate && availableFirms.length > 0) {
+      const found = availableFirms.find(
+        (f) =>
+          f.name?.toLowerCase() === candidate.toLowerCase() ||
+          f.name?.toLowerCase().includes(candidate.toLowerCase())
       );
       if (found) return found.name;
     }
+    if (candidate) return candidate;
     if (availableFirms.length > 0) return availableFirms[0].name;
-    return initialFarmParam?.toLowerCase() === 'sanjana' ? 'Sanjana' : 'Raghav';
+    return 'Raghav';
   });
   const [viewMode, setViewMode] = useState(() =>
     ['daily', 'stock', 'register', 'flock', 'feed-report'].includes(initialTabParam)
@@ -100,16 +116,32 @@ export default function FeedStockInwardTab({
       : 'daily'
   );
 
-  // Keep selectedFarm strictly synced to the user's permitted farms
+  // Sync user's selected farm to localStorage & enforce farm permission
   useEffect(() => {
     if (availableFirms.length === 0) return;
-    const isPermitted = availableFirms.some(
-      (f) => f.name?.toLowerCase() === selectedFarm?.toLowerCase()
+    const exactOrPartial = availableFirms.find(
+      (f) =>
+        f.name?.toLowerCase() === selectedFarm?.toLowerCase() ||
+        (selectedFarm && f.name?.toLowerCase().includes(selectedFarm.toLowerCase()))
     );
-    if (!isPermitted) {
-      setSelectedFarm(availableFirms[0].name);
+    if (!exactOrPartial) {
+      const fallback = availableFirms[0].name;
+      setSelectedFarm(fallback);
+      if (typeof window !== 'undefined') window.localStorage.setItem(FARM_STORAGE_KEY, fallback);
+    } else if (exactOrPartial.name !== selectedFarm) {
+      setSelectedFarm(exactOrPartial.name);
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(FARM_STORAGE_KEY, exactOrPartial.name);
+      }
     }
-  }, [availableFirms, selectedFarm]);
+  }, [availableFirms, selectedFarm, FARM_STORAGE_KEY]);
+
+  const handleSelectFarm = (nextFarmName) => {
+    setSelectedFarm(nextFarmName);
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(FARM_STORAGE_KEY, nextFarmName);
+    }
+  };
 
   useEffect(() => {
     const t = searchParams.get('tab');
@@ -121,9 +153,9 @@ export default function FeedStockInwardTab({
       const match = availableFirms.find((item) =>
         item.name?.toLowerCase().includes(f.toLowerCase())
       );
-      if (match) setSelectedFarm(match.name);
+      if (match) handleSelectFarm(match.name);
     }
-  }, [searchParams, availableFirms]);
+  }, [searchParams, availableFirms]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [isTransferModalOpen, setIsTransferModalOpen] = useState(false);
   const [isInboxModalOpen, setIsInboxModalOpen] = useState(false);
@@ -530,7 +562,7 @@ export default function FeedStockInwardTab({
 
   // Today's active inwards & productions for the Movement Log
   const todayInwards = useMemo(() => {
-    const todayKey = new Date().toISOString().slice(0, 10);
+    const todayKey = getLocalYMD();
     return inwards.filter((entry) => {
       if (entry.status === 'CANCELLED') return false;
       const d = entry.inwardDate ? new Date(entry.inwardDate).toISOString().slice(0, 10) : '';
@@ -539,7 +571,7 @@ export default function FeedStockInwardTab({
   }, [inwards]);
 
   const todayProductions = useMemo(() => {
-    const todayKey = new Date().toISOString().slice(0, 10);
+    const todayKey = getLocalYMD();
     return productions.filter((b) => {
       if (b.status === 'CANCELLED') return false;
       const d = b.productionDate ? new Date(b.productionDate).toISOString().slice(0, 10) : '';
@@ -594,6 +626,7 @@ export default function FeedStockInwardTab({
   const handleOpenModal = () => {
     setForm({
       ...INITIAL_FORM,
+      inwardDate: getLocalYMD(),
       receiverName: user?.name || '',
     });
     setIsItemDropdownOpen(false);
@@ -629,6 +662,13 @@ export default function FeedStockInwardTab({
       setModalError('');
 
       if (!form.item) throw new Error('Please select an item.');
+      const chosenDate = form.inwardDate || maxEntryDate;
+      if (chosenDate > maxEntryDate) {
+        throw new Error('Future dates are not allowed.');
+      }
+      if (!isApprover && minUserEntryDate && chosenDate < minUserEntryDate) {
+        throw new Error(`You can only select dates from ${minUserEntryDate} to ${maxEntryDate} (last 3 days).`);
+      }
       const qty = Number(form.quantity);
       if (!Number.isFinite(qty) || qty <= 0) {
         throw new Error('Quantity must be greater than 0.');
@@ -643,6 +683,7 @@ export default function FeedStockInwardTab({
       }
 
       const payload = {
+        inwardDate: form.inwardDate || getLocalYMD(),
         farm: activeFirm?._id || selectedFarm,
         item: form.item,
         supplier: form.supplier || null,
@@ -715,7 +756,7 @@ export default function FeedStockInwardTab({
             ) : (
               <select
                 value={activeFirm?.name || selectedFarm}
-                onChange={(e) => setSelectedFarm(e.target.value)}
+                onChange={(e) => handleSelectFarm(e.target.value)}
                 className="h-7 sm:h-8 px-1.5 sm:px-2 border border-slate-300 rounded-lg text-[10px] sm:text-[11px] font-semibold text-slate-700 bg-white focus:outline-none cursor-pointer"
               >
                 {availableFirms.map((f) => (
@@ -876,6 +917,7 @@ export default function FeedStockInwardTab({
           farmStocks={farmStocks}
           productions={productions}
           canManage={canManage}
+          allowAllPastDates={isApprover}
           defaultOperator={user?.name || ''}
           onOpenFeedReport={() => setViewMode('feed-report')}
           onRefreshAll={async () => {
@@ -1681,15 +1723,27 @@ export default function FeedStockInwardTab({
                   </div>
                 )}
 
-                {/* Farm Store Banner */}
-                <div className="flex items-center justify-between px-2 py-1 bg-emerald-50 border border-emerald-200 rounded-md text-xs font-bold text-emerald-900">
-                  <div className="flex items-center gap-1">
-                    <span>🏢</span>
-                    <span className="text-[11px]">Farm Store:</span>
+                {/* Farm Store Banner & Arrival Date */}
+                <div className="grid grid-cols-12 gap-1.5 items-center">
+                  <div className="col-span-6 flex items-center justify-between px-2 py-1 bg-emerald-50 border border-emerald-200 rounded-md text-xs font-bold text-emerald-900 h-8">
+                    <span className="text-[11px] truncate">🏢 {activeFirm?.name || selectedFarm}</span>
+                    <span className="bg-emerald-600 text-white px-1.5 py-0.2 rounded text-[9px] font-black shrink-0">
+                      IN
+                    </span>
                   </div>
-                  <span className="bg-emerald-600 text-white px-2 py-0.5 rounded text-[11px] font-black">
-                    {activeFirm?.name || selectedFarm}
-                  </span>
+                  <div className="col-span-6">
+                    <input
+                      type="date"
+                      required
+                      aria-label="Stock In Date"
+                      min={minUserEntryDate}
+                      max={maxEntryDate}
+                      value={form.inwardDate}
+                      onClick={(e) => e.currentTarget.showPicker?.()}
+                      onChange={(e) => setForm((p) => ({ ...p, inwardDate: e.target.value }))}
+                      className="w-full h-8 px-2 border border-slate-300 rounded-md text-xs font-bold text-slate-800 bg-white focus:ring-1 focus:ring-emerald-500 focus:outline-none cursor-pointer"
+                    />
+                  </div>
                 </div>
 
                 {/* Quick Item Type Filter Pills */}
@@ -2153,6 +2207,7 @@ export default function FeedStockInwardTab({
         formulations={allFormulations}
         farmStocks={farmStocks}
         generalMedicines={generalMedicines}
+        allowAllPastDates={isApprover}
         defaultOperator={user?.name || ''}
         onSuccess={async (msg) => {
           setSuccessMsg(msg);

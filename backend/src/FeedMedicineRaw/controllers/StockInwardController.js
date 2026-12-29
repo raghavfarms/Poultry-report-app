@@ -9,6 +9,7 @@ import { canAccessFirm } from '../../middleware/auth.js';
 import { getPermittedFirmsForModule } from '../../utils/userFirms.js';
 import { toBaseQuantity, getNextInwardNumber } from '../services/stockUnitService.js';
 import { ensureBatchesInitialized, syncBatchesToFarmQty } from '../services/feedBatchFifoService.js';
+import { validateEntryDateWindow } from '../services/dateWindowService.js';
 import FeedProductionBatch from '../models/FeedProductionBatch.js';
 
 function escapeRegex(str) {
@@ -108,11 +109,16 @@ export async function createStockInward(req, res) {
     const stockCategory =
       masterItem.itemType === 'Feed Medicine' ? 'FEED_MEDICINE' : 'RAW_MATERIAL';
 
+    const dateCheck = validateEntryDateWindow(inwardDate, req.user?.role, 'Stock In Date');
+    if (dateCheck.error) {
+      return res.status(dateCheck.status).json({ success: false, message: dateCheck.error });
+    }
+
     const inwardNumber = await getNextInwardNumber();
 
     const inward = await FeedStockInward.create({
       inwardNumber,
-      inwardDate: new Date(),
+      inwardDate: dateCheck.date,
       farm: farmId,
       item: masterItem._id,
       itemType: masterItem.itemType,

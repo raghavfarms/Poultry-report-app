@@ -11,6 +11,12 @@ function toBasePreview(quantity, uom = 'kg') {
   return { baseQty: Number(qty.toFixed(3)), baseUom: 'kg' };
 }
 
+function getLocalYMD(daysOffset = 0) {
+  const dt = new Date();
+  dt.setDate(dt.getDate() + daysOffset);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+}
+
 export default function FeedProductionModal({
   isOpen,
   onClose,
@@ -19,10 +25,14 @@ export default function FeedProductionModal({
   formulations = [],
   farmStocks = [],
   generalMedicines = [],
+  allowAllPastDates = false,
   defaultOperator = '',
   onSuccess,
 }) {
+  const maxProdDate = getLocalYMD(0);
+  const minProdDate = allowAllPastDates ? undefined : getLocalYMD(-2);
   const [formulationId, setFormulationId] = useState('');
+  const [productionDate, setProductionDate] = useState(() => getLocalYMD());
   const [batchTons, setBatchTons] = useState('1');
   const [lossKg, setLossKg] = useState('');
   const [preparedBy, setPreparedBy] = useState(defaultOperator);
@@ -40,6 +50,7 @@ export default function FeedProductionModal({
   useEffect(() => {
     if (!isOpen) return;
     setFormulationId(eligibleFormulations[0]?._id || '');
+    setProductionDate(getLocalYMD());
     setBatchTons('1');
     setLossKg('');
     setPreparedBy(defaultOperator);
@@ -137,6 +148,13 @@ export default function FeedProductionModal({
       setErrorMsg('');
 
       if (!selectedFormulation) throw new Error('Please select a Feed Formulation recipe.');
+      const chosenDate = productionDate || maxProdDate;
+      if (chosenDate > maxProdDate) {
+        throw new Error('Future dates are not allowed.');
+      }
+      if (!allowAllPastDates && minProdDate && chosenDate < minProdDate) {
+        throw new Error(`You can only select dates from ${minProdDate} to ${maxProdDate} (last 3 days).`);
+      }
       if (!Number.isFinite(tonsNum) || tonsNum < 0.5) {
         throw new Error('Batch size must be at least 0.5 Ton.');
       }
@@ -158,6 +176,7 @@ export default function FeedProductionModal({
       const res = await createProductionBatchApi({
         farm: activeFirm?._id || selectedFarm,
         formulationId: selectedFormulation._id,
+        productionDate: productionDate || getLocalYMD(),
         batchTons: tonsNum,
         lossKg: Number(lossNum.toFixed(3)),
         extraGeneralMedicines: cleanExtras,
@@ -214,12 +233,27 @@ export default function FeedProductionModal({
               </div>
             )}
 
-            {/* Farm Store Banner */}
-            <div className="flex items-center justify-between px-2.5 py-1 bg-blue-50 border border-blue-200 rounded-lg text-[11px] font-bold text-blue-900">
-              <span>🏢 FeedMill Store:</span>
-              <span className="bg-blue-600 text-white px-2 py-0.2 rounded text-[10px] font-black">
-                {activeFirm?.name || selectedFarm}
-              </span>
+            {/* Farm Store Banner & Production Date */}
+            <div className="grid grid-cols-12 gap-2 items-center">
+              <div className="col-span-6 flex items-center justify-between px-2.5 py-1 bg-blue-50 border border-blue-200 rounded-lg text-[11px] font-bold text-blue-900 h-8">
+                <span className="truncate">🏢 {activeFirm?.name || selectedFarm}</span>
+                <span className="bg-blue-600 text-white px-1.5 py-0.2 rounded text-[9px] font-black shrink-0">
+                  OUT
+                </span>
+              </div>
+              <div className="col-span-6">
+                <input
+                  type="date"
+                  required
+                  aria-label="Feed Production Date"
+                  min={minProdDate}
+                  max={maxProdDate}
+                  value={productionDate}
+                  onClick={(e) => e.currentTarget.showPicker?.()}
+                  onChange={(e) => setProductionDate(e.target.value)}
+                  className="w-full h-8 px-2 border border-slate-300 rounded-lg text-[11px] font-bold text-slate-800 bg-white focus:ring-1 focus:ring-blue-500 focus:outline-none cursor-pointer"
+                />
+              </div>
             </div>
 
             {/* Recipe + Tons */}

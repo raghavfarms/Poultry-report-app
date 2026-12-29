@@ -50,10 +50,14 @@ export default function FeedFlockMortalityTab({
   farmStocks = [],
   productions = [],
   canManage = false,
+  allowAllPastDates,
   defaultOperator = '',
   onOpenFeedReport,
   onRefreshAll,
 }) {
+  const isAdminOrDev = allowAllPastDates !== undefined ? allowAllPastDates : canManage;
+  const maxEntryDate = getLocalYMD(0);
+  const minEntryDate = isAdminOrDev ? undefined : getLocalYMD(-2);
   // Excel Report Filters (Default: Last 1 Week / 7 days inclusive)
   const [filterFlockId, setFilterFlockId] = useState('All');
   const [fromDate, setFromDate] = useState(() => getLocalYMD(-6));
@@ -1077,6 +1081,14 @@ export default function FeedFlockMortalityTab({
       setSubmitting(true);
       setModalError('');
 
+      const chosenDate = entryDate || maxEntryDate;
+      if (chosenDate > maxEntryDate) {
+        throw new Error('Future dates are not allowed.');
+      }
+      if (!isAdminOrDev && minEntryDate && chosenDate < minEntryDate && chosenDate !== editingEntry?.entryDate) {
+        throw new Error(`You can only select dates from ${minEntryDate} to ${maxEntryDate} (last 3 days).`);
+      }
+
       const payloadRows = [];
       for (const t of selectedFlockTargets) {
         const r = shedRows[t.key] || {};
@@ -1789,6 +1801,8 @@ export default function FeedFlockMortalityTab({
                       <input
                         type="date"
                         required
+                        min={minEntryDate}
+                        max={maxEntryDate}
                         value={entryDate}
                         onClick={(e) => e.currentTarget.showPicker?.()}
                         onChange={(e) => setEntryDate(e.target.value)}
