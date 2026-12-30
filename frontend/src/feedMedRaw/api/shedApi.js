@@ -12,7 +12,7 @@ export async function fetchShedFirms() {
  * Fetch all active poultry farms (used as Transfer destination farms)
  */
 export async function fetchAllTransferFirms() {
-  const res = await api('/firms');
+  const res = await api('/feed-med-raw/transfers/destination-farms');
   return res?.firms || [];
 }
 

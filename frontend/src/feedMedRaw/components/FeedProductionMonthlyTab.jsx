@@ -381,77 +381,84 @@ export default function FeedProductionMonthlyTab({
   return (
     <div className="space-y-3">
       {/* Top Filter & Action Toolbar */}
-      <div className="bg-white p-2.5 sm:p-3 rounded-xl border border-slate-200 shadow-2xs flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setSelectedMonth((m) => shiftMonth(m, -1))}
-            className="h-8 px-2.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 cursor-pointer"
-            title="Previous Month"
-          >
-            ◀
-          </button>
-          <input
-            type="month"
-            value={selectedMonth}
-            onChange={(e) => setSelectedMonth(e.target.value || getCurrentYYYYMM())}
-            className="h-8 px-2.5 rounded-lg border border-slate-300 bg-white text-xs font-bold text-slate-900 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
-          />
-          <button
-            type="button"
-            onClick={() => setSelectedMonth((m) => shiftMonth(m, 1))}
-            className="h-8 px-2.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 cursor-pointer"
-            title="Next Month"
-          >
-            ▶
-          </button>
-
-          <select
-            value={filterFlockId}
-            onChange={(e) => setFilterFlockId(e.target.value)}
-            className="h-8 px-2.5 rounded-lg border border-slate-300 bg-slate-50 text-xs font-bold text-slate-800 focus:ring-1 focus:ring-emerald-500 focus:outline-none cursor-pointer"
-          >
-            <option value="All">🐥 Flock: All</option>
-            {farmFlocks.map((fl) => (
-              <option key={fl._id} value={fl._id}>
-                🐥 {fl.flockName || fl.code}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5 flex-1 sm:flex-initial justify-end">
-          <div className="relative flex-1 min-w-[160px] sm:w-52">
+      <div className="bg-white p-2.5 sm:p-3 rounded-xl border border-slate-200 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-2">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-1.5 flex-1">
+          {/* Month Switcher */}
+          <div className="grid grid-cols-[auto_1fr_auto] sm:flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setSelectedMonth((m) => shiftMonth(m, -1))}
+              className="h-8 px-2.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 cursor-pointer shrink-0"
+              title="Previous Month"
+            >
+              ◀
+            </button>
             <input
-              type="text"
-              placeholder="Search flock, shed, feed..."
-              value={searchText}
-              onChange={(e) => setSearchText(e.target.value)}
-              className="w-full h-8 pl-7 pr-6 border border-slate-300 rounded-lg text-xs font-medium bg-slate-50/70 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
+              type="month"
+              value={selectedMonth}
+              onChange={(e) => setSelectedMonth(e.target.value || getCurrentYYYYMM())}
+              className="h-8 w-full sm:w-auto px-2.5 rounded-lg border border-slate-300 bg-white text-xs font-bold text-slate-900 focus:ring-1 focus:ring-emerald-500 focus:outline-none text-center sm:text-left"
             />
-            <span className="absolute left-2 top-2 text-xs text-slate-400">🔍</span>
-            {searchText && (
-              <button
-                type="button"
-                onClick={() => setSearchText('')}
-                className="absolute right-1.5 top-1.5 text-xs text-slate-400 hover:text-slate-700 px-1 cursor-pointer"
-              >
-                ✕
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setSelectedMonth((m) => shiftMonth(m, 1))}
+              className="h-8 px-2.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 cursor-pointer shrink-0"
+              title="Next Month"
+            >
+              ▶
+            </button>
           </div>
 
+          {/* Flock Filter + Search (side-by-side on mobile, inline on sm+) */}
+          <div className="grid grid-cols-2 sm:flex items-center gap-1.5 flex-1 min-w-0">
+            <select
+              value={filterFlockId}
+              onChange={(e) => setFilterFlockId(e.target.value)}
+              className="h-8 w-full sm:w-auto px-2 rounded-lg border border-slate-300 bg-slate-50 text-xs font-bold text-slate-800 focus:ring-1 focus:ring-emerald-500 focus:outline-none cursor-pointer truncate"
+            >
+              <option value="All">🐥 Flock: All</option>
+              {farmFlocks.map((fl) => (
+                <option key={fl._id} value={fl._id}>
+                  🐥 {fl.flockName || fl.code}
+                </option>
+              ))}
+            </select>
+
+            <div className="relative w-full sm:flex-1 sm:max-w-[220px] min-w-0">
+              <input
+                type="text"
+                placeholder="Search shed, feed..."
+                value={searchText}
+                onChange={(e) => setSearchText(e.target.value)}
+                className="w-full h-8 pl-7 pr-6 border border-slate-300 rounded-lg text-xs font-medium bg-slate-50/70 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
+              />
+              <span className="absolute left-2 top-2 text-xs text-slate-400">🔍</span>
+              {searchText && (
+                <button
+                  type="button"
+                  onClick={() => setSearchText('')}
+                  className="absolute right-1.5 top-1.5 text-xs text-slate-400 hover:text-slate-700 px-1 cursor-pointer"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Action Buttons */}
+        <div className="grid grid-cols-[auto_auto_1fr] sm:flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={handleExportExcel}
-            className="h-8 px-2.5 rounded-lg text-[11px] font-bold border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 cursor-pointer shrink-0"
+            className="h-8 px-2.5 rounded-lg text-[11px] font-bold border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 cursor-pointer shrink-0 flex items-center justify-center gap-1 whitespace-nowrap"
           >
             📊 Excel
           </button>
           <button
             type="button"
             onClick={handleExportPdf}
-            className="h-8 px-2.5 rounded-lg text-[11px] font-bold border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 cursor-pointer shrink-0"
+            className="h-8 px-2.5 rounded-lg text-[11px] font-bold border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 cursor-pointer shrink-0 flex items-center justify-center gap-1 whitespace-nowrap"
           >
             📄 PDF
           </button>
@@ -459,7 +466,7 @@ export default function FeedProductionMonthlyTab({
             <button
               type="button"
               onClick={onOpenProductionModal}
-              className="h-8 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-2xs cursor-pointer shrink-0"
+              className="h-8 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-2xs cursor-pointer shrink-0 flex items-center justify-center gap-1 whitespace-nowrap"
             >
               🥣 + Prepare Feed
             </button>
@@ -480,20 +487,20 @@ export default function FeedProductionMonthlyTab({
 
       <div ref={reportRef} className="space-y-3">
         {/* 3 SIMPLE, UNIFORM KPI CARDS (Zero clutter, equal baseline!) */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-2 sm:gap-2.5">
           {/* Card 1 */}
-          <div className="bg-white rounded-xl border border-slate-200 px-4 py-3 shadow-2xs">
+          <div className="bg-white rounded-xl border border-slate-200 px-3 py-2.5 sm:px-4 sm:py-3 shadow-2xs">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-slate-600">
+              <span className="text-[11px] sm:text-xs font-bold text-slate-700 truncate">
                 🏭 Feed Prepared · {monthHeading}
               </span>
-              <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-800 border border-blue-200 text-[11px] font-bold tabular-nums">
+              <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-800 border border-blue-200 text-[10px] sm:text-[11px] font-bold tabular-nums whitespace-nowrap shrink-0">
                 {producedTotals.timesPrepared}{' '}
                 {producedTotals.timesPrepared === 1 ? 'Batch' : 'Batches'}
               </span>
             </div>
-            <div className="mt-2 flex items-baseline justify-between gap-2 tabular-nums">
-              <span className="text-xl font-bold text-slate-950">
+            <div className="mt-1.5 sm:mt-2 flex items-baseline justify-between gap-2 tabular-nums">
+              <span className="text-lg sm:text-xl font-bold text-slate-950">
                 {fmtKg(producedTotals.netKg)} kg
               </span>
               <span className="text-xs font-bold text-blue-700">
@@ -503,17 +510,17 @@ export default function FeedProductionMonthlyTab({
           </div>
 
           {/* Card 2 */}
-          <div className="bg-white rounded-xl border border-slate-200 px-4 py-3 shadow-2xs">
+          <div className="bg-white rounded-xl border border-slate-200 px-3 py-2.5 sm:px-4 sm:py-3 shadow-2xs">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-slate-600">
-                🍽️ Feed Fed to Sheds · {monthHeading}
+              <span className="text-[11px] sm:text-xs font-bold text-slate-700 truncate">
+                🍽️ Feed Cons. in Sheds · {monthHeading}
               </span>
-              <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-bold tabular-nums">
+              <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[10px] sm:text-[11px] font-bold tabular-nums whitespace-nowrap shrink-0">
                 {shedSummary.rows.length} {shedSummary.rows.length === 1 ? 'Shed' : 'Sheds'}
               </span>
             </div>
-            <div className="mt-2 flex items-baseline justify-between gap-2 tabular-nums">
-              <span className="text-xl font-bold text-slate-950">
+            <div className="mt-1.5 sm:mt-2 flex items-baseline justify-between gap-2 tabular-nums">
+              <span className="text-lg sm:text-xl font-bold text-slate-950">
                 {loadingEntries ? '...' : `${fmtKg(shedSummary.totalConsumedKg)} kg`}
               </span>
               <span className="text-xs font-bold text-amber-700">
@@ -523,18 +530,18 @@ export default function FeedProductionMonthlyTab({
           </div>
 
           {/* Card 3 */}
-          <div className="bg-white rounded-xl border border-slate-200 px-4 py-3 shadow-2xs">
+          <div className="bg-white rounded-xl border border-slate-200 px-3 py-2.5 sm:px-4 sm:py-3 shadow-2xs">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-slate-600">
-                {isCurrentMonth ? `🥣 Feed In Stock Now (${selectedFarm})` : `🥣 Month Balance (${monthHeading})`}
+              <span className="text-[11px] sm:text-xs font-bold text-slate-700 truncate">
+                {isCurrentMonth ? `🥣 Feed In Stock (${selectedFarm})` : `🥣 Month Balance (${monthHeading})`}
               </span>
-              <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-bold tabular-nums">
+              <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] sm:text-[11px] font-bold tabular-nums whitespace-nowrap shrink-0">
                 {liveAvailableBatches.length} Active{' '}
                 {liveAvailableBatches.length === 1 ? 'Batch' : 'Batches'}
               </span>
             </div>
-            <div className="mt-2 flex items-baseline justify-between gap-2 tabular-nums">
-              <span className="text-xl font-bold text-emerald-900">
+            <div className="mt-1.5 sm:mt-2 flex items-baseline justify-between gap-2 tabular-nums">
+              <span className="text-lg sm:text-xl font-bold text-emerald-900">
                 {isCurrentMonth
                   ? `${fmtKg(liveLeftTotalKg)} kg`
                   : `${fmtKg(monthNetKg)} kg`}
@@ -554,7 +561,7 @@ export default function FeedProductionMonthlyTab({
             <div>
               <h3 className="text-xs sm:text-sm font-bold text-slate-900 flex items-center gap-1.5">
                 <span>🏠</span>
-                <span>Feed Fed to Sheds — {monthHeading}</span>
+                <span>Feed Cons. in Sheds — {monthHeading}</span>
               </h3>
               <p className="text-[11px] text-slate-500">
                 Exact feed eaten by each Flock and Shed during {monthHeading}
@@ -573,15 +580,15 @@ export default function FeedProductionMonthlyTab({
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-center border-collapse text-xs tabular-nums">
+              <table className="w-full text-center border-collapse text-[11px] sm:text-xs tabular-nums">
                   <thead>
-                    <tr className="bg-slate-100 border-b border-slate-200 text-[11px] font-bold text-slate-700 uppercase">
-                      <th className="py-2.5 px-3 border-r border-slate-200">Flock</th>
-                      <th className="py-2.5 px-3 border-r border-slate-200">Shed</th>
-                      <th className="py-2.5 px-3 text-left border-r border-slate-200">Feed Given</th>
-                      <th className="py-2.5 px-3 border-r border-slate-200">Feeding Days</th>
-                      <th className="py-2.5 px-3 border-r border-slate-200">Total (kg)</th>
-                      <th className="py-2.5 px-3">Total (Tons)</th>
+                    <tr className="bg-slate-100 border-b border-slate-200 text-[10px] sm:text-[11px] font-bold text-slate-700 uppercase whitespace-nowrap">
+                      <th className="py-2 px-2.5 sm:py-2.5 sm:px-3 border-r border-slate-200">Flock</th>
+                      <th className="py-2 px-2.5 sm:py-2.5 sm:px-3 border-r border-slate-200">Shed</th>
+                      <th className="py-2 px-2.5 sm:py-2.5 sm:px-3 text-left border-r border-slate-200 min-w-[160px]">Feed Given</th>
+                      <th className="py-2 px-2.5 sm:py-2.5 sm:px-3 border-r border-slate-200">Feeding Days</th>
+                      <th className="py-2 px-2.5 sm:py-2.5 sm:px-3 border-r border-slate-200">Total (kg)</th>
+                      <th className="py-2 px-2.5 sm:py-2.5 sm:px-3">Total (Tons)</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
@@ -589,13 +596,13 @@ export default function FeedProductionMonthlyTab({
                       const bandBg = s.flockGroupIdx % 2 === 1 ? 'bg-slate-50/60' : 'bg-white';
                       return (
                         <tr key={s.key} className={`${bandBg} hover:bg-emerald-50/40 transition`}>
-                          <td className="py-2.5 px-3 font-bold text-slate-950 border-r border-slate-200">
+                          <td className="py-2 px-2.5 sm:py-2.5 sm:px-3 font-bold text-slate-950 border-r border-slate-200 whitespace-nowrap">
                             {s.flockName}
                           </td>
-                          <td className="py-2.5 px-3 font-bold text-slate-800 border-r border-slate-200">
+                          <td className="py-2 px-2.5 sm:py-2.5 sm:px-3 font-bold text-slate-800 border-r border-slate-200 whitespace-nowrap">
                             {s.shedName}
                           </td>
-                          <td className="py-2.5 px-3 text-left font-medium text-slate-800 border-r border-slate-200">
+                          <td className="py-2 px-2.5 sm:py-2.5 sm:px-3 text-left font-medium text-slate-800 border-r border-slate-200">
                             {s.feedList.length === 1 ? (
                               <span>{s.feedList[0].name}</span>
                             ) : (
@@ -603,7 +610,7 @@ export default function FeedProductionMonthlyTab({
                                 {s.feedList.map((f) => (
                                   <span
                                     key={f.name}
-                                    className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-[11px] font-semibold text-slate-800"
+                                    className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-[10px] sm:text-[11px] font-semibold text-slate-800 whitespace-nowrap"
                                   >
                                     {f.name}: {fmtKg(f.kg)} kg
                                   </span>
@@ -611,13 +618,13 @@ export default function FeedProductionMonthlyTab({
                               </div>
                             )}
                           </td>
-                          <td className="py-2.5 px-3 font-semibold text-slate-700 border-r border-slate-200">
+                          <td className="py-2 px-2.5 sm:py-2.5 sm:px-3 font-semibold text-slate-700 border-r border-slate-200 whitespace-nowrap">
                             {s.dayCount}
                           </td>
-                          <td className="py-2.5 px-3 font-bold text-slate-950 border-r border-slate-200">
+                          <td className="py-2 px-2.5 sm:py-2.5 sm:px-3 font-bold text-slate-950 border-r border-slate-200 whitespace-nowrap">
                             {fmtKg(s.totalKg)} kg
                           </td>
-                          <td className="py-2.5 px-3 font-bold text-amber-800">
+                          <td className="py-2 px-2.5 sm:py-2.5 sm:px-3 font-bold text-amber-800 whitespace-nowrap">
                             {fmtTons(s.totalKg)} Tons
                           </td>
                         </tr>
@@ -627,7 +634,7 @@ export default function FeedProductionMonthlyTab({
                   <tfoot>
                     <tr className="bg-amber-50/80 border-t-2 border-amber-200 font-bold text-slate-950">
                       <td className="py-2.5 px-3 text-left border-r border-amber-200" colSpan={3}>
-                        Total Fed in {monthHeading} ({shedSummary.rows.length} Sheds)
+                        Total Cons. in {monthHeading} ({shedSummary.rows.length} Sheds)
                       </td>
                       <td className="py-2.5 px-3 border-r border-amber-200">
                         {shedSummary.dayCount}
@@ -683,18 +690,18 @@ export default function FeedProductionMonthlyTab({
             </div>
           ) : (
             <div className="overflow-x-auto overflow-y-visible">
-              <table className="w-full text-center border-collapse text-xs tabular-nums">
+              <table className="w-full text-center border-collapse text-[11px] sm:text-xs tabular-nums">
                   <thead>
-                    <tr className="bg-slate-100 border-b border-slate-200 text-[11px] font-bold text-slate-700 uppercase">
-                      <th className="py-2.5 px-3 border-r border-slate-200">Date</th>
-                      <th className="py-2.5 px-3 border-r border-slate-200">Batch No</th>
-                      <th className="py-2.5 px-3 text-left border-r border-slate-200">
+                    <tr className="bg-slate-100 border-b border-slate-200 text-[10px] sm:text-[11px] font-bold text-slate-700 uppercase whitespace-nowrap">
+                      <th className="py-2 px-2.5 sm:py-2.5 sm:px-3 border-r border-slate-200">Date</th>
+                      <th className="py-2 px-2.5 sm:py-2.5 sm:px-3 border-r border-slate-200">Batch No</th>
+                      <th className="py-2 px-2.5 sm:py-2.5 sm:px-3 text-left border-r border-slate-200 min-w-[160px]">
                         Feed Name
                       </th>
-                      <th className="py-2.5 px-3 border-r border-slate-200">Prepared Qty</th>
-                      <th className="py-2.5 px-3 border-r border-slate-200">Available Left</th>
-                      <th className="py-2.5 px-3 border-r border-slate-200">Prepared By</th>
-                      <th className="py-2.5 px-3 w-36">Trace</th>
+                      <th className="py-2 px-2.5 sm:py-2.5 sm:px-3 border-r border-slate-200">Prepared Qty</th>
+                      <th className="py-2 px-2.5 sm:py-2.5 sm:px-3 border-r border-slate-200">Available Left</th>
+                      <th className="py-2 px-2.5 sm:py-2.5 sm:px-3 border-r border-slate-200">Prepared By</th>
+                      <th className="py-2 px-2.5 sm:py-2.5 sm:px-3 w-32 sm:w-36">Trace</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
@@ -704,17 +711,17 @@ export default function FeedProductionMonthlyTab({
                         canManage && leftKg + 0.001 >= (Number(b.totalProducedKg) || 0);
                       const isDropup = idx >= liveAvailableBatches.length - 2 && idx > 0;
                       return (
-                        <tr key={b._id} className="hover:bg-emerald-50/40 transition">
-                          <td className="py-2.5 px-3 font-medium text-slate-700 border-r border-slate-200">
+                        <tr key={b._id} className="hover:bg-emerald-50/40 transition whitespace-nowrap">
+                          <td className="py-2 px-2.5 sm:py-2.5 sm:px-3 font-medium text-slate-700 border-r border-slate-200">
                             {formatDateDDMMYYYY(b.productionDate)}
                           </td>
-                          <td className="py-2.5 px-3 font-mono font-bold text-slate-900 border-r border-slate-200">
+                          <td className="py-2 px-2.5 sm:py-2.5 sm:px-3 font-mono font-bold text-slate-900 border-r border-slate-200">
                             {b.batchNumber}
                           </td>
-                          <td className="py-2.5 px-3 text-left font-bold text-slate-950 border-r border-slate-200">
+                          <td className="py-2 px-2.5 sm:py-2.5 sm:px-3 text-left font-bold text-slate-950 border-r border-slate-200">
                             {b.formulation?.feedName || 'Feed Formulation'}
                           </td>
-                          <td className="py-2.5 px-3 font-medium text-slate-700 border-r border-slate-200">
+                          <td className="py-2 px-2.5 sm:py-2.5 sm:px-3 font-medium text-slate-700 border-r border-slate-200">
                             {fmtBatchTons(b.batchTons)}{' '}
                             <span className="text-[11px] text-slate-500">
                               ({fmtKg(b.totalProducedKg)} kg)

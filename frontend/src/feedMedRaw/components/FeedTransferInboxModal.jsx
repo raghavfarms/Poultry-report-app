@@ -464,7 +464,7 @@ export default function FeedTransferInboxModal({
                           </>
                         ) : (
                           <span className="text-[10px] font-bold text-amber-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
-                            🔒 Admin / Developer approval required
+                            🔒 Admin approval required
                           </span>
                         )}
                       </div>
@@ -571,7 +571,7 @@ export default function FeedTransferInboxModal({
                       {isOutgoing ? (
                         <div className="flex items-center justify-between w-full gap-2">
                           <span className="text-[10px] font-bold text-amber-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
-                            ⏳ Awaiting Admin/Dev approval
+                            ⏳ Awaiting Admin approval
                           </span>
                           {canCancel && (
                             <button
@@ -606,7 +606,7 @@ export default function FeedTransferInboxModal({
                       ) : (
                         <div className="w-full text-right">
                           <span className="text-[10px] font-bold text-amber-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
-                            🔒 Admin / Developer approval required
+                            🔒 Admin approval required
                           </span>
                         </div>
                       )}

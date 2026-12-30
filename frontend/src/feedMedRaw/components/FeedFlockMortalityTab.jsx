@@ -1347,8 +1347,8 @@ export default function FeedFlockMortalityTab({
       )}
 
       {/* Top Toolbar: Filters + Excel / PDF + Primary "+ Add Entry" Button */}
-      <div className="bg-white p-2 sm:p-2.5 rounded-xl border border-slate-200 shadow-2xs">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2">
+      <div className="bg-white p-2 rounded-xl border border-slate-200 shadow-2xs">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-1.5">
           <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-1.5 flex-1">
             <div className="relative w-full sm:flex-1 sm:min-w-[170px] lg:max-w-xs">
               <input
@@ -1356,14 +1356,14 @@ export default function FeedFlockMortalityTab({
                 placeholder="Search flock, shed, entry, feed..."
                 value={searchText}
                 onChange={(e) => setSearchText(e.target.value)}
-                className="w-full h-8 pl-7 pr-6 border border-slate-300 rounded-lg text-xs font-medium bg-slate-50/60 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
+                className="w-full h-7 pl-6 pr-6 border border-slate-300 rounded-lg text-[11px] font-medium bg-slate-50/60 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
               />
-              <span className="absolute left-2 top-2 text-xs text-slate-400">🔍</span>
+              <span className="absolute left-2 top-1.5 text-[11px] text-slate-400">🔍</span>
               {searchText && (
                 <button
                   type="button"
                   onClick={() => setSearchText('')}
-                  className="absolute right-2 top-2 text-xs text-slate-400 hover:text-slate-600 cursor-pointer"
+                  className="absolute right-2 top-1.5 text-[11px] text-slate-400 hover:text-slate-600 cursor-pointer"
                 >
                   ✕
                 </button>
@@ -1377,7 +1377,7 @@ export default function FeedFlockMortalityTab({
                 onClick={(e) => e.currentTarget.showPicker?.()}
                 onChange={(e) => setFromDate(e.target.value)}
                 title="From date"
-                className="w-full sm:w-auto h-8 px-2 border border-slate-300 rounded-lg text-xs font-medium text-slate-700 bg-slate-50 cursor-pointer"
+                className="w-full sm:w-auto h-7 px-2 border border-slate-300 rounded-lg text-[11px] font-medium text-slate-700 bg-slate-50 cursor-pointer"
               />
               <input
                 type="date"
@@ -1385,7 +1385,7 @@ export default function FeedFlockMortalityTab({
                 onClick={(e) => e.currentTarget.showPicker?.()}
                 onChange={(e) => setToDate(e.target.value)}
                 title="To date"
-                className="w-full sm:w-auto h-8 px-2 border border-slate-300 rounded-lg text-xs font-medium text-slate-700 bg-slate-50 cursor-pointer"
+                className="w-full sm:w-auto h-7 px-2 border border-slate-300 rounded-lg text-[11px] font-medium text-slate-700 bg-slate-50 cursor-pointer"
               />
               {fromDate || toDate ? (
                 <button
@@ -1394,7 +1394,7 @@ export default function FeedFlockMortalityTab({
                     setFromDate('');
                     setToDate('');
                   }}
-                  className="h-8 px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-bold text-slate-700 cursor-pointer whitespace-nowrap"
+                  className="h-7 px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-bold text-slate-700 cursor-pointer whitespace-nowrap"
                   title="Show all entries (clear date filter)"
                 >
                   All Dates
@@ -1406,7 +1406,7 @@ export default function FeedFlockMortalityTab({
                     setFromDate(getLocalYMD(-6));
                     setToDate(getLocalYMD(0));
                   }}
-                  className="h-8 px-2.5 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-[11px] font-bold text-emerald-800 cursor-pointer whitespace-nowrap"
+                  className="h-7 px-2.5 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-[11px] font-bold text-emerald-800 cursor-pointer whitespace-nowrap"
                   title="Filter to last 7 days"
                 >
                   Last 7d
@@ -1420,7 +1420,7 @@ export default function FeedFlockMortalityTab({
               type="button"
               onClick={handleExportExcel}
               disabled={filteredRows.length === 0}
-              className="h-8 px-2 sm:px-2.5 rounded-lg text-[11px] font-bold border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 transition cursor-pointer disabled:opacity-40 flex items-center justify-center gap-1 whitespace-nowrap"
+              className="h-7 px-2 sm:px-2.5 rounded-lg text-[11px] font-bold border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 transition cursor-pointer disabled:opacity-40 flex items-center justify-center gap-1 whitespace-nowrap"
             >
               <span>📊</span>
               <span>Excel</span>
@@ -1429,7 +1429,7 @@ export default function FeedFlockMortalityTab({
               type="button"
               onClick={handleExportPdf}
               disabled={filteredRows.length === 0}
-              className="h-8 px-2 sm:px-2.5 rounded-lg text-[11px] font-bold border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 transition cursor-pointer disabled:opacity-40 flex items-center justify-center gap-1 whitespace-nowrap"
+              className="h-7 px-2 sm:px-2.5 rounded-lg text-[11px] font-bold border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 transition cursor-pointer disabled:opacity-40 flex items-center justify-center gap-1 whitespace-nowrap"
             >
               <span>📄</span>
               <span>PDF</span>
@@ -1437,17 +1437,17 @@ export default function FeedFlockMortalityTab({
             <button
               type="button"
               onClick={handleOpenEntryModal}
-              className="h-8 px-2.5 sm:px-3.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap"
+              className="h-7 px-2.5 sm:px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold shadow-2xs transition cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap"
             >
               <span>+ Add Entry</span>
             </button>
           </div>
         </div>
 
-        {/* Flock Executive Summary Cards (Feed + Placed / Cum Mort / Live) */}
+        {/* Compact Flock Executive Summary Cards */}
         {(feedStockSummary.flockWisePools || []).length > 0 && (
           <div
-            className={`mt-2 pt-2 border-t border-slate-200 grid gap-2 ${
+            className={`mt-1.5 pt-1.5 border-t border-slate-200 grid gap-1.5 ${
               feedStockSummary.flockWisePools.length >= 2
                 ? 'grid-cols-1 md:grid-cols-2 xl:grid-cols-3'
                 : 'grid-cols-1 md:grid-cols-2'
@@ -1462,92 +1462,96 @@ export default function FeedFlockMortalityTab({
                   type="button"
                   onClick={() => setFilterFlockId(isSelected ? 'All' : b.flockId)}
                   title={isSelected ? 'Click to show all flocks' : `Click to filter ${b.label}`}
-                  className={`rounded-xl border overflow-hidden text-left tabular-nums transition cursor-pointer bg-white shadow-2xs ${
+                  className={`h-full flex flex-col justify-between rounded-lg border overflow-hidden text-left tabular-nums transition cursor-pointer bg-white shadow-2xs ${
                     isSelected
                       ? 'border-emerald-500 ring-2 ring-emerald-500/70'
-                      : 'border-slate-300 hover:border-teal-400 hover:shadow-xs'
+                      : 'border-slate-300 hover:border-teal-400'
                   }`}
                 >
-                  {/* Card Header: Flock + Feed Balance */}
+                  {/* Header */}
                   <div
-                    className={`px-2.5 py-1.5 border-b flex items-center justify-between gap-2 text-[11px] ${
+                    className={`w-full px-2.5 py-1 border-b flex items-center justify-between gap-2 text-[11px] ${
                       isSelected
                         ? 'bg-emerald-50/90 border-emerald-300'
                         : 'bg-slate-100 border-slate-300'
                     }`}
                   >
                     <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="font-extrabold text-slate-950 text-xs">
+                      <span className="font-extrabold text-slate-950 text-xs whitespace-nowrap">
                         🐥 {b.label}
                       </span>
                       {b.ageText && b.ageText !== '—' && (
-                        <span className="px-1.5 py-0.2 rounded bg-teal-50 border border-teal-300 text-teal-900 text-[10px] font-bold">
+                        <span className="px-1.5 py-0.2 rounded bg-teal-50 border border-teal-300 text-teal-900 text-[9.5px] font-bold whitespace-nowrap shrink-0">
                           {b.ageText}
                         </span>
                       )}
                     </div>
 
-                    <div className="flex items-center gap-1.5 text-[10px] font-bold shrink-0">
-                      <span className="text-blue-800">Made {b.producedKg.toLocaleString()}</span>
-                      <span className="text-slate-500">·</span>
-                      <span className="text-amber-800">Fed {b.issuedKg.toLocaleString()}</span>
-                      {b.maleIssuedKg > 0 && (
-                        <>
-                          <span className="text-slate-500">·</span>
-                          <span className="text-sky-800" title="Shared Male Feed fed to this flock">
-                            ♂ {b.maleIssuedKg.toLocaleString()}
-                          </span>
-                        </>
-                      )}
-                      <span
-                        className={`px-1.5 py-0.5 rounded-md border ${
-                          isLowLeft
-                            ? 'bg-rose-50 border-rose-300 text-rose-800'
-                            : 'bg-emerald-50 border-emerald-300 text-emerald-800'
-                        }`}
-                      >
-                        Left {b.leftKg.toLocaleString()} kg
-                      </span>
-                    </div>
+                    <span
+                      className={`px-1.5 py-0.2 rounded border text-[10px] font-bold whitespace-nowrap shrink-0 ${
+                        isLowLeft
+                          ? 'bg-rose-50 border-rose-300 text-rose-800'
+                          : 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                      }`}
+                    >
+                      Left {b.leftKg.toLocaleString()} kg
+                    </span>
                   </div>
 
-                  {/* 3 Clean Aligned Stat Columns */}
-                  <div className="grid grid-cols-3 divide-x divide-slate-300 py-1.5 text-center">
-                    <div className="px-2">
-                      <p className="text-[9px] font-bold text-slate-700 uppercase tracking-wider">
+                  {/* Bird KPIs */}
+                  <div className="w-full flex-1 grid grid-cols-3 divide-x divide-slate-300 py-1.5 text-center items-center leading-tight">
+                    <div className="px-1.5">
+                      <p className="text-[8.5px] font-bold text-slate-700 uppercase tracking-wider">
                         Placed
                       </p>
-                      <p className="text-xs font-extrabold text-slate-950 mt-0.5">
+                      <p className="text-[13px] font-extrabold text-slate-950 mt-0.5">
                         {b.placedBirds.toLocaleString()}
                       </p>
-                      <p className="text-[10px] text-slate-700 font-semibold">
+                      <p className="text-[9.5px] text-slate-700 font-semibold">
                         {b.placedF.toLocaleString()}F · {b.placedM.toLocaleString()}M
                       </p>
                     </div>
 
-                    <div className="px-2">
-                      <p className="text-[9px] font-bold text-rose-700 uppercase tracking-wider">
+                    <div className="px-1.5">
+                      <p className="text-[8.5px] font-bold text-rose-700 uppercase tracking-wider">
                         Cum Mort ({b.cumMortPct}%)
                       </p>
-                      <p className="text-xs font-extrabold text-rose-800 mt-0.5">
+                      <p className="text-[13px] font-extrabold text-rose-800 mt-0.5">
                         {b.cumMortTotal.toLocaleString()}
                       </p>
-                      <p className="text-[10px] text-slate-700 font-semibold">
+                      <p className="text-[9.5px] text-slate-700 font-semibold">
                         {b.cumMortF.toLocaleString()}F · {b.cumMortM.toLocaleString()}M
                       </p>
                     </div>
 
-                    <div className="px-2">
-                      <p className="text-[9px] font-bold text-emerald-700 uppercase tracking-wider">
+                    <div className="px-1.5">
+                      <p className="text-[8.5px] font-bold text-emerald-700 uppercase tracking-wider">
                         Live Now
                       </p>
-                      <p className="text-xs font-extrabold text-emerald-800 mt-0.5">
+                      <p className="text-[13px] font-extrabold text-emerald-800 mt-0.5">
                         {b.liveBirds.toLocaleString()}
                       </p>
-                      <p className="text-[10px] text-slate-700 font-semibold">
+                      <p className="text-[9.5px] text-slate-700 font-semibold">
                         {b.liveF.toLocaleString()}F · {b.liveM.toLocaleString()}M
                       </p>
                     </div>
+                  </div>
+
+                  {/* Feed Footer */}
+                  <div className="w-full px-2.5 py-1 border-t border-slate-200 bg-slate-50/90 flex items-center justify-between gap-2 text-[10px] font-bold">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-blue-800">Made: {b.producedKg.toLocaleString()}</span>
+                      <span className="text-slate-400">·</span>
+                      <span className="text-amber-800">Cons.: {b.issuedKg.toLocaleString()} kg</span>
+                    </div>
+                    {b.maleIssuedKg > 0 && (
+                      <span
+                        className="px-1.5 py-0.2 rounded bg-sky-50 border border-sky-200 text-sky-900 shrink-0"
+                        title="Shared Male Feed consumed by this flock"
+                      >
+                        ♂ {b.maleIssuedKg.toLocaleString()} kg
+                      </span>
+                    )}
                   </div>
                 </button>
               );
@@ -1572,18 +1576,19 @@ export default function FeedFlockMortalityTab({
                   type="button"
                   onClick={() => setFilterFlockId('All')}
                   title="Show all flocks"
-                  className={`rounded-xl border overflow-hidden text-left tabular-nums transition cursor-pointer bg-white shadow-2xs ${
+                  className={`h-full flex flex-col justify-between rounded-lg border overflow-hidden text-left tabular-nums transition cursor-pointer bg-white shadow-2xs ${
                     filterFlockId === 'All'
                       ? 'border-slate-300'
                       : 'border-amber-400 hover:border-emerald-500'
                   }`}
                 >
-                  <div className="px-2.5 py-1.5 border-b border-slate-300 bg-slate-100 flex items-center justify-between gap-2 text-[11px]">
-                    <span className="font-extrabold text-slate-950 text-xs">
+                  {/* Header */}
+                  <div className="w-full px-2.5 py-1 border-b border-slate-300 bg-slate-100 flex items-center justify-between gap-2 text-[11px]">
+                    <span className="font-extrabold text-slate-950 text-xs truncate">
                       🏢 {selectedFarm} Total ({eligibleFlocks.length} Flocks)
                     </span>
                     <span
-                      className={`px-1.5 py-0.5 rounded-md border text-[10px] font-bold ${
+                      className={`px-1.5 py-0.2 rounded border text-[10px] font-bold whitespace-nowrap shrink-0 ${
                         filterFlockId === 'All'
                           ? 'bg-white border-slate-300 text-slate-900'
                           : 'bg-emerald-600 border-emerald-600 text-white'
@@ -1593,62 +1598,74 @@ export default function FeedFlockMortalityTab({
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-3 divide-x divide-slate-300 py-1.5 text-center">
-                    <div className="px-2">
-                      <p className="text-[9px] font-bold text-slate-700 uppercase tracking-wider">
+                  {/* Bird KPIs */}
+                  <div className="w-full flex-1 grid grid-cols-3 divide-x divide-slate-300 py-1.5 text-center items-center leading-tight">
+                    <div className="px-1.5">
+                      <p className="text-[8.5px] font-bold text-slate-700 uppercase tracking-wider">
                         Total Placed
                       </p>
-                      <p className="text-xs font-extrabold text-slate-950 mt-0.5">
+                      <p className="text-[13px] font-extrabold text-slate-950 mt-0.5">
                         {totPlaced.toLocaleString()}
                       </p>
-                      <p className="text-[10px] text-slate-700 font-semibold">
+                      <p className="text-[9.5px] text-slate-700 font-semibold">
                         {totPlacedF.toLocaleString()}F · {totPlacedM.toLocaleString()}M
                       </p>
                     </div>
 
-                    <div className="px-2">
-                      <p className="text-[9px] font-bold text-rose-700 uppercase tracking-wider">
+                    <div className="px-1.5">
+                      <p className="text-[8.5px] font-bold text-rose-700 uppercase tracking-wider">
                         Cum Mort ({totMortPct}%)
                       </p>
-                      <p className="text-xs font-extrabold text-rose-800 mt-0.5">
+                      <p className="text-[13px] font-extrabold text-rose-800 mt-0.5">
                         {totMort.toLocaleString()}
                       </p>
-                      <p className="text-[10px] text-slate-700 font-semibold">
+                      <p className="text-[9.5px] text-slate-700 font-semibold">
                         {totMortF.toLocaleString()}F · {totMortM.toLocaleString()}M
                       </p>
                     </div>
 
-                    <div className="px-2">
-                      <p className="text-[9px] font-bold text-emerald-700 uppercase tracking-wider">
+                    <div className="px-1.5">
+                      <p className="text-[8.5px] font-bold text-emerald-700 uppercase tracking-wider">
                         Live Birds
                       </p>
-                      <p className="text-xs font-extrabold text-emerald-800 mt-0.5">
+                      <p className="text-[13px] font-extrabold text-emerald-800 mt-0.5">
                         {totLive.toLocaleString()}
                       </p>
-                      <p className="text-[10px] text-slate-700 font-semibold">
+                      <p className="text-[9.5px] text-slate-700 font-semibold">
                         {totLiveF.toLocaleString()}F · {totLiveM.toLocaleString()}M
                       </p>
                     </div>
                   </div>
+
+                  {/* Feed Footer */}
+                  <div className="w-full px-2.5 py-1 border-t border-slate-200 bg-slate-50/90 flex items-center justify-between gap-2 text-[10px] font-bold">
+                    <span className="text-blue-800">
+                      Total Made: {feedStockSummary.producedKg.toLocaleString()} kg
+                    </span>
+                    <span className="text-amber-800">
+                      Total Cons.: {feedStockSummary.issuedKg.toLocaleString()} kg
+                    </span>
+                  </div>
                 </button>
               );
             })()}
-            {/* Shared Male Feed Strip (cleanly shown once when present) */}
+            {/* Shared Male Feed Strip (slim compact bar) */}
             {(feedStockSummary.unassignedFeeds || []).length > 0 && (
-              <div className="col-span-full flex flex-wrap items-center gap-2 pt-0.5">
+              <div className="col-span-full flex flex-wrap items-center gap-1.5">
                 {feedStockSummary.unassignedFeeds.map((uf) => (
                   <div
                     key={uf.formulationId}
-                    className="inline-flex flex-wrap items-center gap-2 px-3 py-1 rounded-lg border border-sky-200 bg-sky-50/70 text-[11px] font-bold tabular-nums"
+                    className="w-full sm:w-auto inline-flex flex-wrap items-center justify-between gap-2 px-2.5 py-1 rounded-lg border border-sky-200 bg-sky-50/75 text-[10.5px] font-bold tabular-nums"
                   >
                     <span className="text-sky-950">♂ {uf.feedName} (Shared)</span>
-                    <span className="text-slate-300">|</span>
-                    <span className="text-blue-800">Made {uf.producedKg.toLocaleString()} kg</span>
-                    <span className="text-slate-300">·</span>
-                    <span className="text-amber-800">Fed {uf.issuedKg.toLocaleString()} kg</span>
-                    <span className="px-1.5 py-0.2 rounded bg-white border border-sky-300 text-sky-900">
-                      Left {uf.leftKg.toLocaleString()} kg
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-blue-800">Made: {uf.producedKg.toLocaleString()} kg</span>
+                      <span className="text-slate-400">·</span>
+                      <span className="text-amber-800">Cons.: {uf.issuedKg.toLocaleString()} kg</span>
+                      <span className="px-1.5 py-0.2 rounded bg-white border border-sky-300 text-sky-900">
+                        Left {uf.leftKg.toLocaleString()} kg
+                      </span>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -1676,20 +1693,22 @@ export default function FeedFlockMortalityTab({
               <th className="py-2 px-2 border-r border-slate-400 text-center align-middle whitespace-nowrap">Mort M</th>
               <th className="py-2 px-2 border-r border-slate-400 text-center align-middle whitespace-nowrap">Total Mort</th>
               <th className="py-2 px-2 border-r border-slate-400 text-center align-middle whitespace-nowrap">Mort %</th>
-              <th className="py-2 px-2 border-r border-slate-400 text-center align-middle whitespace-nowrap">Live Birds</th>
-              <th className="no-print py-2 px-1 w-11 text-center align-middle whitespace-nowrap rounded-tr-[10px]" title="Actions">⋮</th>
+              <th className={`py-2 px-2 ${isAdminOrDev ? 'border-r border-slate-400' : 'rounded-tr-[10px]'} text-center align-middle whitespace-nowrap`}>Live Birds</th>
+              {isAdminOrDev && (
+                <th className="no-print py-2 px-1 w-11 text-center align-middle whitespace-nowrap rounded-tr-[10px]" title="Actions">⋮</th>
+              )}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-400">
             {loadingEntries ? (
               <tr>
-                <td colSpan={13} className="p-8 text-center text-slate-500">
+                <td colSpan={isAdminOrDev ? 13 : 12} className="p-8 text-center text-slate-500">
                   Loading Flock &amp; Mortality register...
                 </td>
               </tr>
             ) : filteredRows.length === 0 ? (
               <tr>
-                <td colSpan={13} className="p-8 text-center text-slate-500">
+                <td colSpan={isAdminOrDev ? 13 : 12} className="p-8 text-center text-slate-500">
                   No entries found for {selectedFarm} Farm. Click <strong>+ Add Entry</strong> to record today&apos;s feed &amp; mortality.
                 </td>
               </tr>
@@ -1766,7 +1785,7 @@ export default function FeedFlockMortalityTab({
                       <span className="text-slate-500 font-medium">—</span>
                     )}
                   </td>
-                  <td className="py-2 px-2 border-r border-slate-400 text-center align-middle tabular-nums whitespace-nowrap">
+                  <td className={`py-2 px-2 ${isAdminOrDev ? 'border-r border-slate-400' : ''} text-center align-middle tabular-nums whitespace-nowrap`}>
                     <div className="font-bold text-emerald-900">
                       {r.liveBirdsAfter.toLocaleString()}
                     </div>
@@ -1778,7 +1797,7 @@ export default function FeedFlockMortalityTab({
                       </div>
                     )}
                   </td>
-                  {r.entryRowSpan > 0 && (
+                  {isAdminOrDev && r.entryRowSpan > 0 && (
                     <td
                       rowSpan={r.entryRowSpan}
                       className="no-print py-1.5 px-1 w-11 text-center align-middle whitespace-nowrap"
@@ -1872,7 +1891,7 @@ export default function FeedFlockMortalityTab({
                 <td className="py-2 px-2 border-r border-slate-400 text-center align-middle text-slate-600">
                   —
                 </td>
-                <td colSpan={2} className="py-2 px-2 text-center align-middle rounded-br-[10px]" />
+                <td colSpan={isAdminOrDev ? 2 : 1} className="py-2 px-2 text-center align-middle rounded-br-[10px]" />
               </tr>
             </tfoot>
           )}

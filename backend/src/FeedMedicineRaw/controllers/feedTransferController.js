@@ -71,6 +71,23 @@ async function restoreTransferSourceStock(transfer) {
 }
 
 /**
+ * GET /api/feed-med-raw/transfers/destination-farms
+ * Returns all active poultry farms so any user can pick a destination farm for a transfer request.
+ */
+export async function getTransferDestinationFirms(req, res) {
+  try {
+    const firms = await Firm.find({ active: true, code: { $ne: 'OFFICE' } })
+      .select('_id name code')
+      .sort({ name: 1 })
+      .lean();
+    return res.json({ firms });
+  } catch (err) {
+    console.error('getTransferDestinationFirms error:', err);
+    return res.status(500).json({ message: 'Failed to load destination farms.' });
+  }
+}
+
+/**
  * GET /api/feed-med-raw/transfers/available-stock?farm=<firmId>&category=ALL|RAW_MATERIAL|FEED_MEDICINE
  * Returns transferable Raw Material totals and active non-expired Feed Medicine batches for a farm.
  */

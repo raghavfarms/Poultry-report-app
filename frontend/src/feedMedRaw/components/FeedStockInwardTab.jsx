@@ -10,7 +10,6 @@ import {
   fetchFarmStocks,
   updateFarmStockApi,
   fetchPendingFeedStockAuditsApi,
-  resetFarmTestDataApi,
 } from '../api/stockInwardApi.js';
 import {
   fetchProductionBatches,
@@ -91,7 +90,7 @@ export default function FeedStockInwardTab({
   const maxEntryDate = getLocalYMD(0);
   const minUserEntryDate = isApprover ? undefined : getLocalYMD(-2);
   const canTransferFeedRaw =
-    isApprover || user?.permissions?.feed_raw_transfer === true;
+    isApprover || canInward || canManage || user?.permissions?.feed_raw_transfer === true;
 
   const availableFirms = useMemo(() => {
     const list = (firms || []).filter((f) => f && f.active !== false);
@@ -206,10 +205,6 @@ export default function FeedStockInwardTab({
   const [submitting, setSubmitting] = useState(false);
   const [modalError, setModalError] = useState('');
   const [cancellingId, setCancellingId] = useState(null);
-  const [resettingFarmData, setResettingFarmData] = useState(false);
-  const [movementDate, setMovementDate] = useState(() => getLocalYMD());
-  const [movementFilter, setMovementFilter] = useState('ALL'); // ALL | IN | OUT
-  const [movementSearch, setMovementSearch] = useState('');
 
   // Edit Stock Modal state (Name, Quantity, Batch, Expiry)
   const [editTarget, setEditTarget] = useState(null); // { stock, batch }
@@ -472,39 +467,6 @@ export default function FeedStockInwardTab({
     }
   };
 
-  const handleResetFarmTestData = async () => {
-    if (!activeFirm?._id || !isApprover) return;
-    const farmTitle = activeFirm?.name || selectedFarm;
-    const typed = window.prompt(
-      `Full Reset for "${farmTitle}":\n\nThis will DELETE ALL Stock (Raw Mat, Feed Med, Prepared Feed), Stock In/Out History, Production Batches, Daily Shed Entries, Audits & Transfers for "${farmTitle}".\n\nONLY Master Data stays intact (Feed Medicine Master, Raw Material Master, Formulations/BOMs, Suppliers, Sheds & Flocks).\n\nType RESET to confirm:`
-    );
-    if (typed === null) return;
-    if (typed.trim().toUpperCase() !== 'RESET') {
-      setErrorMsg('Reset cancelled — type RESET exactly to confirm.');
-      return;
-    }
-
-    try {
-      setResettingFarmData(true);
-      setErrorMsg('');
-      const res = await resetFarmTestDataApi({
-        farm: activeFirm._id,
-        confirmText: typed.trim(),
-      });
-      setSuccessMsg(res?.message || `Fresh test data reset completed for ${farmTitle}.`);
-      setRegisterRefreshKey((k) => k + 1);
-      await Promise.all([loadData(), loadPendingTransfers()]);
-      if (typeof onRefreshMeta === 'function') {
-        await onRefreshMeta();
-      }
-      setTimeout(() => setSuccessMsg(''), 6000);
-    } catch (err) {
-      setErrorMsg(err?.message || 'Failed to reset farm test data.');
-    } finally {
-      setResettingFarmData(false);
-    }
-  };
-
   const openEditStockModal = (stock, batch = null) => {
     const isFeed = stock.stockCategory === 'FINISHED_FEED';
     const currentName = isFeed ? stock.formulation?.feedName || '' : stock.item?.name || '';
@@ -699,32 +661,10 @@ export default function FeedStockInwardTab({
     });
   }, [activeInwards, activeProductions]);
 
-  const dateScopedMovements = useMemo(() => {
-    if (!movementDate) return allMovements;
-    return allMovements.filter((m) => m.dateKey === movementDate);
-  }, [allMovements, movementDate]);
-
-  const dateInCount = useMemo(
-    () => dateScopedMovements.filter((m) => m.kind === 'IN').length,
-    [dateScopedMovements],
+  const filteredMovements = useMemo(
+    () => allMovements.filter((m) => m.isToday),
+    [allMovements],
   );
-  const dateOutCount = useMemo(
-    () => dateScopedMovements.filter((m) => m.kind === 'OUT').length,
-    [dateScopedMovements],
-  );
-
-  const filteredMovements = useMemo(() => {
-    const q = movementSearch.trim().toLowerCase();
-    return dateScopedMovements.filter((m) => {
-      if (movementFilter === 'IN' && m.kind !== 'IN') return false;
-      if (movementFilter === 'OUT' && m.kind !== 'OUT') return false;
-      if (q) {
-        const hay = `${m.title} ${m.subtitle} ${m.dateLabel}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [dateScopedMovements, movementFilter, movementSearch]);
 
   const handleDeleteMovement = async (m) => {
     if (!isApprover || !m?.id) return;
@@ -860,22 +800,22 @@ export default function FeedStockInwardTab({
 
   return (
     <div className="space-y-2">
-      {/* Unified Header & 3-Tab Bar */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-2.5 sm:p-3 shadow-xs space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="text-lg sm:text-xl shrink-0">🌾</span>
+      {/* Unified Header & 5-Tab Bar */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-2 sm:p-3 shadow-xs space-y-2">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="min-w-0 flex items-center justify-between sm:block">
+            <div className="flex items-center gap-1.5 sm:gap-2">
+              <span className="text-base sm:text-xl shrink-0">🌾</span>
               <h1 className="text-sm sm:text-lg font-extrabold text-slate-800 truncate">
                 FeedMedRaw Movement
               </h1>
             </div>
-            <p className="text-[11px] text-slate-500 mt-0.5">
+            <p className="hidden sm:block text-[11px] text-slate-500 mt-0.5">
               Daily fast In/Out &amp; live stock
             </p>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="w-full sm:w-auto flex items-center justify-between sm:justify-end gap-1.5 shrink-0">
             {availableFirms.length === 0 ? (
               <span className="h-7 sm:h-8 px-2.5 border border-rose-200 bg-rose-50 text-rose-700 rounded-lg text-[10px] sm:text-[11px] font-bold inline-flex items-center">
                 No Farm Assigned
@@ -889,7 +829,7 @@ export default function FeedStockInwardTab({
               <select
                 value={activeFirm?.name || selectedFarm}
                 onChange={(e) => handleSelectFarm(e.target.value)}
-                className="h-7 sm:h-8 px-1.5 sm:px-2 border border-slate-300 rounded-lg text-[10px] sm:text-[11px] font-semibold text-slate-700 bg-white focus:outline-none cursor-pointer"
+                className="h-7 sm:h-8 px-2 border border-slate-300 rounded-lg text-[11px] font-semibold text-slate-700 bg-white focus:outline-none cursor-pointer"
               >
                 {availableFirms.map((f) => (
                   <option key={f._id} value={f.name}>
@@ -899,91 +839,81 @@ export default function FeedStockInwardTab({
               </select>
             )}
 
-            {(canTransferFeedRaw || isApprover || canInward || canManage) && (
-              <button
-                type="button"
-                onClick={() => setIsInboxModalOpen(true)}
-                className="relative h-7 sm:h-8 px-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 font-bold text-[10px] sm:text-[11px] rounded-lg transition flex items-center gap-1 shrink-0 cursor-pointer"
-                title="Pending Transfer & Physical Audit Requests"
-              >
-                <span>💬</span>
-                <span className="hidden sm:inline">Requests</span>
-                {totalActionableRequests > 0 ? (
-                  <span
-                    className="px-1.5 py-0.5 bg-rose-600 text-white rounded-full text-[9px] font-black animate-pulse leading-none"
-                    title={`${incomingTransferCount} incoming transfers, ${pendingAuditCount} physical audits waiting for approval`}
-                  >
-                    {totalActionableRequests}
-                  </span>
-                ) : outgoingTransferCount > 0 ? (
-                  <span
-                    className="px-1.5 py-0.5 bg-blue-600 text-white rounded-full text-[9px] font-black leading-none"
-                    title={`${outgoingTransferCount} outgoing transfers on hold`}
-                  >
-                    {outgoingTransferCount}
-                  </span>
-                ) : null}
-              </button>
-            )}
+            <div className="flex items-center gap-1.5 shrink-0">
+              {(canTransferFeedRaw || isApprover || canInward || canManage) && (
+                <button
+                  type="button"
+                  onClick={() => setIsInboxModalOpen(true)}
+                  className="relative h-7 sm:h-8 px-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 font-bold text-[10px] sm:text-[11px] rounded-lg transition flex items-center gap-1 shrink-0 cursor-pointer"
+                  title="Pending Transfer & Physical Audit Requests"
+                >
+                  <span>💬</span>
+                  <span className="hidden sm:inline">Requests</span>
+                  {totalActionableRequests > 0 ? (
+                    <span
+                      className="px-1.5 py-0.5 bg-rose-600 text-white rounded-full text-[9px] font-black leading-none"
+                      title={`${incomingTransferCount} incoming transfers, ${pendingAuditCount} physical audits waiting for approval`}
+                    >
+                      {totalActionableRequests}
+                    </span>
+                  ) : outgoingTransferCount > 0 ? (
+                    <span
+                      className="px-1.5 py-0.5 bg-blue-600 text-white rounded-full text-[9px] font-black leading-none"
+                      title={`${outgoingTransferCount} outgoing transfers on hold`}
+                    >
+                      {outgoingTransferCount}
+                    </span>
+                  ) : null}
+                </button>
+              )}
 
-            {canTransferFeedRaw && (
-              <button
-                type="button"
-                onClick={() => setIsTransferModalOpen(true)}
-                disabled={!activeFirm?._id}
-                className="h-7 sm:h-8 px-2 bg-blue-50 hover:bg-blue-100 disabled:opacity-50 text-blue-800 border border-blue-200 font-bold text-[10px] sm:text-[11px] rounded-lg transition flex items-center gap-1 shrink-0 cursor-pointer"
-                title="Send Raw Material or Feed Medicine to Another Farm"
-              >
-                <span>🔄</span>
-                <span>Transfer</span>
-              </button>
-            )}
-
-            {isApprover && (
-              <button
-                type="button"
-                onClick={handleResetFarmTestData}
-                disabled={!activeFirm?._id || resettingFarmData}
-                className="h-7 sm:h-8 px-2 bg-rose-50 hover:bg-rose-100 disabled:opacity-50 text-rose-700 border border-rose-200 font-bold text-[10px] sm:text-[11px] rounded-lg transition flex items-center gap-1 shrink-0 cursor-pointer"
-                title={`Reset old test transactions for ${selectedFarm} (keeps Masters, BOMs, Sheds & Flocks)`}
-              >
-                <span>🧹</span>
-                <span className="hidden sm:inline">{resettingFarmData ? 'Resetting...' : 'Reset Data'}</span>
-              </button>
-            )}
+              {canTransferFeedRaw && (
+                <button
+                  type="button"
+                  onClick={() => setIsTransferModalOpen(true)}
+                  disabled={!activeFirm?._id}
+                  className="h-7 sm:h-8 px-2 bg-blue-50 hover:bg-blue-100 disabled:opacity-50 text-blue-800 border border-blue-200 font-bold text-[10px] sm:text-[11px] rounded-lg transition flex items-center gap-1 shrink-0 cursor-pointer"
+                  title="Send Raw Material or Feed Medicine to Another Farm"
+                >
+                  <span>🔄</span>
+                  <span>Transfer</span>
+                </button>
+              )}
+            </div>
           </div>
         </div>
 
-        {/* Full-Width 5-Tab Strip */}
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-1 sm:gap-1.5 p-1 bg-slate-100/90 rounded-xl">
+        {/* Even 5-Column Tab Strip Across Mobile, Tablet & Desktop */}
+        <div className="grid grid-cols-5 gap-1 sm:gap-1.5 p-1 bg-slate-100/90 rounded-xl">
           <button
             type="button"
             onClick={() => setViewMode('daily')}
-            className={`w-full py-2 px-1.5 sm:px-3 rounded-lg text-[11px] sm:text-xs font-bold transition flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer whitespace-nowrap ${
+            className={`w-full py-1.5 sm:py-2 px-0.5 sm:px-2 lg:px-3 rounded-lg text-[10px] sm:text-[11px] lg:text-xs font-bold transition flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 leading-tight cursor-pointer whitespace-nowrap ${
               viewMode === 'daily'
                 ? 'bg-emerald-600 text-white shadow-xs'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
             }`}
           >
-            <span className="text-xs sm:text-sm shrink-0">⚡</span>
-            <span className="sm:hidden">IN / OUT</span>
-            <span className="hidden sm:inline">Item IN/OUT</span>
+            <span className="text-sm sm:text-sm shrink-0">⚡</span>
+            <span className="sm:hidden">In/Out</span>
+            <span className="hidden sm:inline lg:hidden">IN/OUT</span>
+            <span className="hidden lg:inline">Item IN/OUT</span>
           </button>
 
           <button
             type="button"
             onClick={() => setViewMode('stock')}
-            className={`w-full py-2 px-1.5 sm:px-3 rounded-lg text-[11px] sm:text-xs font-bold transition flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer whitespace-nowrap ${
+            className={`relative w-full py-1.5 sm:py-2 px-0.5 sm:px-2 lg:px-3 rounded-lg text-[10px] sm:text-[11px] lg:text-xs font-bold transition flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 leading-tight cursor-pointer whitespace-nowrap ${
               viewMode === 'stock'
                 ? 'bg-emerald-600 text-white shadow-xs'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
             }`}
           >
-            <span className="text-xs sm:text-sm shrink-0">📦</span>
-            <span className="sm:hidden">Stock</span>
-            <span className="hidden sm:inline">Stock Report</span>
+            <span className="text-sm sm:text-sm shrink-0">📦</span>
+            <span className="lg:hidden">Stock</span>
+            <span className="hidden lg:inline">Stock Report</span>
             {stockCounts.low > 0 && (
-              <span className="px-1.5 py-0.2 bg-rose-500 text-white rounded-full text-[9px] font-black leading-tight shrink-0">
+              <span className="sm:static absolute top-1 right-1 px-1 sm:px-1.5 py-0.2 bg-rose-500 text-white rounded-full text-[8px] sm:text-[9px] font-black leading-tight shrink-0">
                 {stockCounts.low}
               </span>
             )}
@@ -992,42 +922,43 @@ export default function FeedStockInwardTab({
           <button
             type="button"
             onClick={() => setViewMode('register')}
-            className={`w-full py-2 px-1.5 sm:px-3 rounded-lg text-[11px] sm:text-xs font-bold transition flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer whitespace-nowrap ${
+            className={`w-full py-1.5 sm:py-2 px-0.5 sm:px-2 lg:px-3 rounded-lg text-[10px] sm:text-[11px] lg:text-xs font-bold transition flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 leading-tight cursor-pointer whitespace-nowrap ${
               viewMode === 'register'
                 ? 'bg-emerald-600 text-white shadow-xs'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
             }`}
           >
-            <span className="text-xs sm:text-sm shrink-0">📒</span>
-            <span className="sm:hidden">Register</span>
-            <span className="hidden sm:inline">Stock Register</span>
+            <span className="text-sm sm:text-sm shrink-0">📒</span>
+            <span className="lg:hidden">Register</span>
+            <span className="hidden lg:inline">Stock Register</span>
           </button>
 
           <button
             type="button"
             onClick={() => setViewMode('flock')}
-            className={`w-full py-2 px-1.5 sm:px-3 rounded-lg text-[11px] sm:text-xs font-bold transition flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer whitespace-nowrap ${
+            className={`w-full py-1.5 sm:py-2 px-0.5 sm:px-2 lg:px-3 rounded-lg text-[10px] sm:text-[11px] lg:text-xs font-bold transition flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 leading-tight cursor-pointer whitespace-nowrap ${
               viewMode === 'flock'
                 ? 'bg-emerald-600 text-white shadow-xs'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
             }`}
           >
-            <span className="text-xs sm:text-sm shrink-0">🏠</span>
-            <span className="sm:hidden">Feed &amp; Mort</span>
-            <span className="hidden sm:inline">Feed &amp; Mortality</span>
+            <span className="text-sm sm:text-sm shrink-0">🏠</span>
+            <span className="sm:hidden">Feed/Mort</span>
+            <span className="hidden sm:inline lg:hidden">Feed &amp; Mort</span>
+            <span className="hidden lg:inline">Feed &amp; Mortality</span>
           </button>
 
           <button
             type="button"
             onClick={() => setViewMode('feed-report')}
-            className={`col-span-2 sm:col-span-1 w-full py-2 px-1.5 sm:px-3 rounded-lg text-[11px] sm:text-xs font-bold transition flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer whitespace-nowrap ${
+            className={`w-full py-1.5 sm:py-2 px-0.5 sm:px-2 lg:px-3 rounded-lg text-[10px] sm:text-[11px] lg:text-xs font-bold transition flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 leading-tight cursor-pointer whitespace-nowrap ${
               viewMode === 'feed-report'
                 ? 'bg-emerald-600 text-white shadow-xs'
                 : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
             }`}
           >
-            <span className="text-xs sm:text-sm shrink-0">🥣</span>
-            <span className="sm:hidden">Feed Report</span>
+            <span className="text-sm sm:text-sm shrink-0">🥣</span>
+            <span className="sm:hidden">Report</span>
             <span className="hidden sm:inline">Feed Report</span>
           </button>
         </div>
@@ -1096,25 +1027,25 @@ export default function FeedStockInwardTab({
       ) : viewMode === 'daily' ? (
         <div className="space-y-2.5 w-full max-w-5xl mx-auto">
         {/* 3 Fast Action Cards: Stock In / Bulk Stock In / Feed Production (OUT) */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-2.5">
+        <div className="grid grid-cols-3 gap-1.5 sm:gap-2.5">
           {/* Button A: Stock In */}
           <button
             type="button"
             disabled={!canInward && !canManage}
             onClick={handleOpenModal}
-            className="group p-2 sm:p-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-700 hover:to-emerald-800 active:scale-[0.98] text-white shadow-2xs hover:shadow-xs transition flex items-center gap-2 cursor-pointer text-left disabled:opacity-50"
+            className="group p-2 sm:p-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-700 hover:to-emerald-800 active:scale-[0.98] text-white shadow-2xs hover:shadow-xs transition flex flex-col sm:flex-row items-center text-center sm:text-left gap-1 sm:gap-2 cursor-pointer disabled:opacity-50"
           >
             <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white/20 flex items-center justify-center text-sm sm:text-base shrink-0">
               📥
             </span>
-            <div className="min-w-0 flex-1">
-              <div className="text-[11px] sm:text-xs font-bold truncate flex items-center gap-1.5">
+            <div className="min-w-0 sm:flex-1 w-full">
+              <div className="text-[11px] sm:text-xs font-bold truncate flex items-center justify-center sm:justify-start gap-1.5">
                 <span>+ Stock In</span>
-                <span className="bg-emerald-900/50 text-emerald-100 text-[9px] px-1.5 py-0.2 rounded font-extrabold truncate">
+                <span className="hidden sm:inline bg-emerald-900/50 text-emerald-100 text-[9px] px-1.5 py-0.2 rounded font-extrabold truncate">
                   {selectedFarm}
                 </span>
               </div>
-              <p className="text-[9px] sm:text-[10px] text-emerald-100 truncate">
+              <p className="hidden sm:block text-[10px] text-emerald-100 truncate">
                 Single item to {selectedFarm}
               </p>
             </div>
@@ -1128,19 +1059,20 @@ export default function FeedStockInwardTab({
             type="button"
             disabled={!canInward && !canManage}
             onClick={() => setIsBulkModalOpen(true)}
-            className="group p-2 sm:p-2.5 rounded-xl bg-gradient-to-r from-teal-600 to-cyan-600 hover:from-teal-700 hover:to-cyan-700 active:scale-[0.98] text-white shadow-2xs hover:shadow-xs transition flex items-center gap-2 cursor-pointer text-left disabled:opacity-50"
+            className="group p-2 sm:p-2.5 rounded-xl bg-gradient-to-r from-teal-600 to-cyan-600 hover:from-teal-700 hover:to-cyan-700 active:scale-[0.98] text-white shadow-2xs hover:shadow-xs transition flex flex-col sm:flex-row items-center text-center sm:text-left gap-1 sm:gap-2 cursor-pointer disabled:opacity-50"
           >
             <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white/20 flex items-center justify-center text-sm sm:text-base shrink-0">
               📊
             </span>
-            <div className="min-w-0 flex-1">
-              <div className="text-[11px] sm:text-xs font-bold truncate flex items-center gap-1.5">
-                <span>Bulk Stock In</span>
-                <span className="bg-teal-900/50 text-teal-100 text-[9px] px-1.5 py-0.2 rounded font-extrabold truncate">
+            <div className="min-w-0 sm:flex-1 w-full">
+              <div className="text-[11px] sm:text-xs font-bold truncate flex items-center justify-center sm:justify-start gap-1.5">
+                <span className="sm:hidden">Bulk In</span>
+                <span className="hidden sm:inline">Bulk Stock In</span>
+                <span className="hidden sm:inline bg-teal-900/50 text-teal-100 text-[9px] px-1.5 py-0.2 rounded font-extrabold truncate">
                   Excel
                 </span>
               </div>
-              <p className="text-[9px] sm:text-[10px] text-teal-100 truncate">
+              <p className="hidden sm:block text-[10px] text-teal-100 truncate">
                 Multi-item / upload to {selectedFarm}
               </p>
             </div>
@@ -1149,24 +1081,25 @@ export default function FeedStockInwardTab({
             </span>
           </button>
 
-          {/* Button B: Feed Production (OUT) */}
+          {/* Button C: Feed Production (OUT) */}
           <button
             type="button"
             disabled={!canInward && !canManage}
             onClick={() => setIsProductionModalOpen(true)}
-            className="group p-2 sm:p-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 active:scale-[0.98] text-white shadow-2xs hover:shadow-xs transition flex items-center gap-2 cursor-pointer text-left disabled:opacity-50"
+            className="group p-2 sm:p-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 active:scale-[0.98] text-white shadow-2xs hover:shadow-xs transition flex flex-col sm:flex-row items-center text-center sm:text-left gap-1 sm:gap-2 cursor-pointer disabled:opacity-50"
           >
             <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white/20 flex items-center justify-center text-sm sm:text-base shrink-0">
               🥣
             </span>
-            <div className="min-w-0 flex-1">
-              <div className="text-[11px] sm:text-xs font-bold truncate flex items-center gap-1.5">
-                <span>Feed Production (OUT)</span>
-                <span className="bg-blue-900/50 text-blue-100 text-[9px] px-1.5 py-0.2 rounded font-extrabold truncate">
+            <div className="min-w-0 sm:flex-1 w-full">
+              <div className="text-[11px] sm:text-xs font-bold truncate flex items-center justify-center sm:justify-start gap-1.5">
+                <span className="sm:hidden">Make Feed</span>
+                <span className="hidden sm:inline">Feed Production (OUT)</span>
+                <span className="hidden sm:inline bg-blue-900/50 text-blue-100 text-[9px] px-1.5 py-0.2 rounded font-extrabold truncate">
                   {selectedFarm}
                 </span>
               </div>
-              <p className="text-[9px] sm:text-[10px] text-blue-100 truncate">
+              <p className="hidden sm:block text-[10px] text-blue-100 truncate">
                 Production from {selectedFarm}
               </p>
             </div>
@@ -1176,104 +1109,7 @@ export default function FeedStockInwardTab({
           </button>
         </div>
 
-        {/* Summary & Filter Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 bg-white px-3 py-2 rounded-xl border border-slate-200 text-xs shadow-2xs">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <input
-              type="date"
-              value={movementDate}
-              max={getLocalYMD()}
-              onChange={(e) => setMovementDate(e.target.value)}
-              className="h-7 px-2 border border-slate-300 rounded-lg text-[11px] font-semibold bg-slate-50 text-slate-800 focus:ring-1 focus:ring-emerald-500 focus:outline-none cursor-pointer"
-              title="Show movements for selected date"
-            />
-            <button
-              type="button"
-              onClick={() => setMovementDate(getLocalYMD())}
-              className={`px-2 py-0.5 rounded-md text-[10px] font-bold border transition cursor-pointer ${
-                movementDate === getLocalYMD()
-                  ? 'bg-emerald-600 text-white border-emerald-600'
-                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-              }`}
-            >
-              Today
-            </button>
-            <button
-              type="button"
-              onClick={() => setMovementDate('')}
-              className={`px-2 py-0.5 rounded-md text-[10px] font-bold border transition cursor-pointer ${
-                movementDate === ''
-                  ? 'bg-slate-800 text-white border-slate-800'
-                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-              }`}
-            >
-              All Dates ({allMovements.length})
-            </button>
-
-            <div className="h-4 w-px bg-slate-200 mx-0.5 hidden sm:block" />
-
-            <span className="inline-flex items-center gap-1 font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded text-[11px]">
-              <span>📥</span> {dateInCount} In
-            </span>
-            <span className="inline-flex items-center gap-1 font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded text-[11px]">
-              <span>🥣</span> {dateOutCount} Out
-            </span>
-
-            <div className="h-4 w-px bg-slate-200 mx-0.5 hidden sm:block" />
-
-            {[
-              { id: 'ALL', label: `All (${dateScopedMovements.length})` },
-              { id: 'IN', label: 'Stock In' },
-              { id: 'OUT', label: 'Feed Out' },
-            ].map((pill) => (
-              <button
-                key={pill.id}
-                type="button"
-                onClick={() => setMovementFilter(pill.id)}
-                className={`px-2 py-0.5 rounded-md text-[10px] font-bold border transition cursor-pointer ${
-                  movementFilter === pill.id
-                    ? 'bg-slate-900 text-white border-slate-900'
-                    : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                }`}
-              >
-                {pill.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="flex items-center gap-2">
-            <div className="relative">
-              <input
-                type="text"
-                placeholder="Search item, batch..."
-                value={movementSearch}
-                onChange={(e) => setMovementSearch(e.target.value)}
-                className="h-7 w-36 sm:w-44 pl-6 pr-5 border border-slate-300 rounded-lg text-[11px] bg-slate-50 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
-              />
-              <span className="absolute left-1.5 top-1.5 text-[10px] text-slate-400">🔍</span>
-              {movementSearch && (
-                <button
-                  type="button"
-                  onClick={() => setMovementSearch('')}
-                  className="absolute right-1.5 top-1 text-[10px] text-slate-400 hover:text-slate-700 cursor-pointer"
-                >
-                  ✕
-                </button>
-              )}
-            </div>
-
-            <button
-              type="button"
-              onClick={loadData}
-              disabled={loading}
-              className="text-slate-500 hover:text-slate-800 text-xs font-semibold flex items-center gap-1 transition cursor-pointer"
-            >
-              <span>↻</span> {loading ? '...' : 'Refresh'}
-            </button>
-          </div>
-        </div>
-
-        {/* Movement Log */}
+        {/* Movement Log (Today Only) */}
         <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
           <div className="px-3 py-2 bg-slate-50/80 border-b border-slate-200 flex justify-between items-center gap-2 flex-wrap">
             <div className="flex items-center gap-1.5 flex-wrap">
@@ -1282,11 +1118,7 @@ export default function FeedStockInwardTab({
                 Movement Log
               </h2>
               <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
-                {movementDate
-                  ? movementDate === getLocalYMD()
-                    ? `Today · ${formatDateDDMMYYYY(`${movementDate}T12:00:00`)}`
-                    : formatDateDDMMYYYY(`${movementDate}T12:00:00`)
-                  : 'All Dates'}
+                Today · {formatDateDDMMYYYY(`${getLocalYMD()}T12:00:00`)}
               </span>
             </div>
             <div className="flex items-center gap-2">
@@ -1310,24 +1142,12 @@ export default function FeedStockInwardTab({
           ) : filteredMovements.length === 0 ? (
             <div className="p-6 text-center text-slate-400 space-y-1">
               <p className="text-xs font-semibold text-slate-600">
-                {movementSearch
-                  ? 'No matching movements found'
-                  : movementDate
-                    ? movementDate === getLocalYMD()
-                      ? `No movements recorded today (${formatDateDDMMYYYY(`${movementDate}T12:00:00`)})`
-                      : `No movements recorded on ${formatDateDDMMYYYY(`${movementDate}T12:00:00`)}`
-                    : 'No movements recorded yet'}
+                No movements recorded today ({formatDateDDMMYYYY(`${getLocalYMD()}T12:00:00`)})
               </p>
               <p className="text-[11px]">
-                {movementDate && !movementSearch
-                  ? 'Pick another date above, click All Dates, or log a new Stock In / Feed Production entry.'
-                  : (
-                    <>
-                      Tap <strong className="text-emerald-700">+ Stock In</strong>,{' '}
-                      <strong className="text-teal-700">Bulk Stock In</strong>, or{' '}
-                      <strong className="text-blue-700">Feed Production (OUT)</strong> above.
-                    </>
-                    )}
+                Tap <strong className="text-emerald-700">+ Stock In</strong>,{' '}
+                <strong className="text-teal-700">Bulk Stock In</strong>, or{' '}
+                <strong className="text-blue-700">Feed Production (OUT)</strong> above.
               </p>
             </div>
           ) : (
@@ -1335,7 +1155,7 @@ export default function FeedStockInwardTab({
               {filteredMovements.map((m) => (
                 <div
                   key={`${m.kind}-${m.id}`}
-                  className="px-3 py-2.5 flex items-center justify-between gap-2 hover:bg-slate-50/70"
+                  className="px-3 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-slate-50/70"
                 >
                   <div className="min-w-0 flex items-center gap-2.5">
                     <span
@@ -1347,7 +1167,7 @@ export default function FeedStockInwardTab({
                     >
                       {m.kind === 'IN' ? '📥' : '🥣'}
                     </span>
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="text-xs font-bold text-slate-900 truncate">
                           {m.title}
@@ -1359,7 +1179,7 @@ export default function FeedStockInwardTab({
                       <p className="text-[10px] text-slate-500 truncate mt-0.5">{m.subtitle}</p>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center justify-end gap-2 shrink-0 pl-9 sm:pl-0">
                     <span
                       className={`px-2 py-0.5 rounded-md border text-xs font-bold tabular-nums ${
                         m.kind === 'IN'
@@ -1390,7 +1210,7 @@ export default function FeedStockInwardTab({
       </div>
       ) : (
         <div className="space-y-2.5">
-          {/* Stock Report Filters (Matches General Med Stock Report UI) */}
+          {/* Stock Report Filters (Matches General Med Stock Report + Category) */}
           <div className="bg-white p-2.5 sm:p-3 rounded-xl border border-slate-200 shadow-2xs">
             <div className="flex flex-col lg:flex-row gap-2 lg:items-center justify-between">
               <div className="relative flex-1 min-w-[200px]">
@@ -1401,12 +1221,12 @@ export default function FeedStockInwardTab({
                   onChange={(e) => setStockSearch(e.target.value)}
                   className="w-full h-8 sm:h-9 pl-7 pr-7 border border-slate-300 rounded-lg text-xs font-medium focus:ring-1 focus:ring-emerald-500 focus:outline-none bg-slate-50/50"
                 />
-                <span className="absolute left-2 top-2 text-xs text-slate-400">🔍</span>
+                <span className="absolute left-2 top-2 sm:top-2.5 text-xs text-slate-400">🔍</span>
                 {stockSearch && (
                   <button
                     type="button"
                     onClick={() => setStockSearch('')}
-                    className="absolute right-2 top-2 text-xs text-slate-400 hover:text-slate-600 cursor-pointer"
+                    className="absolute right-2 top-2 sm:top-2.5 text-xs text-slate-400 hover:text-slate-600 cursor-pointer"
                   >
                     ✕
                   </button>
@@ -1418,7 +1238,7 @@ export default function FeedStockInwardTab({
                   value={stockCategoryFilter}
                   onChange={(e) => setStockCategoryFilter(e.target.value)}
                   aria-label="Filter by category"
-                  className="px-2.5 py-1 rounded-lg text-[11px] font-bold border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 focus:ring-1 focus:ring-emerald-500 focus:outline-none cursor-pointer shrink-0"
+                  className="h-7 sm:h-8 px-2.5 rounded-lg text-[11px] font-bold border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 focus:ring-1 focus:ring-emerald-500 focus:outline-none cursor-pointer shrink-0"
                 >
                   <option value="All">Category: All ({stockCounts.all})</option>
                   <option value="RAW_MATERIAL">🌾 Raw Material ({stockCounts.raw})</option>
@@ -1485,17 +1305,6 @@ export default function FeedStockInwardTab({
                   <span>Out of Stock ({stockCounts.out})</span>
                 </button>
 
-                {(canInward || canManage) && (
-                  <button
-                    type="button"
-                    onClick={() => setIsBulkModalOpen(true)}
-                    className="px-2.5 py-1 rounded-lg text-[11px] font-bold border border-teal-300 bg-teal-50 text-teal-800 hover:bg-teal-100 transition cursor-pointer shrink-0 flex items-center gap-1"
-                  >
-                    <span>📥</span>
-                    <span>Bulk Stock In</span>
-                  </button>
-                )}
-
                 <button
                   type="button"
                   onClick={handleExportStockExcel}
@@ -1532,19 +1341,19 @@ export default function FeedStockInwardTab({
                   <th className="py-3 px-4 text-center">Batch No</th>
                   <th className="py-3 px-4 text-center">Next Expiry</th>
                   <th className="py-3 px-4 text-center">Shelf Status (FEFO)</th>
-                  <th className="py-3 px-4 text-center">Actions</th>
+                  {isApprover && <th className="py-3 px-4 text-center">Actions</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-xs">
                 {loading ? (
                   <tr>
-                    <td colSpan={7} className="p-8 text-center text-slate-500 font-medium">
+                    <td colSpan={isApprover ? 7 : 6} className="p-8 text-center text-slate-500 font-medium">
                       Loading {selectedFarm} Farm stock...
                     </td>
                   </tr>
                 ) : filteredStocks.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="p-8 text-center text-slate-500">
+                    <td colSpan={isApprover ? 7 : 6} className="p-8 text-center text-slate-500">
                       No stock found for {selectedFarm} Farm. Go to <strong>Item IN/OUT</strong> and click <strong>+ Stock In</strong>.
                     </td>
                   </tr>
@@ -1683,90 +1492,92 @@ export default function FeedStockInwardTab({
                             )}
                           </td>
 
-                          <td className="py-3 px-4 text-center">
-                            {isMultiBatch ? (
-                              <button
-                                type="button"
-                                onClick={() => toggleExpandStock(s._id)}
-                                className="px-2 py-0.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700 cursor-pointer"
-                              >
-                                {isExpanded ? '▲' : '▼'} ({batches.length})
-                              </button>
-                            ) : s.stockCategory !== 'FINISHED_FEED' ? (
-                              <div className="relative inline-block text-left" onClick={(e) => e.stopPropagation()}>
+                          {isApprover && (
+                            <td className="py-3 px-4 text-center">
+                              {isMultiBatch ? (
                                 <button
                                   type="button"
-                                  onClick={() =>
-                                    setOpenStockMenuKey(openStockMenuKey === `s-${s._id}` ? null : `s-${s._id}`)
-                                  }
-                                  className="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 inline-flex items-center justify-center cursor-pointer transition"
-                                  title="Actions"
+                                  onClick={() => toggleExpandStock(s._id)}
+                                  className="px-2 py-0.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700 cursor-pointer"
                                 >
-                                  <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
-                                    <path d="M10 6a2 2 0 110-4 2 2 0 010 4zM10 12a2 2 0 110-4 2 2 0 010 4zM10 18a2 2 0 110-4 2 2 0 010 4z" />
-                                  </svg>
+                                  {isExpanded ? '▲' : '▼'} ({batches.length})
                                 </button>
-
-                                {openStockMenuKey === `s-${s._id}` && (
-                                  <div
-                                    className={`absolute right-0 w-40 bg-white rounded-xl shadow-xl border border-slate-200 py-1 z-30 text-left divide-y divide-slate-100 ${
-                                      isDropup ? 'bottom-full mb-1' : 'mt-1'
-                                    }`}
+                              ) : s.stockCategory !== 'FINISHED_FEED' ? (
+                                <div className="relative inline-block text-left" onClick={(e) => e.stopPropagation()}>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setOpenStockMenuKey(openStockMenuKey === `s-${s._id}` ? null : `s-${s._id}`)
+                                    }
+                                    className="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 inline-flex items-center justify-center cursor-pointer transition"
+                                    title="Actions"
                                   >
-                                    <button
-                                      type="button"
-                                      onClick={() => handleTraceFromStock(s, batches[0] || null)}
-                                      className="w-full px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+                                    <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
+                                      <path d="M10 6a2 2 0 110-4 2 2 0 010 4zM10 12a2 2 0 110-4 2 2 0 010 4zM10 18a2 2 0 110-4 2 2 0 010 4z" />
+                                    </svg>
+                                  </button>
+
+                                  {openStockMenuKey === `s-${s._id}` && (
+                                    <div
+                                      className={`absolute right-0 w-40 bg-white rounded-xl shadow-xl border border-slate-200 py-1 z-30 text-left divide-y divide-slate-100 ${
+                                        isDropup ? 'bottom-full mb-1' : 'mt-1'
+                                      }`}
                                     >
-                                      <span>🔍</span>
-                                      <span>{batches[0] ? 'Trace Batch' : 'Trace Item'}</span>
-                                    </button>
-                                    {canManage && (
                                       <button
                                         type="button"
-                                        onClick={() => {
-                                          setOpenStockMenuKey(null);
-                                          openEditStockModal(s, batches[0] || null);
-                                        }}
+                                        onClick={() => handleTraceFromStock(s, batches[0] || null)}
                                         className="w-full px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
                                       >
-                                        <span>✏️</span>
-                                        <span>{batches[0] ? 'Edit Batch' : 'Edit Stock'}</span>
+                                        <span>🔍</span>
+                                        <span>{batches[0] ? 'Trace Batch' : 'Trace Item'}</span>
                                       </button>
-                                    )}
-                                    {canManage && batches[0]?.inwardId && (
-                                      <button
-                                        type="button"
-                                        disabled={cancellingId === batches[0].inwardId}
-                                        onClick={() => handleDeleteBatchFromStock(batches[0])}
-                                        className="w-full px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 flex items-center gap-2 cursor-pointer"
-                                      >
-                                        <span>🗑️</span>
-                                        <span>Delete Batch</span>
-                                      </button>
-                                    )}
-                                  </div>
-                                )}
-                              </div>
-                            ) : canManage ? (
-                              <button
-                                type="button"
-                                onClick={() => openEditStockModal(s, null)}
-                                className="px-2.5 py-1 rounded-md border border-amber-200 bg-amber-50 hover:bg-amber-100 text-[11px] font-bold text-amber-800 cursor-pointer inline-flex items-center gap-1 transition"
-                                title="Edit stock details"
-                              >
-                                <span>✏️</span>
-                                <span>Edit</span>
-                              </button>
-                            ) : (
-                              <span className="text-slate-300">—</span>
-                            )}
-                          </td>
+                                      {canManage && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setOpenStockMenuKey(null);
+                                            openEditStockModal(s, batches[0] || null);
+                                          }}
+                                          className="w-full px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+                                        >
+                                          <span>✏️</span>
+                                          <span>{batches[0] ? 'Edit Batch' : 'Edit Stock'}</span>
+                                        </button>
+                                      )}
+                                      {canManage && batches[0]?.inwardId && (
+                                        <button
+                                          type="button"
+                                          disabled={cancellingId === batches[0].inwardId}
+                                          onClick={() => handleDeleteBatchFromStock(batches[0])}
+                                          className="w-full px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 flex items-center gap-2 cursor-pointer"
+                                        >
+                                          <span>🗑️</span>
+                                          <span>Delete Batch</span>
+                                        </button>
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
+                              ) : canManage ? (
+                                <button
+                                  type="button"
+                                  onClick={() => openEditStockModal(s, null)}
+                                  className="px-2.5 py-1 rounded-md border border-amber-200 bg-amber-50 hover:bg-amber-100 text-[11px] font-bold text-amber-800 cursor-pointer inline-flex items-center gap-1 transition"
+                                  title="Edit stock details"
+                                >
+                                  <span>✏️</span>
+                                  <span>Edit</span>
+                                </button>
+                              ) : (
+                                <span className="text-slate-300">—</span>
+                              )}
+                            </td>
+                          )}
                         </tr>
 
                         {isMultiBatch && isExpanded && (
                           <tr className="bg-slate-50/70">
-                            <td colSpan={7} className="px-8 py-2">
+                            <td colSpan={isApprover ? 7 : 6} className="px-8 py-2">
                               <div className="rounded-lg border border-slate-200 bg-white overflow-visible">
                                 <table className="w-full text-[11px]">
                                   <thead className="bg-slate-50 text-slate-500 uppercase text-[10px]">
@@ -1775,7 +1586,7 @@ export default function FeedStockInwardTab({
                                       <th className="py-1.5 px-3 text-right">Inward Qty</th>
                                       <th className="py-1.5 px-3 text-center">Expiry Date</th>
                                       <th className="py-1.5 px-3 text-center">Shelf Status</th>
-                                      <th className="py-1.5 px-3 text-center">Actions</th>
+                                      {isApprover && <th className="py-1.5 px-3 text-center">Actions</th>}
                                     </tr>
                                   </thead>
                                   <tbody className="divide-y divide-slate-100">
@@ -1805,59 +1616,61 @@ export default function FeedStockInwardTab({
                                               <span className="text-emerald-800 font-bold">Safe</span>
                                             )}
                                           </td>
-                                          <td className="py-1.5 px-3 text-center">
-                                            <div className="relative inline-block text-left" onClick={(e) => e.stopPropagation()}>
-                                              <button
-                                                type="button"
-                                                onClick={() =>
-                                                  setOpenStockMenuKey(openStockMenuKey === menuKey ? null : menuKey)
-                                                }
-                                                className="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 inline-flex items-center justify-center cursor-pointer transition"
-                                                title="Batch Actions"
-                                              >
-                                                <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
-                                                  <path d="M10 6a2 2 0 110-4 2 2 0 010 4zM10 12a2 2 0 110-4 2 2 0 010 4zM10 18a2 2 0 110-4 2 2 0 010 4z" />
-                                                </svg>
-                                              </button>
+                                          {isApprover && (
+                                            <td className="py-1.5 px-3 text-center">
+                                              <div className="relative inline-block text-left" onClick={(e) => e.stopPropagation()}>
+                                                <button
+                                                  type="button"
+                                                  onClick={() =>
+                                                    setOpenStockMenuKey(openStockMenuKey === menuKey ? null : menuKey)
+                                                  }
+                                                  className="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 inline-flex items-center justify-center cursor-pointer transition"
+                                                  title="Batch Actions"
+                                                >
+                                                  <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
+                                                    <path d="M10 6a2 2 0 110-4 2 2 0 010 4zM10 12a2 2 0 110-4 2 2 0 010 4zM10 18a2 2 0 110-4 2 2 0 010 4z" />
+                                                  </svg>
+                                                </button>
 
-                                              {openStockMenuKey === menuKey && (
-                                                <div className="absolute right-0 mt-1 w-40 bg-white rounded-xl shadow-xl border border-slate-200 py-1 z-30 text-left divide-y divide-slate-100">
-                                                  <button
-                                                    type="button"
-                                                    onClick={() => handleTraceFromStock(s, b)}
-                                                    className="w-full px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
-                                                  >
-                                                    <span>🔍</span>
-                                                    <span>Trace Batch</span>
-                                                  </button>
-                                                  {canManage && (
+                                                {openStockMenuKey === menuKey && (
+                                                  <div className="absolute right-0 mt-1 w-40 bg-white rounded-xl shadow-xl border border-slate-200 py-1 z-30 text-left divide-y divide-slate-100">
                                                     <button
                                                       type="button"
-                                                      onClick={() => {
-                                                        setOpenStockMenuKey(null);
-                                                        openEditStockModal(s, b);
-                                                      }}
+                                                      onClick={() => handleTraceFromStock(s, b)}
                                                       className="w-full px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
                                                     >
-                                                      <span>✏️</span>
-                                                      <span>Edit Batch</span>
+                                                      <span>🔍</span>
+                                                      <span>Trace Batch</span>
                                                     </button>
-                                                  )}
-                                                  {canManage && b.inwardId && (
-                                                    <button
-                                                      type="button"
-                                                      disabled={cancellingId === b.inwardId}
-                                                      onClick={() => handleDeleteBatchFromStock(b)}
-                                                      className="w-full px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 flex items-center gap-2 cursor-pointer"
-                                                    >
-                                                      <span>🗑️</span>
-                                                      <span>Delete Batch</span>
-                                                    </button>
-                                                  )}
-                                                </div>
-                                              )}
-                                            </div>
-                                          </td>
+                                                    {canManage && (
+                                                      <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                          setOpenStockMenuKey(null);
+                                                          openEditStockModal(s, b);
+                                                        }}
+                                                        className="w-full px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+                                                      >
+                                                        <span>✏️</span>
+                                                        <span>Edit Batch</span>
+                                                      </button>
+                                                    )}
+                                                    {canManage && b.inwardId && (
+                                                      <button
+                                                        type="button"
+                                                        disabled={cancellingId === b.inwardId}
+                                                        onClick={() => handleDeleteBatchFromStock(b)}
+                                                        className="w-full px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 flex items-center gap-2 cursor-pointer"
+                                                      >
+                                                        <span>🗑️</span>
+                                                        <span>Delete Batch</span>
+                                                      </button>
+                                                    )}
+                                                  </div>
+                                                )}
+                                              </div>
+                                            </td>
+                                          )}
                                         </tr>
                                       );
                                     })}

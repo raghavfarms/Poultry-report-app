@@ -20,6 +20,26 @@ function getCategoryLabel(cat) {
   return 'Feed Med';
 }
 
+function splitPacksAndLoose(totalVal, packSizeRaw) {
+  if (totalVal === '' || totalVal === null || totalVal === undefined) {
+    return { packs: '', loose: '' };
+  }
+  const num = Number(totalVal);
+  if (!Number.isFinite(num) || num < 0) return { packs: '', loose: '' };
+  const pSize = Math.max(1, Number(packSizeRaw) || 1);
+  if (pSize <= 1) {
+    const whole = Math.floor(num);
+    const rem = Number((num - whole).toFixed(3));
+    return { packs: String(whole), loose: rem > 0 ? String(rem) : '0' };
+  }
+  const packs = Math.floor((num + 1e-9) / pSize);
+  const loose = Number((num - packs * pSize).toFixed(3));
+  return {
+    packs: String(packs),
+    loose: loose > 0 ? String(loose) : '0',
+  };
+}
+
 export default function FeedStockRegisterTab({
   selectedFarm,
   activeFirm,
@@ -33,6 +53,7 @@ export default function FeedStockRegisterTab({
   const [error, setError] = useState('');
   const [data, setData] = useState({ items: [], auditStatus: 'NOT_AUDITED', auditMeta: null });
   const [physicalCounts, setPhysicalCounts] = useState({});
+  const [physicalPackInputs, setPhysicalPackInputs] = useState({});
   const [savingAudit, setSavingAudit] = useState(false);
   const [saveSuccessMsg, setSaveSuccessMsg] = useState('');
   const printRef = useRef(null);
@@ -50,12 +71,15 @@ export default function FeedStockRegisterTab({
       if (res && res.success) {
         setData(res);
         const initialCounts = {};
+        const initialPackInputs = {};
         for (const item of res.items || []) {
           if (item.physical !== null && item.physical !== undefined) {
             initialCounts[item._id] = item.physical;
+            initialPackInputs[item._id] = splitPacksAndLoose(item.physical, item.packSize);
           }
         }
         setPhysicalCounts(initialCounts);
+        setPhysicalPackInputs(initialPackInputs);
       } else {
         setError(res?.message || 'Failed to fetch stock register');
       }
@@ -72,12 +96,45 @@ export default function FeedStockRegisterTab({
 
   const isLockedApproved = data.auditStatus === 'APPROVED';
 
-  const handlePhysicalChange = (itemKey, val) => {
+  const handlePhysicalChange = (item, val) => {
     if (isLockedApproved) return;
+    const itemKey = item._id;
+    const nextVal = val === '' ? '' : val;
     setPhysicalCounts((prev) => ({
       ...prev,
-      [itemKey]: val === '' ? '' : Number(val),
+      [itemKey]: nextVal === '' ? '' : Number(nextVal),
     }));
+    setPhysicalPackInputs((prev) => ({
+      ...prev,
+      [itemKey]: val === '' ? { packs: '', loose: '' } : splitPacksAndLoose(val, item.packSize),
+    }));
+  };
+
+  const handlePhysicalPackLooseChange = (item, field, rawVal) => {
+    if (isLockedApproved) return;
+    const itemKey = item._id;
+    const current = physicalPackInputs[itemKey] || splitPacksAndLoose(physicalCounts[itemKey], item.packSize);
+    const updated = {
+      ...current,
+      [field]: rawVal,
+    };
+    setPhysicalPackInputs((prev) => ({
+      ...prev,
+      [itemKey]: updated,
+    }));
+
+    const hasPacks = updated.packs !== '' && updated.packs !== undefined;
+    const hasLoose = updated.loose !== '' && updated.loose !== undefined;
+    if (!hasPacks && !hasLoose) {
+      setPhysicalCounts((prev) => ({ ...prev, [itemKey]: '' }));
+      return;
+    }
+
+    const pSize = Math.max(1, Number(item.packSize) || 1);
+    const packsNum = Number(updated.packs) || 0;
+    const looseNum = Number(updated.loose) || 0;
+    const total = Number((packsNum * pSize + looseNum).toFixed(3));
+    setPhysicalCounts((prev) => ({ ...prev, [itemKey]: total }));
   };
 
   // Sort moved items on top, then alphabetical (exact match to MedicineStockRegister)
@@ -203,6 +260,7 @@ export default function FeedStockRegisterTab({
         await clearFeedStockAuditApi({ farm: activeFirm._id, date });
       }
       setPhysicalCounts({});
+      setPhysicalPackInputs({});
       await loadRegister();
       if (typeof onAuditSubmitted === 'function') {
         await onAuditSubmitted();
@@ -243,6 +301,8 @@ export default function FeedStockRegisterTab({
       '',
       'Physical Audit',
       '',
+      '',
+      '',
     ];
 
     const headerRow2 = [
@@ -263,6 +323,8 @@ export default function FeedStockRegisterTab({
       'No of Packs',
       'Loose Qty',
       'Clg Qty',
+      'No of Packs',
+      'Loose Qty',
       'Physical',
       'Difference',
     ];
@@ -271,6 +333,7 @@ export default function FeedStockRegisterTab({
       const pVal = physicalCounts[it._id];
       const hasPhys = pVal !== undefined && pVal !== '';
       const diff = hasPhys ? Number((Number(pVal) - (it.closing?.total || 0)).toFixed(3)) : '';
+      const splitPhys = hasPhys ? splitPacksAndLoose(pVal, it.packSize) : { packs: '', loose: '' };
 
       return [
         it.name || '',
@@ -290,6 +353,8 @@ export default function FeedStockRegisterTab({
         it.closing?.packs ?? 0,
         it.closing?.loose ?? 0,
         it.closing?.total ?? 0,
+        hasPhys ? Number(splitPhys.packs || 0) : '',
+        hasPhys ? Number(splitPhys.loose || 0) : '',
         hasPhys ? Number(pVal) : '',
         diff,
       ];
@@ -315,6 +380,8 @@ export default function FeedStockRegisterTab({
       summary.totalClosing,
       '',
       '',
+      '',
+      '',
     ];
 
     const wsData = [headerRow1, headerRow2, ...dataRows, totalsRow];
@@ -330,7 +397,7 @@ export default function FeedStockRegisterTab({
       { s: { r: 0, c: 10 }, e: { r: 1, c: 10 } },
       { s: { r: 0, c: 11 }, e: { r: 0, c: 13 } },
       { s: { r: 0, c: 14 }, e: { r: 0, c: 16 } },
-      { s: { r: 0, c: 17 }, e: { r: 0, c: 18 } },
+      { s: { r: 0, c: 17 }, e: { r: 0, c: 20 } },
     ];
 
     ws['!cols'] = [
@@ -351,6 +418,8 @@ export default function FeedStockRegisterTab({
       { wch: 10 },
       { wch: 10 },
       { wch: 10 },
+      { wch: 11 },
+      { wch: 11 },
       { wch: 11 },
       { wch: 11 },
     ];
@@ -574,7 +643,7 @@ export default function FeedStockRegisterTab({
 
         {/* Dense Table Layout with 2-Way Scrolling and Sticky Header + Left Item Column */}
         <div className="overflow-x-auto overflow-y-auto max-h-[600px] sm:max-h-[620px] scrollbar-thin touch-pan-x touch-pan-y relative border-b border-slate-200">
-          <table className="w-full text-left text-xs border-separate border-spacing-0 min-w-[1140px] font-sans tabular-nums">
+          <table className="w-full text-left text-xs border-separate border-spacing-0 min-w-[1280px] font-sans tabular-nums">
             <thead className="sticky top-0 z-20 shadow-xs">
               {/* Row 1: Group Headers */}
               <tr className="border-b border-slate-200 text-[10px] uppercase tracking-wider font-extrabold text-center select-none shadow-2xs">
@@ -602,7 +671,7 @@ export default function FeedStockRegisterTab({
                 <th colSpan="3" className="py-1.5 px-2 bg-teal-100/70 text-teal-800 border-r border-slate-200">
                   Balance (Closing)
                 </th>
-                <th colSpan="2" className="py-1.5 px-2 bg-purple-100/70 text-purple-900">
+                <th colSpan="4" className="py-1.5 px-2 bg-purple-100/70 text-purple-900">
                   Physical Audit ⭐
                 </th>
               </tr>
@@ -648,7 +717,9 @@ export default function FeedStockRegisterTab({
                 </th>
 
                 {/* Physical Audit */}
-                <th className="py-1.5 px-2 border-r border-slate-200 min-w-[80px] bg-purple-50 font-black text-purple-900">
+                <th className="py-1.5 px-1.5 border-r border-slate-200 min-w-[68px] bg-purple-50/70">No of Packs</th>
+                <th className="py-1.5 px-1.5 border-r border-slate-200 min-w-[68px] bg-purple-50/70">Loose Qty</th>
+                <th className="py-1.5 px-2 border-r border-slate-200 min-w-[78px] bg-purple-100/50 font-black text-purple-900">
                   Physical
                 </th>
                 <th className="py-1.5 px-2 min-w-[90px] bg-purple-50 font-black text-purple-900">
@@ -660,19 +731,21 @@ export default function FeedStockRegisterTab({
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan="19" className="py-8 text-center text-slate-400">
+                  <td colSpan="21" className="py-8 text-center text-slate-400">
                     <span className="inline-block animate-spin mr-1">⏳</span> Loading stock register data...
                   </td>
                 </tr>
               ) : filteredItems.length === 0 ? (
                 <tr>
-                  <td colSpan="19" className="py-8 text-center text-slate-400">
+                  <td colSpan="21" className="py-8 text-center text-slate-400">
                     No item records found.
                   </td>
                 </tr>
               ) : (
                 filteredItems.map((it, idx) => {
                   const physicalVal = physicalCounts[it._id];
+                  const packInput =
+                    physicalPackInputs[it._id] || splitPacksAndLoose(physicalVal, it.packSize);
                   const hasPhysical = physicalVal !== undefined && physicalVal !== '';
                   const diff = hasPhysical
                     ? Number((Number(physicalVal) - (it.closing?.total || 0)).toFixed(3))
@@ -789,20 +862,54 @@ export default function FeedStockRegisterTab({
                         {it.closing?.total ?? 0}
                       </td>
 
-                      {/* Physical Audit (Input) */}
-                      <td className="py-1 px-1.5 border-r border-slate-100 bg-purple-50/30">
+                      {/* Physical Audit: No of Packs + Loose Qty + Total Physical */}
+                      <td className="py-1 px-1 border-r border-slate-100 bg-purple-50/20">
+                        <input
+                          type="number"
+                          step="1"
+                          min="0"
+                          disabled={isLockedApproved}
+                          value={packInput.packs}
+                          onChange={(e) => handlePhysicalPackLooseChange(it, 'packs', e.target.value)}
+                          placeholder="—"
+                          title={`No of Packs (1 pack = ${it.packSize || 1} ${it.unit || 'kg'})`}
+                          className={`w-14 h-6 text-center font-semibold px-1 py-0.5 border rounded shadow-2xs focus:outline-none text-xs [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${
+                            isLockedApproved
+                              ? 'bg-emerald-50/80 border-emerald-200 text-emerald-900 cursor-not-allowed'
+                              : 'bg-white border-purple-200 text-slate-800 focus:ring-1 focus:ring-purple-400'
+                          }`}
+                        />
+                      </td>
+                      <td className="py-1 px-1 border-r border-slate-100 bg-purple-50/20">
+                        <input
+                          type="number"
+                          step="any"
+                          min="0"
+                          disabled={isLockedApproved}
+                          value={packInput.loose}
+                          onChange={(e) => handlePhysicalPackLooseChange(it, 'loose', e.target.value)}
+                          placeholder="—"
+                          title={`Loose Qty (${it.unit || 'kg'})`}
+                          className={`w-14 h-6 text-center font-semibold px-1 py-0.5 border rounded shadow-2xs focus:outline-none text-xs [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${
+                            isLockedApproved
+                              ? 'bg-emerald-50/80 border-emerald-200 text-emerald-900 cursor-not-allowed'
+                              : 'bg-white border-purple-200 text-slate-800 focus:ring-1 focus:ring-purple-400'
+                          }`}
+                        />
+                      </td>
+                      <td className="py-1 px-1.5 border-r border-slate-100 bg-purple-50/40">
                         <input
                           type="number"
                           step="any"
                           min="0"
                           disabled={isLockedApproved}
                           value={physicalVal !== undefined ? physicalVal : ''}
-                          onChange={(e) => handlePhysicalChange(it._id, e.target.value)}
+                          onChange={(e) => handlePhysicalChange(it, e.target.value)}
                           placeholder="—"
                           className={`w-16 h-6 text-center font-bold px-1 py-0.5 border rounded shadow-2xs focus:outline-none text-xs [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${
                             isLockedApproved
                               ? 'bg-emerald-50/80 border-emerald-200 text-emerald-900 cursor-not-allowed'
-                              : 'bg-white border-purple-200 text-purple-900 focus:ring-1 focus:ring-purple-400'
+                              : 'bg-white border-purple-300 text-purple-900 focus:ring-1 focus:ring-purple-400'
                           }`}
                         />
                       </td>

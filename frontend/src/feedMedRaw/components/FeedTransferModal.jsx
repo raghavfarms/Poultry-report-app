@@ -498,7 +498,7 @@ export default function FeedTransferModal({
             <span className="shrink-0">🔒</span>
             <span>
               <strong className="font-bold">Hold Protection:</strong> Selected stock stays on hold at{' '}
-              {senderFarmName} until Admin/Developer approves.
+              {senderFarmName} until Admin approves.
             </span>
           </div>
         </form>

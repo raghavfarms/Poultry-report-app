@@ -3,9 +3,9 @@ import {
   protect,
   requireModuleAccess,
   adminOnly,
-  feedRawTransferOnly,
 } from '../../middleware/auth.js';
 import {
+  getTransferDestinationFirms,
   getAvailableStockForTransfer,
   createFeedTransfer,
   getFeedTransfers,
@@ -19,8 +19,8 @@ const router = express.Router();
 
 router.use(protect);
 router.use(requireModuleAccess('feed-med-raw'));
-router.use(feedRawTransferOnly);
 
+router.get('/destination-farms', getTransferDestinationFirms);
 router.get('/available-stock', getAvailableStockForTransfer);
 router.get('/pending', getPendingFeedTransfers);
 router.get('/', getFeedTransfers);
