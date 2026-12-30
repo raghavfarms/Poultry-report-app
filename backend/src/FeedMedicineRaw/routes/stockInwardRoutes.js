@@ -1,10 +1,12 @@
 import express from 'express';
 import {
   createStockInward,
+  bulkCreateStockInwards,
   getStockInwards,
   cancelStockInward,
   getFarmStocks,
   updateFarmStock,
+  resetFarmTransactionData,
 } from '../controllers/StockInwardController.js';
 import { getFeedItemTraceability } from '../controllers/feedTraceController.js';
 import {
@@ -30,6 +32,9 @@ router.post('/register/audit/approve', adminOnly, approveFeedStockAudit);
 router.post('/register/audit/reject', adminOnly, rejectFeedStockAudit);
 router.get('/trace', getFeedItemTraceability);
 router.patch('/stock/:id', adminOnly, updateFarmStock);
+router.post('/reset-farm-data', adminOnly, resetFarmTransactionData);
+
+router.post('/bulk', bulkCreateStockInwards);
 
 router.route('/')
   .get(getStockInwards)

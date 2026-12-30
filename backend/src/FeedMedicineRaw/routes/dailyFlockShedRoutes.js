@@ -1,6 +1,7 @@
 import express from 'express';
 import {
   createDailyFlockShedEntry,
+  bulkCreateDailyFlockShedEntries,
   updateDailyFlockShedEntry,
   getDailyFlockShedEntries,
   cancelDailyFlockShedEntry,
@@ -10,6 +11,8 @@ import { protect, adminOnly, requireModuleAccess } from '../../middleware/auth.j
 const router = express.Router();
 
 router.use(protect, requireModuleAccess('feed-med-raw'));
+
+router.post('/bulk', bulkCreateDailyFlockShedEntries);
 
 router.route('/')
   .get(getDailyFlockShedEntries)

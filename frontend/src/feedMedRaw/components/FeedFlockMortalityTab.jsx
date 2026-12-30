@@ -1,9 +1,10 @@
-import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef, Fragment } from 'react';
 import * as XLSX from 'xlsx';
 import { exportReportToPdf } from '../../utils/exportPdf.js';
 import {
   fetchDailyFlockShedEntries,
   createDailyFlockShedEntryApi,
+  bulkCreateDailyFlockShedEntriesApi,
   updateDailyFlockShedEntryApi,
   cancelDailyFlockShedEntryApi,
 } from '../api/flockShedEntryApi.js';
@@ -52,6 +53,7 @@ export default function FeedFlockMortalityTab({
   canManage = false,
   allowAllPastDates,
   defaultOperator = '',
+  refreshKey = 0,
   onOpenFeedReport,
   onRefreshAll,
 }) {
@@ -175,10 +177,15 @@ export default function FeedFlockMortalityTab({
   }, [allFlocks, selectedFarm]);
 
   useEffect(() => {
-    if (!editingEntry && !eligibleFlocks.some((f) => String(f._id) === String(selectedFlockId))) {
-      setSelectedFlockId(eligibleFlocks[0]?._id || '');
+    if (!editingEntry) {
+      if (eligibleFlocks.length > 1 && selectedFlockId === 'ALL') return;
+      if (!eligibleFlocks.some((f) => String(f._id) === String(selectedFlockId))) {
+        setSelectedFlockId(eligibleFlocks.length > 1 ? 'ALL' : eligibleFlocks[0]?._id || '');
+      }
     }
   }, [editingEntry, eligibleFlocks, selectedFlockId]);
+
+  const isAllFlocksMode = !editingEntry && selectedFlockId === 'ALL' && eligibleFlocks.length > 1;
 
   const selectedFlock = useMemo(() => {
     if (editingEntry) {
@@ -189,80 +196,165 @@ export default function FeedFlockMortalityTab({
         null
       );
     }
+    if (selectedFlockId === 'ALL') return null;
     return eligibleFlocks.find((f) => String(f._id) === String(selectedFlockId)) || null;
   }, [editingEntry, allFlocks, eligibleFlocks, selectedFlockId]);
 
-  // Build rows for all assigned sheds PLUS an unplaced/brooding row when needed
-  const selectedFlockTargets = useMemo(() => {
-    if (!selectedFlock) return [];
-    const list = (selectedFlock.placements || []).map((p) => {
-      const sid = String(p.shed?._id || p.shed);
-      const oldM = editingEntry ? editingOldMortMap.get(sid) || { F: 0, M: 0 } : { F: 0, M: 0 };
-      return {
-        key: sid,
-        shedId: sid,
-        shedName: p.shed?.name || 'Shed',
-        liveF: (Number(p.liveFemale) || 0) + oldM.F,
-        liveM: (Number(p.liveMale) || 0) + oldM.M,
-      };
-    });
+  const displayedFlocks = useMemo(() => {
+    if (editingEntry) return selectedFlock ? [selectedFlock] : [];
+    if (isAllFlocksMode) return eligibleFlocks;
+    return selectedFlock ? [selectedFlock] : [];
+  }, [editingEntry, isAllFlocksMode, eligibleFlocks, selectedFlock]);
 
-    if (list.length === 0) {
-      const oldU = editingEntry ? editingOldMortMap.get('UNPLACED') || { F: 0, M: 0 } : { F: 0, M: 0 };
-      list.push({
-        key: 'UNPLACED',
-        shedId: null,
-        shedName: 'Whole Flock (No Shed)',
-        liveF: (Number(selectedFlock.liveFemaleBirds) || 0) + oldU.F,
-        liveM: (Number(selectedFlock.liveMaleBirds) || 0) + oldU.M,
+  const buildTargetsForFlock = useCallback(
+    (flockObj) => {
+      if (!flockObj) return [];
+      const fId = String(flockObj._id);
+      const list = (flockObj.placements || []).map((p) => {
+        const sid = String(p.shed?._id || p.shed);
+        const oldM = editingEntry ? editingOldMortMap.get(sid) || { F: 0, M: 0 } : { F: 0, M: 0 };
+        return {
+          key: `${fId}::${sid}`,
+          shedKey: sid,
+          shedId: sid,
+          shedName: p.shed?.name || 'Shed',
+          flockId: fId,
+          flockName: flockObj.flockName || flockObj.code || 'Flock',
+          liveF: (Number(p.liveFemale) || 0) + oldM.F,
+          liveM: (Number(p.liveMale) || 0) + oldM.M,
+        };
       });
-    } else {
-      const oldU = editingEntry ? editingOldMortMap.get('UNPLACED') || { F: 0, M: 0 } : { F: 0, M: 0 };
-      const uLiveF =
-        Math.max(
-          0,
-          (Number(selectedFlock.unplacedFemaleBirds) || 0) -
-            (Number(selectedFlock.unplacedOpeningMortalityFemale) || 0) -
-            (Number(selectedFlock.unplacedDailyMortalityFemale) || 0) -
-            (Number(selectedFlock.unplacedShiftedOutFemale) || 0)
-        ) + oldU.F;
-      const uLiveM =
-        Math.max(
-          0,
-          (Number(selectedFlock.unplacedMaleBirds) || 0) -
-            (Number(selectedFlock.unplacedOpeningMortalityMale) || 0) -
-            (Number(selectedFlock.unplacedDailyMortalityMale) || 0) -
-            (Number(selectedFlock.unplacedShiftedOutMale) || 0)
-        ) + oldU.M;
-      if (uLiveF + uLiveM > 0) {
-        list.push({
-          key: 'UNPLACED',
-          shedId: null,
-          shedName: 'Not in Shed Yet',
-          liveF: uLiveF,
-          liveM: uLiveM,
-        });
-      }
-    }
-    return list;
-  }, [selectedFlock, editingEntry, editingOldMortMap]);
 
-  const feedMatch = useMemo(
-    () => autoMatchFeedsForFlock(selectedFlock, modalAvailableFeeds),
-    [selectedFlock, modalAvailableFeeds]
+      if (list.length === 0) {
+        const oldU = editingEntry ? editingOldMortMap.get('UNPLACED') || { F: 0, M: 0 } : { F: 0, M: 0 };
+        list.push({
+          key: `${fId}::UNPLACED`,
+          shedKey: 'UNPLACED',
+          shedId: null,
+          shedName: 'Whole Flock (No Shed)',
+          flockId: fId,
+          flockName: flockObj.flockName || flockObj.code || 'Flock',
+          liveF: (Number(flockObj.liveFemaleBirds) || 0) + oldU.F,
+          liveM: (Number(flockObj.liveMaleBirds) || 0) + oldU.M,
+        });
+      } else {
+        const oldU = editingEntry ? editingOldMortMap.get('UNPLACED') || { F: 0, M: 0 } : { F: 0, M: 0 };
+        const uLiveF =
+          Math.max(
+            0,
+            (Number(flockObj.unplacedFemaleBirds) || 0) -
+              (Number(flockObj.unplacedOpeningMortalityFemale) || 0) -
+              (Number(flockObj.unplacedDailyMortalityFemale) || 0) -
+              (Number(flockObj.unplacedShiftedOutFemale) || 0)
+          ) + oldU.F;
+        const uLiveM =
+          Math.max(
+            0,
+            (Number(flockObj.unplacedMaleBirds) || 0) -
+              (Number(flockObj.unplacedOpeningMortalityMale) || 0) -
+              (Number(flockObj.unplacedDailyMortalityMale) || 0) -
+              (Number(flockObj.unplacedShiftedOutMale) || 0)
+          ) + oldU.M;
+        if (uLiveF + uLiveM > 0) {
+          list.push({
+            key: `${fId}::UNPLACED`,
+            shedKey: 'UNPLACED',
+            shedId: null,
+            shedName: 'Not in Shed Yet',
+            flockId: fId,
+            flockName: flockObj.flockName || flockObj.code || 'Flock',
+            liveF: uLiveF,
+            liveM: uLiveM,
+          });
+        }
+      }
+      return list;
+    },
+    [editingEntry, editingOldMortMap]
   );
 
-  const primaryFeedsList = feedMatch.allowedPrimaryFeeds || [];
-  const maleFeedsList = feedMatch.allowedMaleFeeds || [];
-  const hasPerShedPrimarySelect = primaryFeedsList.length > 1;
-  const hasPerShedMaleSelect = feedMatch.needsMaleFeed && maleFeedsList.length > 1;
-  const showPerShedFeedCol = hasPerShedPrimarySelect || hasPerShedMaleSelect;
+  // Targets grouped per displayed flock + flat list across all displayed flocks
+  const flockGroups = useMemo(() => {
+    return displayedFlocks.map((fl) => ({
+      flock: fl,
+      flockId: String(fl._id),
+      targets: buildTargetsForFlock(fl),
+      feedMatch: autoMatchFeedsForFlock(fl, modalAvailableFeeds),
+    }));
+  }, [displayedFlocks, buildTargetsForFlock, modalAvailableFeeds]);
 
-  const singlePrimaryStock = primaryFeedsList.length === 1 ? primaryFeedsList[0] : null;
-  const singleMaleStock =
-    feedMatch.needsMaleFeed && maleFeedsList.length === 1 ? maleFeedsList[0] : null;
+  const selectedFlockTargets = useMemo(
+    () => flockGroups.flatMap((g) => g.targets),
+    [flockGroups]
+  );
 
-  const renderFeedPoolBanner = (stockObj, isMale = false, reasonText = '') => {
+  const feedMatchByFlockId = useMemo(
+    () => new Map(flockGroups.map((g) => [g.flockId, g.feedMatch])),
+    [flockGroups]
+  );
+
+  const anyNeedsMaleFeed = useMemo(
+    () => flockGroups.some((g) => g.feedMatch.needsMaleFeed && (g.feedMatch.allowedMaleFeeds || []).length > 0),
+    [flockGroups]
+  );
+
+  const showPerShedFeedCol = useMemo(
+    () =>
+      flockGroups.some(
+        (g) =>
+          (g.feedMatch.allowedPrimaryFeeds || []).length > 1 ||
+          (g.feedMatch.needsMaleFeed && (g.feedMatch.allowedMaleFeeds || []).length > 1)
+      ),
+    [flockGroups]
+  );
+
+  // Unique top feed pool banners across displayed flocks (shared Male Feed appears ONCE with pooled total)
+  const sharedFeedBanners = useMemo(() => {
+    const banners = [];
+    const seenMaleFormIds = new Set();
+    const seenPrimaryKeys = new Set();
+    const emptyFlockWarnings = [];
+
+    for (const g of flockGroups) {
+      const m = g.feedMatch;
+      const pList = m.allowedPrimaryFeeds || [];
+      const mList = m.allowedMaleFeeds || [];
+
+      if (pList.length === 1 && pList[0]?.formulation?._id) {
+        const key = `${pList[0].formulation._id}::${g.flockId}`;
+        if (!seenPrimaryKeys.has(key)) {
+          seenPrimaryKeys.add(key);
+          banners.push({
+            key,
+            stockObj: pList[0],
+            isMale: false,
+            ageWeeks: m.ageWeeks,
+            reasonText: m.primaryReason,
+          });
+        }
+      } else if (pList.length === 0) {
+        emptyFlockWarnings.push(g.flock.flockName || g.flock.code);
+      }
+
+      if (m.needsMaleFeed && mList.length === 1 && mList[0]?.formulation?._id) {
+        const fId = String(mList[0].formulation._id);
+        if (!seenMaleFormIds.has(fId)) {
+          seenMaleFormIds.add(fId);
+          banners.push({
+            key: `male::${fId}`,
+            stockObj: mList[0],
+            isMale: true,
+            ageWeeks: m.ageWeeks,
+            reasonText: m.maleReason,
+          });
+        }
+      }
+    }
+
+    return { banners, emptyFlockWarnings };
+  }, [flockGroups]);
+
+  const renderFeedPoolBanner = (stockObj, isMale = false, ageWeeks = 0, reasonText = '') => {
     if (!stockObj?.formulation) return null;
     const stockQty = Number(stockObj.currentQty) || 0;
     const enteredQty = Number(
@@ -273,7 +365,7 @@ export default function FeedFlockMortalityTab({
 
     return (
       <div
-        className={`px-3 py-2 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 transition-colors ${
+        className={`px-2.5 py-1.5 rounded-lg border transition-colors ${
           isShort
             ? 'border-rose-300 bg-rose-50/80 text-rose-900'
             : isMale
@@ -281,30 +373,22 @@ export default function FeedFlockMortalityTab({
               : 'border-emerald-200 bg-emerald-50/70 text-emerald-950'
         }`}
       >
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="text-sm shrink-0">{isMale ? '♂' : '🥣'}</span>
-          <div className="min-w-0">
-            <p className="text-xs font-bold leading-snug break-words">
-              {stockObj.formulation.feedName}
-            </p>
-            <p className="text-[10px] opacity-80">
-              Auto-selected ({Math.floor(feedMatch.ageWeeks)}w)
-              {reasonText ? ` · ${reasonText}` : ''}
-            </p>
-          </div>
+        <div className="flex items-center justify-between gap-1.5 min-w-0">
+          <p className="text-[11px] font-bold leading-tight truncate">
+            <span className="mr-1">{isMale ? '♂' : '🥣'}</span>
+            {stockObj.formulation.feedName}
+          </p>
+          <span className="text-[9px] font-semibold opacity-75 shrink-0">
+            {Math.floor(ageWeeks)}w
+          </span>
         </div>
 
-        <div className="flex items-center gap-1.5 font-mono text-[10px] sm:text-[11px] font-bold shrink-0 flex-wrap">
-          <span className="px-2 py-0.5 rounded bg-white/85 border border-slate-200 text-slate-700">
-            Stock: {stockQty.toLocaleString()} kg
+        <div className="mt-1 flex items-center justify-between gap-1 font-mono text-[10px] font-bold">
+          <span className="text-slate-600 tabular-nums">
+            {stockQty.toLocaleString()} − <span className="text-blue-700">{enteredQty.toLocaleString()}</span>
           </span>
-          <span className="text-slate-400">−</span>
-          <span className="px-2 py-0.5 rounded bg-white/85 border border-blue-200 text-blue-800">
-            Entered: {enteredQty.toLocaleString()} kg
-          </span>
-          <span className="text-slate-400">=</span>
           <span
-            className={`px-2 py-0.5 rounded border ${
+            className={`px-1.5 py-0.2 rounded border tabular-nums ${
               isShort
                 ? 'bg-rose-100 border-rose-300 text-rose-800'
                 : 'bg-white border-emerald-300 text-emerald-800'
@@ -320,8 +404,12 @@ export default function FeedFlockMortalityTab({
   };
 
   // Renders locked auto-selected feed pill when 1 match exists, or filtered select when >1 match
-  const renderFeedPicker = (sid, row, isMale = false) => {
-    const list = isMale ? maleFeedsList : primaryFeedsList;
+  const renderFeedPicker = (rowKey, row, flockObj, isMale = false) => {
+    const fm = feedMatchByFlockId.get(String(flockObj?._id)) || {
+      allowedPrimaryFeeds: [],
+      allowedMaleFeeds: [],
+    };
+    const list = isMale ? fm.allowedMaleFeeds || [] : fm.allowedPrimaryFeeds || [];
     const field = isMale ? 'maleFormulationId' : 'formulationId';
     const currentId = isMale ? row.maleFormulationId : row.formulationId;
     const picked =
@@ -332,7 +420,7 @@ export default function FeedFlockMortalityTab({
         <div className="px-2 py-1.5 rounded-lg border border-amber-200 bg-amber-50/70 text-[10px] font-semibold text-amber-800">
           {isMale
             ? 'No Male Feed in stock'
-            : `No ${selectedFlock?.flockName || 'matching'} feed in stock (mortality-only OK)`}
+            : `No ${flockObj?.flockName || 'matching'} feed in stock`}
         </div>
       );
     }
@@ -361,17 +449,12 @@ export default function FeedFlockMortalityTab({
             <p className="text-[9px] font-mono mt-0.5">
               {isShort ? (
                 <span className="font-bold text-rose-700">
-                  Short by {Math.abs(liveRemaining).toLocaleString()} kg (of {stockQty.toLocaleString()} kg)
+                  Short by {Math.abs(liveRemaining).toLocaleString()} kg
                 </span>
-              ) : usedTotal > 0 ? (
-                <>
-                  <span className="font-bold">
-                    {liveRemaining.toLocaleString()} kg left
-                  </span>{' '}
-                  <span className="opacity-70">(of {stockQty.toLocaleString()} kg)</span>
-                </>
               ) : (
-                <span className="opacity-80">{stockQty.toLocaleString()} kg left</span>
+                <span className="font-bold">
+                  {liveRemaining.toLocaleString()} kg left
+                </span>
               )}
             </p>
           </div>
@@ -393,7 +476,7 @@ export default function FeedFlockMortalityTab({
     return (
       <select
         value={currentId || ''}
-        onChange={(e) => updateShedRow(sid, field, e.target.value)}
+        onChange={(e) => updateShedRow(rowKey, field, e.target.value)}
         className={`w-full px-2 border rounded-lg font-semibold ${
           isMale
             ? 'h-7 border-sky-200 text-[11px] bg-sky-50/60 text-sky-900'
@@ -418,24 +501,22 @@ export default function FeedFlockMortalityTab({
 
   const resetModalRows = useCallback(() => {
     const nextRows = {};
-    for (const t of selectedFlockTargets) {
-      nextRows[t.key] = {
-        formulationId: feedMatch.primaryFeedId || '',
-        feedQtyKg: '',
-        maleFormulationId: feedMatch.maleFeedId || '',
-        maleFeedQtyKg: '',
-        femaleMortality: '',
-        maleMortality: '',
-      };
+    for (const fl of eligibleFlocks) {
+      const fm = autoMatchFeedsForFlock(fl, preparedFeeds);
+      const targets = buildTargetsForFlock(fl);
+      for (const t of targets) {
+        nextRows[t.key] = {
+          formulationId: fm.primaryFeedId || '',
+          feedQtyKg: '',
+          maleFormulationId: fm.maleFeedId || '',
+          maleFeedQtyKg: '',
+          femaleMortality: '',
+          maleMortality: '',
+        };
+      }
     }
     setShedRows(nextRows);
-  }, [feedMatch.primaryFeedId, feedMatch.maleFeedId, selectedFlockTargets]);
-
-  useEffect(() => {
-    if (isEntryModalOpen && !editingEntry) {
-      resetModalRows();
-    }
-  }, [isEntryModalOpen, editingEntry, resetModalRows]);
+  }, [eligibleFlocks, preparedFeeds, buildTargetsForFlock]);
 
   const loadEntries = useCallback(async () => {
     if (!activeFirm?._id) return;
@@ -453,7 +534,7 @@ export default function FeedFlockMortalityTab({
 
   useEffect(() => {
     loadEntries();
-  }, [loadEntries]);
+  }, [loadEntries, refreshKey]);
 
   // Flatten entries into Excel-style shed rows
   const filteredRows = useMemo(() => {
@@ -622,14 +703,14 @@ export default function FeedFlockMortalityTab({
       })
       .filter((r) => r.producedKg > 0 || r.issuedKg > 0 || r.leftKg > 0);
 
-    // If a specific flock is selected in the filter, scope top summary ONLY to that flock!
+    // If a specific flock is selected in the filter, scope top summary ONLY to that flock's own feed (keep shared Male feed separate!)
     if (activeFilterFlock) {
       const targetFlockId = String(activeFilterFlock._id);
       const targetFlockKey = normalizeMatchKey(activeFilterFlock.flockName);
 
-      // 1. Formulations actually issued to this flock + formulations auto-matched/named for it
       const flockIssuedByForm = new Map();
-      let flockIssuedTotal = 0;
+      let flockPrimaryIssued = 0;
+      let flockMaleIssued = 0;
 
       for (const e of entries) {
         if (e.status === 'CANCELLED') continue;
@@ -639,31 +720,36 @@ export default function FeedFlockMortalityTab({
             const fId = String(line.formulation?._id || line.formulation);
             const q = Number(line.feedQtyKg) || 0;
             flockIssuedByForm.set(fId, (flockIssuedByForm.get(fId) || 0) + q);
-            flockIssuedTotal += q;
+            const fMeta = formMetaMap.get(fId) || {};
+            if (isMaleFeedStock({ formulation: fMeta })) {
+              flockMaleIssued += q;
+            } else {
+              flockPrimaryIssued += q;
+            }
           }
           if (line.maleFormulation && (Number(line.maleFeedQtyKg) || 0) > 0) {
             const fId = String(line.maleFormulation?._id || line.maleFormulation);
             const q = Number(line.maleFeedQtyKg) || 0;
             flockIssuedByForm.set(fId, (flockIssuedByForm.get(fId) || 0) + q);
-            flockIssuedTotal += q;
+            flockMaleIssued += q;
           }
         }
       }
 
       const matchedForFlock = autoMatchFeedsForFlock(activeFilterFlock, allFinishedFeeds);
-      const matchedIds = new Set([
-        ...flockIssuedByForm.keys(),
-        ...(matchedForFlock.primaryFeeds || []).map((pf) => String(pf.formulation._id)),
-        ...(matchedForFlock.needsMaleFeed
-          ? (matchedForFlock.maleFeeds || []).map((pf) => String(pf.formulation._id))
-          : []),
-      ]);
+      const matchedIds = new Set(
+        (matchedForFlock.primaryFeeds || []).map((pf) => String(pf.formulation._id))
+      );
 
-      // Also include any formulation whose flockName or feedName explicitly belongs to this flock
       for (const row of perFormulation) {
+        const fMeta = formMetaMap.get(row.formulationId) || {};
+        if (isMaleFeedStock({ formulation: fMeta })) continue;
         const fKey = normalizeMatchKey(row.flockName);
         const nameKey = normalizeMatchKey(row.feedName);
-        if (targetFlockKey && (fKey === targetFlockKey || nameKey.includes(targetFlockKey))) {
+        if (
+          (targetFlockKey && (fKey === targetFlockKey || nameKey.includes(targetFlockKey))) ||
+          flockIssuedByForm.has(row.formulationId)
+        ) {
           matchedIds.add(row.formulationId);
         }
       }
@@ -678,13 +764,13 @@ export default function FeedFlockMortalityTab({
       const scopedProduced = scopedFormulations.reduce((s, r) => s + r.producedKg, 0);
       const scopedLeft = scopedFormulations.reduce((s, r) => s + r.leftKg, 0);
 
-      // Keep flock-wise list ready, while updating scoped summary
       var scopedPoolOverride = {
         key: targetFlockId,
         flockId: targetFlockId,
         label: activeFilterFlock.flockName || activeFilterFlock.code || 'Flock',
         producedKg: Number(scopedProduced.toFixed(3)),
-        issuedKg: Number(flockIssuedTotal.toFixed(3)),
+        issuedKg: Number(flockPrimaryIssued.toFixed(3)),
+        maleIssuedKg: Number(flockMaleIssued.toFixed(3)),
         leftKg: Number(scopedLeft.toFixed(3)),
       };
     }
@@ -697,6 +783,36 @@ export default function FeedFlockMortalityTab({
       .reduce((sum, e) => sum + (Number(e.totalFeedKg) || 0), 0);
     const balanceKg = preparedFeeds.reduce((sum, pf) => sum + (Number(pf.currentQty) || 0), 0);
 
+    const getBirdMetrics = (fl) => {
+      const placedF = Number(fl?.totalFemaleBirds) || 0;
+      const placedM = Number(fl?.totalMaleBirds) || 0;
+      const placedBirds = Number(fl?.totalBirds) || placedF + placedM;
+      const cumMortF = Number(fl?.cumulativeMortalityFemale) || 0;
+      const cumMortM = Number(fl?.cumulativeMortalityMale) || 0;
+      const cumMortTotal = Number(fl?.cumulativeMortalityTotal) || cumMortF + cumMortM;
+      const cumMortPct =
+        placedBirds > 0 && cumMortTotal > 0
+          ? Number(((cumMortTotal * 100) / placedBirds).toFixed(2))
+          : 0;
+      const liveBirds = Number(fl?.liveTotalBirds) || 0;
+      const liveF = Number(fl?.liveFemaleBirds) || 0;
+      const liveM = Number(fl?.liveMaleBirds) || 0;
+      const ageText = formatAgeOnDate(fl?.placementDate, getLocalYMD(0));
+      return {
+        ageText,
+        placedBirds,
+        placedF,
+        placedM,
+        cumMortTotal,
+        cumMortF,
+        cumMortM,
+        cumMortPct,
+        liveBirds,
+        liveF,
+        liveM,
+      };
+    };
+
     // Build per-flock pools for active flocks only (no Shared/Other clutter)
     const flockBuckets = new Map();
     for (const fl of eligibleFlocks) {
@@ -706,7 +822,9 @@ export default function FeedFlockMortalityTab({
         label: fl.flockName || fl.code || 'Flock',
         producedKg: 0,
         issuedKg: 0,
+        maleIssuedKg: 0,
         leftKg: 0,
+        ...getBirdMetrics(fl),
       });
     }
 
@@ -725,6 +843,10 @@ export default function FeedFlockMortalityTab({
           const fId = String(line.maleFormulation?._id || line.maleFormulation);
           if (!formFlockConsumedMap.has(fId)) formFlockConsumedMap.set(fId, new Set());
           formFlockConsumedMap.get(fId).add(eFlockId);
+          if (flockBuckets.has(eFlockId)) {
+            const b = flockBuckets.get(eFlockId);
+            b.maleIssuedKg = Number((b.maleIssuedKg + (Number(line.maleFeedQtyKg) || 0)).toFixed(3));
+          }
         }
       }
     }
@@ -773,17 +895,21 @@ export default function FeedFlockMortalityTab({
         targetBucket.producedKg = Number((targetBucket.producedKg + row.producedKg).toFixed(3));
         targetBucket.issuedKg = Number((targetBucket.issuedKg + row.issuedKg).toFixed(3));
         targetBucket.leftKg = Number((targetBucket.leftKg + row.leftKg).toFixed(3));
-      } else if (row.leftKg > 0) {
+      } else if (isMale || row.leftKg > 0) {
         unassignedFeeds.push(row);
       }
     }
 
     if (typeof scopedPoolOverride !== 'undefined' && flockBuckets.has(scopedPoolOverride.flockId)) {
-      flockBuckets.set(scopedPoolOverride.flockId, scopedPoolOverride);
+      const existingBucket = flockBuckets.get(scopedPoolOverride.flockId);
+      flockBuckets.set(scopedPoolOverride.flockId, {
+        ...existingBucket,
+        ...scopedPoolOverride,
+      });
     }
 
     const flockWisePools = Array.from(flockBuckets.values()).filter(
-      (b) => b.producedKg > 0 || b.issuedKg > 0 || b.leftKg > 0
+      (b) => b.producedKg > 0 || b.issuedKg > 0 || b.leftKg > 0 || b.placedBirds > 0
     );
 
     return {
@@ -870,6 +996,7 @@ export default function FeedFlockMortalityTab({
 
   const handleOpenEntryModal = () => {
     setEditingEntry(null);
+    setSelectedFlockId(eligibleFlocks.length > 1 ? 'ALL' : eligibleFlocks[0]?._id || '');
     setEntryDate(new Date().toISOString().slice(0, 10));
     setRecordedByName(defaultOperator);
     setEntryNotes('');
@@ -921,7 +1048,7 @@ export default function FeedFlockMortalityTab({
     const nextRows = {};
     for (const key of targets) {
       const line = existingLineByKey.get(key);
-      nextRows[key] = {
+      nextRows[`${fId}::${key}`] = {
         formulationId: line?.formulation
           ? String(line.formulation?._id || line.formulation)
           : match.primaryFeedId || '',
@@ -1044,7 +1171,11 @@ export default function FeedFlockMortalityTab({
     }
 
     const oldEntryMort = editingEntry ? Number(editingEntry.totalMortality) || 0 : 0;
-    const currentLive = (Number(selectedFlock?.liveTotalBirds) || 0) + oldEntryMort;
+    const baseLiveSum = displayedFlocks.reduce(
+      (sum, fl) => sum + (Number(fl?.liveTotalBirds) || 0),
+      0
+    );
+    const currentLive = baseLiveSum + oldEntryMort;
     const totalMort = totalFemaleMort + totalMaleMort;
     const liveAfter = Math.max(0, currentLive - totalMort);
     let fedBirdsAfter = 0;
@@ -1071,11 +1202,11 @@ export default function FeedFlockMortalityTab({
       rowStats,
       neededByFeed,
     };
-  }, [selectedFlock, selectedFlockTargets, shedRows, modalAvailableFeeds, editingEntry]);
+  }, [displayedFlocks, selectedFlockTargets, shedRows, modalAvailableFeeds, editingEntry]);
 
   const handleSubmitEntry = async (e) => {
     e.preventDefault();
-    if (!selectedFlock) return;
+    if (displayedFlocks.length === 0) return;
 
     try {
       setSubmitting(true);
@@ -1089,7 +1220,7 @@ export default function FeedFlockMortalityTab({
         throw new Error(`You can only select dates from ${minEntryDate} to ${maxEntryDate} (last 3 days).`);
       }
 
-      const payloadRows = [];
+      const byFlock = new Map();
       for (const t of selectedFlockTargets) {
         const r = shedRows[t.key] || {};
         const feedQtyKg = Number(r.feedQtyKg) || 0;
@@ -1101,7 +1232,8 @@ export default function FeedFlockMortalityTab({
           continue;
         }
 
-        payloadRows.push({
+        if (!byFlock.has(t.flockId)) byFlock.set(t.flockId, []);
+        byFlock.get(t.flockId).push({
           shed: t.shedId,
           shedName: t.shedName,
           formulationId: feedQtyKg > 0 ? r.formulationId : null,
@@ -1113,25 +1245,46 @@ export default function FeedFlockMortalityTab({
         });
       }
 
-      if (payloadRows.length === 0) {
+      if (byFlock.size === 0) {
         throw new Error('Enter feed quantity or daily mortality in at least one shed.');
       }
 
-      const res = editingEntry
-        ? await updateDailyFlockShedEntryApi(editingEntry._id, {
-            entryDate,
-            shedEntries: payloadRows,
-            recordedByName: recordedByName.trim(),
-            notes: entryNotes.trim(),
-          })
-        : await createDailyFlockShedEntryApi({
-            farm: activeFirm?._id || selectedFarm,
-            flockId: selectedFlock._id,
-            entryDate,
-            shedEntries: payloadRows,
-            recordedByName: recordedByName.trim(),
-            notes: entryNotes.trim(),
-          });
+      let res;
+      if (editingEntry) {
+        const fId = String(editingEntry.flock?._id || editingEntry.flock || selectedFlock?._id);
+        const payloadRows = byFlock.get(fId) || [];
+        if (payloadRows.length === 0) {
+          throw new Error('Enter feed quantity or daily mortality in at least one shed.');
+        }
+        res = await updateDailyFlockShedEntryApi(editingEntry._id, {
+          entryDate,
+          shedEntries: payloadRows,
+          recordedByName: recordedByName.trim(),
+          notes: entryNotes.trim(),
+        });
+      } else if (selectedFlockId !== 'ALL' && selectedFlock) {
+        const payloadRows = byFlock.get(String(selectedFlock._id)) || [];
+        res = await createDailyFlockShedEntryApi({
+          farm: activeFirm?._id || selectedFarm,
+          flockId: selectedFlock._id,
+          entryDate,
+          shedEntries: payloadRows,
+          recordedByName: recordedByName.trim(),
+          notes: entryNotes.trim(),
+        });
+      } else {
+        const flockEntries = Array.from(byFlock.entries()).map(([fId, rows]) => ({
+          flockId: fId,
+          shedEntries: rows,
+        }));
+        res = await bulkCreateDailyFlockShedEntriesApi({
+          farm: activeFirm?._id || selectedFarm,
+          entryDate,
+          flockEntries,
+          recordedByName: recordedByName.trim(),
+          notes: entryNotes.trim(),
+        });
+      }
 
       setIsEntryModalOpen(false);
       setEditingEntry(null);
@@ -1291,186 +1444,224 @@ export default function FeedFlockMortalityTab({
           </div>
         </div>
 
-        {/* Compact Flock/Batch Feed Cards Only */}
+        {/* Flock Executive Summary Cards (Feed + Placed / Cum Mort / Live) */}
         {(feedStockSummary.flockWisePools || []).length > 0 && (
-          <div className="mt-2 pt-2 border-t border-slate-200 flex flex-wrap items-center gap-2">
+          <div
+            className={`mt-2 pt-2 border-t border-slate-200 grid gap-2 ${
+              feedStockSummary.flockWisePools.length >= 2
+                ? 'grid-cols-1 md:grid-cols-2 xl:grid-cols-3'
+                : 'grid-cols-1 md:grid-cols-2'
+            }`}
+          >
             {feedStockSummary.flockWisePools.map((b) => {
               const isSelected = String(filterFlockId) === String(b.flockId);
+              const isLowLeft = b.leftKg <= 0;
               return (
                 <button
                   key={b.key}
                   type="button"
                   onClick={() => setFilterFlockId(isSelected ? 'All' : b.flockId)}
                   title={isSelected ? 'Click to show all flocks' : `Click to filter ${b.label}`}
-                  className={`inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium tabular-nums transition cursor-pointer ${
-                    isSelected ? 'ring-2 ring-emerald-500 ' : ''
-                  }${
-                    b.leftKg <= 0
-                      ? 'border-rose-200 bg-rose-50/80 hover:bg-rose-100/70'
-                      : 'border-teal-200 bg-teal-50/70 hover:bg-teal-100/60'
+                  className={`rounded-xl border overflow-hidden text-left tabular-nums transition cursor-pointer bg-white shadow-2xs ${
+                    isSelected
+                      ? 'border-emerald-500 ring-2 ring-emerald-500/70'
+                      : 'border-slate-200 hover:border-teal-300 hover:shadow-xs'
                   }`}
                 >
-                  <span className="font-bold text-slate-950">
-                    🐥 {b.label}
-                  </span>
-                  <span className="text-blue-900 font-bold">Prod: {b.producedKg.toLocaleString()} kg</span>
-                  <span className="text-slate-400">|</span>
-                  <span className="text-amber-900 font-bold">Iss: {b.issuedKg.toLocaleString()} kg</span>
-                  <span className="text-slate-400">|</span>
-                  <span className={`font-bold ${b.leftKg <= 0 ? 'text-rose-800' : 'text-emerald-900'}`}>
-                    Left: {b.leftKg.toLocaleString()} kg
-                  </span>
+                  {/* Card Header: Flock + Feed Balance */}
+                  <div
+                    className={`px-2.5 py-1.5 border-b flex items-center justify-between gap-2 text-[11px] ${
+                      isSelected
+                        ? 'bg-emerald-50/90 border-emerald-200'
+                        : 'bg-slate-50/90 border-slate-200/80'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="font-extrabold text-slate-950 text-xs">
+                        🐥 {b.label}
+                      </span>
+                      {b.ageText && b.ageText !== '—' && (
+                        <span className="px-1.5 py-0.2 rounded bg-teal-50 border border-teal-200 text-teal-800 text-[10px] font-bold">
+                          {b.ageText}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1.5 text-[10px] font-bold shrink-0">
+                      <span className="text-blue-800">Made {b.producedKg.toLocaleString()}</span>
+                      <span className="text-slate-300">·</span>
+                      <span className="text-amber-800">Fed {b.issuedKg.toLocaleString()}</span>
+                      {b.maleIssuedKg > 0 && (
+                        <>
+                          <span className="text-slate-300">·</span>
+                          <span className="text-sky-800" title="Shared Male Feed fed to this flock">
+                            ♂ {b.maleIssuedKg.toLocaleString()}
+                          </span>
+                        </>
+                      )}
+                      <span
+                        className={`px-1.5 py-0.5 rounded-md border ${
+                          isLowLeft
+                            ? 'bg-rose-50 border-rose-200 text-rose-800'
+                            : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                        }`}
+                      >
+                        Left {b.leftKg.toLocaleString()} kg
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* 3 Clean Aligned Stat Columns */}
+                  <div className="grid grid-cols-3 divide-x divide-slate-200/80 py-1.5 text-center">
+                    <div className="px-2">
+                      <p className="text-[9px] font-bold text-slate-500 uppercase tracking-wider">
+                        Placed
+                      </p>
+                      <p className="text-xs font-extrabold text-slate-950 mt-0.5">
+                        {b.placedBirds.toLocaleString()}
+                      </p>
+                      <p className="text-[9px] text-slate-500 font-medium">
+                        {b.placedF.toLocaleString()}F · {b.placedM.toLocaleString()}M
+                      </p>
+                    </div>
+
+                    <div className="px-2">
+                      <p className="text-[9px] font-bold text-rose-700 uppercase tracking-wider">
+                        Cum Mort ({b.cumMortPct}%)
+                      </p>
+                      <p className="text-xs font-extrabold text-rose-800 mt-0.5">
+                        {b.cumMortTotal.toLocaleString()}
+                      </p>
+                      <p className="text-[9px] text-slate-500 font-medium">
+                        {b.cumMortF.toLocaleString()}F · {b.cumMortM.toLocaleString()}M
+                      </p>
+                    </div>
+
+                    <div className="px-2">
+                      <p className="text-[9px] font-bold text-emerald-700 uppercase tracking-wider">
+                        Live Now
+                      </p>
+                      <p className="text-xs font-extrabold text-emerald-800 mt-0.5">
+                        {b.liveBirds.toLocaleString()}
+                      </p>
+                      <p className="text-[9px] text-slate-500 font-medium">
+                        {b.liveF.toLocaleString()}F · {b.liveM.toLocaleString()}M
+                      </p>
+                    </div>
+                  </div>
                 </button>
               );
             })}
 
-            {feedStockSummary.isFlockScoped && (
-              <button
-                type="button"
-                onClick={() => setFilterFlockId('All')}
-                className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-bold text-slate-700 cursor-pointer"
-              >
-                All Flocks
-              </button>
+            {/* Farm Total Card when >= 2 active flocks exist */}
+            {feedStockSummary.flockWisePools.length >= 2 && (() => {
+              const totPlaced = eligibleFlocks.reduce((s, fl) => s + (Number(fl.totalBirds) || 0), 0);
+              const totPlacedF = eligibleFlocks.reduce((s, fl) => s + (Number(fl.totalFemaleBirds) || 0), 0);
+              const totPlacedM = eligibleFlocks.reduce((s, fl) => s + (Number(fl.totalMaleBirds) || 0), 0);
+              const totMort = eligibleFlocks.reduce((s, fl) => s + (Number(fl.cumulativeMortalityTotal) || 0), 0);
+              const totMortF = eligibleFlocks.reduce((s, fl) => s + (Number(fl.cumulativeMortalityFemale) || 0), 0);
+              const totMortM = eligibleFlocks.reduce((s, fl) => s + (Number(fl.cumulativeMortalityMale) || 0), 0);
+              const totLive = eligibleFlocks.reduce((s, fl) => s + (Number(fl.liveTotalBirds) || 0), 0);
+              const totLiveF = eligibleFlocks.reduce((s, fl) => s + (Number(fl.liveFemaleBirds) || 0), 0);
+              const totLiveM = eligibleFlocks.reduce((s, fl) => s + (Number(fl.liveMaleBirds) || 0), 0);
+              const totMortPct =
+                totPlaced > 0 && totMort > 0 ? Number(((totMort * 100) / totPlaced).toFixed(2)) : 0;
+
+              return (
+                <button
+                  type="button"
+                  onClick={() => setFilterFlockId('All')}
+                  title="Show all flocks"
+                  className={`rounded-xl border overflow-hidden text-left tabular-nums transition cursor-pointer bg-white shadow-2xs ${
+                    filterFlockId === 'All'
+                      ? 'border-slate-300'
+                      : 'border-amber-300 hover:border-emerald-400'
+                  }`}
+                >
+                  <div className="px-2.5 py-1.5 border-b border-slate-200/80 bg-slate-100/80 flex items-center justify-between gap-2 text-[11px]">
+                    <span className="font-extrabold text-slate-900 text-xs">
+                      🏢 {selectedFarm} Total ({eligibleFlocks.length} Flocks)
+                    </span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded-md border text-[10px] font-bold ${
+                        filterFlockId === 'All'
+                          ? 'bg-white border-slate-300 text-slate-700'
+                          : 'bg-emerald-600 border-emerald-600 text-white'
+                      }`}
+                    >
+                      {filterFlockId === 'All' ? `Feed Left ${feedStockSummary.balanceKg.toLocaleString()} kg` : 'Show All'}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-3 divide-x divide-slate-200/80 py-1.5 text-center">
+                    <div className="px-2">
+                      <p className="text-[9px] font-bold text-slate-500 uppercase tracking-wider">
+                        Total Placed
+                      </p>
+                      <p className="text-xs font-extrabold text-slate-950 mt-0.5">
+                        {totPlaced.toLocaleString()}
+                      </p>
+                      <p className="text-[9px] text-slate-500 font-medium">
+                        {totPlacedF.toLocaleString()}F · {totPlacedM.toLocaleString()}M
+                      </p>
+                    </div>
+
+                    <div className="px-2">
+                      <p className="text-[9px] font-bold text-rose-700 uppercase tracking-wider">
+                        Cum Mort ({totMortPct}%)
+                      </p>
+                      <p className="text-xs font-extrabold text-rose-800 mt-0.5">
+                        {totMort.toLocaleString()}
+                      </p>
+                      <p className="text-[9px] text-slate-500 font-medium">
+                        {totMortF.toLocaleString()}F · {totMortM.toLocaleString()}M
+                      </p>
+                    </div>
+
+                    <div className="px-2">
+                      <p className="text-[9px] font-bold text-emerald-700 uppercase tracking-wider">
+                        Live Birds
+                      </p>
+                      <p className="text-xs font-extrabold text-emerald-800 mt-0.5">
+                        {totLive.toLocaleString()}
+                      </p>
+                      <p className="text-[9px] text-slate-500 font-medium">
+                        {totLiveF.toLocaleString()}F · {totLiveM.toLocaleString()}M
+                      </p>
+                    </div>
+                  </div>
+                </button>
+              );
+            })()}
+            {/* Shared Male Feed Strip (cleanly shown once when present) */}
+            {(feedStockSummary.unassignedFeeds || []).length > 0 && (
+              <div className="col-span-full flex flex-wrap items-center gap-2 pt-0.5">
+                {feedStockSummary.unassignedFeeds.map((uf) => (
+                  <div
+                    key={uf.formulationId}
+                    className="inline-flex flex-wrap items-center gap-2 px-3 py-1 rounded-lg border border-sky-200 bg-sky-50/70 text-[11px] font-bold tabular-nums"
+                  >
+                    <span className="text-sky-950">♂ {uf.feedName} (Shared)</span>
+                    <span className="text-slate-300">|</span>
+                    <span className="text-blue-800">Made {uf.producedKg.toLocaleString()} kg</span>
+                    <span className="text-slate-300">·</span>
+                    <span className="text-amber-800">Fed {uf.issuedKg.toLocaleString()} kg</span>
+                    <span className="px-1.5 py-0.2 rounded bg-white border border-sky-300 text-sky-900">
+                      Left {uf.leftKg.toLocaleString()} kg
+                    </span>
+                  </div>
+                ))}
+              </div>
             )}
           </div>
         )}
       </div>
 
-      {/* Flock & Shed Feed / Mortality Register (Mobile Cards + Desktop Excel Table) */}
+      {/* Flock & Shed Feed / Mortality Register (Unified Desktop Excel Table on All Screens) */}
       <div
         ref={reportTableRef}
-        className="bg-white rounded-xl border-2 border-slate-400 shadow-xs overflow-visible"
+        className="bg-white rounded-xl border-2 border-slate-400 shadow-xs overflow-x-auto"
       >
-        {/* A. Mobile Responsive Cards (Zero horizontal scrolling) */}
-        <div className="md:hidden divide-y divide-slate-200">
-          {loadingEntries ? (
-            <div className="p-6 text-center text-xs text-slate-500">
-              Loading Flock &amp; Mortality register...
-            </div>
-          ) : filteredRows.length === 0 ? (
-            <div className="p-6 text-center text-xs text-slate-500 leading-relaxed">
-              No entries found for <strong>{selectedFarm} Farm</strong>.<br />
-              Tap <strong className="text-emerald-700">+ Add Entry</strong> above to record today&apos;s feed &amp; mortality.
-            </div>
-          ) : (
-            <>
-              {filteredRows.map((r) => (
-                <div
-                  key={`m-${r.rowKey}`}
-                  className={`p-3 space-y-2 ${r.isCancelled ? 'bg-rose-50/40 opacity-65' : 'bg-white'}`}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="font-bold text-xs text-slate-900">{r.flockLabel}</span>
-                        {r.ageLabel !== '—' && (
-                          <span className="px-1.5 py-0.5 rounded bg-teal-50 border border-teal-200 text-teal-800 text-[9px] font-bold">
-                            {r.ageLabel}
-                          </span>
-                        )}
-                        <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-bold">
-                          {r.shedName}
-                        </span>
-                        {r.mortPct >= 0.25 && (
-                          <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 text-[9px] font-bold">
-                            Mort {r.mortPct}%
-                          </span>
-                        )}
-                        {r.isCancelled && (
-                          <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[9px] font-bold">
-                            CANCELLED
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-[11px] tabular-nums text-slate-500 mt-0.5">
-                        {formatDateDDMMYYYY(r.entryDate)} · By {r.recordedByName}
-                      </p>
-                    </div>
-
-                    {canManage && !r.isCancelled && r.isFirstInEntry && (
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenEditModal(r.entry)}
-                          className="text-[10px] font-semibold text-blue-700 hover:text-blue-900 px-2 py-0.5 rounded border border-blue-200 bg-blue-50 cursor-pointer"
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          disabled={cancellingId === r.entry._id}
-                          onClick={() => handleCancelEntry(r.entry)}
-                          className="text-[10px] font-semibold text-rose-600 hover:text-rose-800 px-2 py-0.5 rounded border border-rose-200 bg-rose-50 cursor-pointer disabled:opacity-50"
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2 text-[11px] bg-blue-50/70 border border-blue-200/80 rounded-lg px-2.5 py-1.5">
-                    <span className="font-medium text-slate-700 truncate">{r.feedName}</span>
-                    <div className="flex items-center gap-1.5 shrink-0 tabular-nums font-semibold">
-                      <span className="text-blue-800">
-                        {r.feedQtyKg > 0 ? `${r.feedQtyKg.toLocaleString()} kg` : '0 kg'}
-                        {r.maleFeedQtyKg > 0 ? ` (${r.primaryFeedQtyKg}F+${r.maleFeedQtyKg}M)` : ''}
-                      </span>
-                      {r.avgFeedPerBirdGm > 0 && (
-                        <span className="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 text-[10px]">
-                          {r.avgFeedPerBirdGm} gm/bird
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-4 gap-1.5 text-center bg-slate-50 border border-slate-200/80 rounded-lg p-1.5">
-                    <div>
-                      <div className="text-[9px] font-semibold text-slate-500 uppercase">Mort F</div>
-                      <div className="text-xs tabular-nums font-semibold text-rose-700">{r.femaleMortality}</div>
-                    </div>
-                    <div>
-                      <div className="text-[9px] font-semibold text-slate-500 uppercase">Mort M</div>
-                      <div className="text-xs tabular-nums font-semibold text-rose-700">{r.maleMortality}</div>
-                    </div>
-                    <div>
-                      <div className="text-[9px] font-semibold text-slate-500 uppercase">Total Mort</div>
-                      <div className="text-xs tabular-nums font-semibold text-rose-800">{r.totalMortality}</div>
-                    </div>
-                    <div>
-                      <div className="text-[9px] font-semibold text-slate-500 uppercase">Live Birds</div>
-                      <div className="text-xs tabular-nums font-semibold text-emerald-800">
-                        {r.liveBirdsAfter.toLocaleString()}
-                      </div>
-                      {(r.liveFemaleAfter > 0 || r.liveMaleAfter > 0) && (
-                        <div className="text-[9px] tabular-nums text-slate-500">
-                          {r.liveFemaleAfter.toLocaleString()}F | {r.liveMaleAfter.toLocaleString()}M
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              ))}
-
-              {/* Mobile Active Totals Card */}
-              <div className="p-2.5 bg-emerald-50/80 border-t-2 border-slate-300 flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold">
-                <span className="text-slate-800 uppercase text-[10px]">Total (Active):</span>
-                <div className="flex items-center gap-2.5 tabular-nums">
-                  <span className="text-blue-900">{excelTotals.feedKg.toLocaleString()} kg</span>
-                  {excelTotals.showFooterAvg && (
-                    <span className="text-indigo-800">Avg: {excelTotals.avgFeedGm} gm/bird</span>
-                  )}
-                  <span className="text-rose-800">
-                    Mort: {excelTotals.mortTotal.toLocaleString()} ({excelTotals.mortF}F | {excelTotals.mortM}M)
-                  </span>
-                </div>
-              </div>
-            </>
-          )}
-        </div>
-
-        {/* B. Desktop Excel-Style Register Table */}
-        <div className="hidden md:block overflow-visible">
         <table className="w-full text-center border-collapse text-xs font-sans">
           <thead>
             <tr className="bg-slate-100 border-b-2 border-slate-500 text-[11px] font-bold text-slate-800 uppercase tracking-wide">
@@ -1686,7 +1877,6 @@ export default function FeedFlockMortalityTab({
             </tfoot>
           )}
         </table>
-        </div>
       </div>
 
       {/* Add / Edit Daily Flock Feed & Mortality Modal */}
@@ -1696,24 +1886,24 @@ export default function FeedFlockMortalityTab({
             setIsEntryModalOpen(false);
             setEditingEntry(null);
           }}
-          className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-black/60 backdrop-blur-xs overflow-y-auto cursor-pointer"
+          className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-3 bg-black/60 backdrop-blur-xs overflow-y-auto cursor-pointer"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white w-full max-w-2xl rounded-2xl shadow-2xl border border-slate-200 overflow-hidden max-h-[92vh] flex flex-col cursor-default"
+            className="bg-white w-full max-w-3xl rounded-2xl shadow-2xl border border-slate-200 overflow-hidden max-h-[96vh] flex flex-col cursor-default"
           >
-            <div className={`px-4 py-2.5 text-white flex justify-between items-center shrink-0 ${editingEntry ? 'bg-blue-700' : 'bg-emerald-600'}`}>
+            <div className={`px-3.5 py-2 text-white flex justify-between items-center shrink-0 ${editingEntry ? 'bg-blue-700' : 'bg-emerald-600'}`}>
               <div className="flex items-center gap-2">
                 <span className="text-base">{editingEntry ? '✏️' : '🏠'}</span>
-                <div>
+                <div className="flex items-center gap-2 flex-wrap">
                   <h3 className="text-xs sm:text-sm font-bold leading-tight">
                     {editingEntry
                       ? `Edit Entry · ${editingEntry.entryNumber}`
                       : 'Daily Feed & Mortality Entry'}
                   </h3>
-                  <p className={`text-[10px] ${editingEntry ? 'text-blue-100' : 'text-emerald-100'}`}>
-                    🏡 {selectedFarm} Farm · {editingEntry ? 'Updating feed stock, flock live birds & timeline safely' : 'Enter shed feed & today\'s mortality'}
-                  </p>
+                  <span className={`text-[10px] ${editingEntry ? 'text-blue-100' : 'text-emerald-100'}`}>
+                    · 🏡 {selectedFarm} Farm
+                  </span>
                 </div>
               </div>
               <button
@@ -1722,29 +1912,29 @@ export default function FeedFlockMortalityTab({
                   setIsEntryModalOpen(false);
                   setEditingEntry(null);
                 }}
-                className="text-white/80 hover:text-white text-base font-bold p-1 cursor-pointer"
+                className="text-white/80 hover:text-white text-base font-bold p-0.5 cursor-pointer"
               >
                 ✕
               </button>
             </div>
 
             <form onSubmit={handleSubmitEntry} className="flex-1 min-h-0 flex flex-col overflow-hidden">
-              <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 space-y-3">
+              <div className="flex-1 min-h-0 overflow-y-auto p-2.5 sm:px-3.5 sm:py-2.5 space-y-2">
                 {modalError && (
-                  <div className="p-2.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-lg text-xs font-semibold">
+                  <div className="p-2 bg-rose-50 border border-rose-200 text-rose-800 rounded-lg text-xs font-semibold">
                     ⚠ {modalError}
                   </div>
                 )}
 
                 {/* Quick Flock Selector + Date */}
-                <div className="bg-slate-50/80 p-2.5 rounded-xl border border-slate-200/80 space-y-2">
-                  <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
-                    <div className="flex-1 min-w-0">
-                      <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
-                        1. {editingEntry ? 'Flock (Locked)' : <>Choose Flock <span className="text-rose-500">*</span></>}
-                      </label>
+                <div className="bg-slate-50/80 px-2.5 py-1.5 rounded-xl border border-slate-200/80">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
+                    <div className="flex items-center gap-1.5 flex-wrap flex-1 min-w-0">
+                      <span className="text-[10px] font-bold text-slate-600 uppercase mr-0.5 shrink-0">
+                        {editingEntry ? 'Flock:' : 'Flock:'}
+                      </span>
                       {editingEntry ? (
-                        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold border border-blue-200 bg-blue-50 text-blue-900">
+                        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold border border-blue-200 bg-blue-50 text-blue-900">
                           <span>🐔 {selectedFlock?.flockName || editingEntry.flockName || editingEntry.flockCode}</span>
                           <span className="text-[10px] text-blue-700 font-medium">
                             ({editingEntry.entryNumber})
@@ -1753,7 +1943,31 @@ export default function FeedFlockMortalityTab({
                       ) : eligibleFlocks.length === 0 ? (
                         <p className="text-xs text-slate-500">No active flocks in {selectedFarm}</p>
                       ) : eligibleFlocks.length <= 5 ? (
-                        <div className="flex flex-wrap gap-1.5">
+                        <div className="flex flex-wrap gap-1">
+                          {eligibleFlocks.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => setSelectedFlockId('ALL')}
+                              className={`px-2 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer flex items-center gap-1 ${
+                                selectedFlockId === 'ALL'
+                                  ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                              }`}
+                            >
+                              <span>📋 All Flocks</span>
+                              <span
+                                className={`text-[10px] font-mono ${
+                                  selectedFlockId === 'ALL' ? 'text-emerald-100' : 'text-slate-500'
+                                }`}
+                              >
+                                (
+                                {eligibleFlocks
+                                  .reduce((s, fl) => s + (Number(fl.liveTotalBirds) || 0), 0)
+                                  .toLocaleString()}
+                                )
+                              </span>
+                            </button>
+                          )}
                           {eligibleFlocks.map((fl) => {
                             const isSelected = String(fl._id) === String(selectedFlockId);
                             return (
@@ -1761,7 +1975,7 @@ export default function FeedFlockMortalityTab({
                                 key={fl._id}
                                 type="button"
                                 onClick={() => setSelectedFlockId(fl._id)}
-                                className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer flex items-center gap-1.5 ${
+                                className={`px-2 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer flex items-center gap-1 ${
                                   isSelected
                                     ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
                                     : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
@@ -1783,8 +1997,11 @@ export default function FeedFlockMortalityTab({
                         <select
                           value={selectedFlockId}
                           onChange={(e) => setSelectedFlockId(e.target.value)}
-                          className="w-full h-8 px-2.5 border border-slate-300 rounded-lg text-xs font-bold text-slate-800 bg-white"
+                          className="h-7 px-2 border border-slate-300 rounded-lg text-xs font-bold text-slate-800 bg-white"
                         >
+                          <option value="ALL">
+                            📋 All Flocks ({eligibleFlocks.length} Active)
+                          </option>
                           {eligibleFlocks.map((fl) => (
                             <option key={fl._id} value={fl._id}>
                               {fl.code} · {fl.flockName} ({Number(fl.liveTotalBirds || 0).toLocaleString()} live)
@@ -1794,10 +2011,8 @@ export default function FeedFlockMortalityTab({
                       )}
                     </div>
 
-                    <div className="w-full sm:w-36 shrink-0">
-                      <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
-                        Date <span className="text-rose-500">*</span>
-                      </label>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="text-[10px] font-bold text-slate-600 uppercase">Date:</span>
                       <input
                         type="date"
                         required
@@ -1806,340 +2021,257 @@ export default function FeedFlockMortalityTab({
                         value={entryDate}
                         onClick={(e) => e.currentTarget.showPicker?.()}
                         onChange={(e) => setEntryDate(e.target.value)}
-                        className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 bg-white cursor-pointer"
+                        className="h-7 px-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 bg-white cursor-pointer"
                       />
                     </div>
                   </div>
                 </div>
 
-                {!selectedFlock ? (
+                {displayedFlocks.length === 0 ? (
                   <div className="p-6 text-center text-xs text-slate-500 border border-dashed border-slate-300 rounded-xl">
                     No active flocks assigned to {selectedFarm} Farm.
                   </div>
                 ) : selectedFlockTargets.length === 0 ? (
                   <div className="p-6 text-center text-xs text-slate-500 border border-dashed border-slate-300 rounded-xl">
-                    No live birds or sheds available for this flock.
+                    No live birds or sheds available for selected flocks.
                   </div>
                 ) : (
                   <>
-                    {/* Shared Auto-Selected Feed Pool Summary (Shown ONCE for the whole flock) */}
+                    {/* Compact Horizontal Feed Stock Strip */}
                     {modalAvailableFeeds.length > 0 && (
-                      <div className="space-y-1.5">
-                        {singlePrimaryStock ? (
-                          renderFeedPoolBanner(singlePrimaryStock, false, feedMatch.primaryReason)
-                        ) : primaryFeedsList.length === 0 ? (
-                          <div className="px-3 py-2 rounded-xl border border-amber-200 bg-amber-50/70 text-xs font-semibold text-amber-800">
-                            🥣 No prepared feed in stock for {selectedFlock.flockName} yet (mortality-only entry allowed).
+                      <div className="space-y-1">
+                        <div
+                          className={`grid gap-1.5 ${
+                            sharedFeedBanners.banners.length >= 3
+                              ? 'grid-cols-1 sm:grid-cols-3'
+                              : sharedFeedBanners.banners.length === 2
+                                ? 'grid-cols-1 sm:grid-cols-2'
+                                : 'grid-cols-1'
+                          }`}
+                        >
+                          {sharedFeedBanners.banners.map((b) => (
+                            <div key={b.key}>
+                              {renderFeedPoolBanner(b.stockObj, b.isMale, b.ageWeeks, b.reasonText)}
+                            </div>
+                          ))}
+                        </div>
+                        {sharedFeedBanners.emptyFlockWarnings.length > 0 && (
+                          <div className="px-2.5 py-1 rounded-lg border border-amber-200 bg-amber-50/70 text-[10px] font-semibold text-amber-800">
+                            🥣 No prepared feed in stock for {sharedFeedBanners.emptyFlockWarnings.join(', ')} yet (mortality-only OK).
                           </div>
-                        ) : null}
-
-                        {singleMaleStock &&
-                          renderFeedPoolBanner(singleMaleStock, true, feedMatch.maleReason)}
+                        )}
                       </div>
                     )}
 
                     {modalSummary.shortages.length > 0 && (
-                      <div className="p-2 bg-rose-50 border border-rose-200 rounded-lg text-xs font-semibold text-rose-800">
+                      <div className="px-2.5 py-1.5 bg-rose-50 border border-rose-200 rounded-lg text-[11px] font-semibold text-rose-800">
                         ⚠ {modalSummary.shortages.join(' · ')}
                       </div>
                     )}
 
-                    {/* Desktop Entry Table */}
-                    <div className="hidden md:block overflow-hidden border border-slate-200 rounded-xl">
+                    {/* Entry Table (Compact single-view fit across all flocks & sheds) */}
+                    <div className="overflow-x-auto border border-slate-200 rounded-xl">
                       <table className="w-full text-left border-collapse text-xs">
                         <thead className="bg-slate-100 text-[10px] uppercase text-slate-600 border-b border-slate-200">
                           <tr>
-                            <th className="py-2 px-2.5 border-r border-slate-200 whitespace-nowrap">2. Shed &amp; Live</th>
+                            <th className="py-1.5 px-2.5 border-r border-slate-200 whitespace-nowrap">Shed &amp; Live</th>
                             {showPerShedFeedCol && (
-                              <th className="py-2 px-2 border-r border-slate-200 min-w-[175px]">
-                                {feedMatch.needsMaleFeed ? 'Feed Formulation (Female / Male)' : 'Feed Formulation'}
+                              <th className="py-1.5 px-2 border-r border-slate-200 min-w-[165px]">
+                                {anyNeedsMaleFeed ? 'Feed Formulation (F / M)' : 'Feed Formulation'}
                               </th>
                             )}
-                            <th className="py-2 px-2.5 border-r border-slate-200 w-24 min-w-[92px] text-right whitespace-nowrap">
-                              {feedMatch.needsMaleFeed && maleFeedsList.length > 0 ? 'Feed (F / M kg)' : 'Feed (kg)'}
+                            <th className="py-1.5 px-2 border-r border-slate-200 w-24 text-center whitespace-nowrap">
+                              {anyNeedsMaleFeed ? 'Feed F (kg)' : 'Feed (kg)'}
                             </th>
-                            <th className="py-2 px-1.5 border-r border-slate-200 w-16 text-center whitespace-nowrap">Mort F</th>
-                            <th className="py-2 px-1.5 border-r border-slate-200 w-16 text-center whitespace-nowrap">Mort M</th>
-                            <th className="py-2 px-2.5 w-24 text-right whitespace-nowrap">After Entry</th>
+                            {anyNeedsMaleFeed && (
+                              <th className="py-1.5 px-2 border-r border-slate-200 w-24 text-center whitespace-nowrap">
+                                Feed M (kg)
+                              </th>
+                            )}
+                            <th className="py-1.5 px-1.5 border-r border-slate-200 w-16 text-center whitespace-nowrap">Mort F</th>
+                            <th className="py-1.5 px-1.5 border-r border-slate-200 w-16 text-center whitespace-nowrap">Mort M</th>
+                            <th className="py-1.5 px-2.5 w-24 text-right whitespace-nowrap">After Entry</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-200">
-                          {selectedFlockTargets.map((t) => {
-                            const sid = t.key;
-                            const row = shedRows[sid] || {};
-                            const stats = modalSummary.rowStats[sid] || {
-                              afterF: t.liveF,
-                              afterM: t.liveM,
-                              afterTotal: t.liveF + t.liveM,
-                            };
+                          {flockGroups.map((g) => {
+                            const fm = g.feedMatch;
+                            const hasPrimary = (fm.allowedPrimaryFeeds || []).length > 0;
+                            const hasSeparateMale =
+                              fm.needsMaleFeed && (fm.allowedMaleFeeds || []).length > 0;
+                            const colSpanCount =
+                              5 + (showPerShedFeedCol ? 1 : 0) + (anyNeedsMaleFeed ? 1 : 0);
 
                             return (
-                              <tr key={sid} className={stats.hasError ? 'bg-rose-50/40' : ''}>
-                                <td className="py-2 px-2.5 border-r border-slate-200 align-top whitespace-nowrap">
-                                  <p className="font-bold text-slate-900">{t.shedName}</p>
-                                  <p className="text-[10px] font-mono text-slate-500">
-                                    <span className="text-pink-700">{t.liveF.toLocaleString()}F</span> ·{' '}
-                                    <span className="text-sky-700">{t.liveM.toLocaleString()}M</span>
-                                  </p>
-                                </td>
-                                {showPerShedFeedCol && (
-                                  <td className="py-2 px-2 border-r border-slate-200 space-y-1.5 align-top max-w-[240px]">
-                                    {renderFeedPicker(sid, row, false)}
-                                    {feedMatch.needsMaleFeed && maleFeedsList.length > 0 && (
-                                      renderFeedPicker(sid, row, true)
-                                    )}
-                                  </td>
-                                )}
-                                <td className="py-2 px-2.5 border-r border-slate-200 space-y-1.5 align-top">
-                                  <input
-                                    type="number"
-                                    step="any"
-                                    min="0"
-                                    disabled={primaryFeedsList.length === 0}
-                                    placeholder={feedMatch.needsMaleFeed ? 'Female kg' : '0'}
-                                    value={row.feedQtyKg ?? ''}
-                                    onChange={(e) => updateShedRow(sid, 'feedQtyKg', e.target.value)}
-                                    className="w-full min-w-[74px] h-8 px-2 border border-slate-300 rounded-lg text-xs font-bold text-right disabled:bg-slate-100 disabled:text-slate-400 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                                  />
-                                  {feedMatch.needsMaleFeed && maleFeedsList.length > 0 && (
-                                    <input
-                                      type="number"
-                                      step="any"
-                                      min="0"
-                                      placeholder="Male kg"
-                                      value={row.maleFeedQtyKg ?? ''}
-                                      onChange={(e) => updateShedRow(sid, 'maleFeedQtyKg', e.target.value)}
-                                      className="w-full min-w-[74px] h-7 px-2 border border-sky-200 bg-sky-50/60 rounded-lg text-[11px] font-bold text-right text-sky-900 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                                    />
-                                  )}
-                                  {stats.avgGm > 0 && (
-                                    <p className="text-[10px] font-mono font-bold text-indigo-700 text-right">
-                                      ~{stats.avgGm} gm/bird
-                                      {(stats.femaleAvgGm > 0 || stats.maleAvgGm > 0) && (
-                                        <span className="block text-[9px] text-slate-500 font-normal">
-                                          {stats.femaleAvgGm > 0 ? `${stats.femaleAvgGm}F` : ''}{stats.femaleAvgGm > 0 && stats.maleAvgGm > 0 ? ' · ' : ''}{stats.maleAvgGm > 0 ? `${stats.maleAvgGm}M` : ''}
+                              <Fragment key={g.flockId}>
+                                {flockGroups.length > 1 && (
+                                  <tr className="bg-emerald-50/80 border-t border-slate-300">
+                                    <td colSpan={colSpanCount} className="py-1 px-2.5">
+                                      <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-emerald-950">
+                                        <span>
+                                          🐔 {g.flock.flockName || g.flock.code}{' '}
+                                          <span className="text-teal-700 font-semibold">
+                                            ({Math.floor(fm.ageWeeks)}w)
+                                          </span>
                                         </span>
+                                        <span className="font-mono text-[10px] text-emerald-800">
+                                          Live: {Number(g.flock.liveTotalBirds || 0).toLocaleString()}
+                                        </span>
+                                      </div>
+                                    </td>
+                                  </tr>
+                                )}
+                                {g.targets.map((t) => {
+                                  const sid = t.key;
+                                  const row = shedRows[sid] || {};
+                                  const stats = modalSummary.rowStats[sid] || {
+                                    afterF: t.liveF,
+                                    afterM: t.liveM,
+                                    afterTotal: t.liveF + t.liveM,
+                                  };
+
+                                  return (
+                                    <tr key={sid} className={stats.hasError ? 'bg-rose-50/40' : ''}>
+                                      <td className="py-1 px-2.5 border-r border-slate-200 align-middle whitespace-nowrap leading-tight">
+                                        <p className="font-bold text-slate-900 text-xs">{t.shedName}</p>
+                                        <p className="text-[10px] font-mono text-slate-500">
+                                          <span className="text-pink-700">{t.liveF.toLocaleString()}F</span> ·{' '}
+                                          <span className="text-sky-700">{t.liveM.toLocaleString()}M</span>
+                                        </p>
+                                      </td>
+                                      {showPerShedFeedCol && (
+                                        <td className="py-1 px-2 border-r border-slate-200 space-y-1 align-middle max-w-[230px]">
+                                          {renderFeedPicker(sid, row, g.flock, false)}
+                                          {hasSeparateMale && renderFeedPicker(sid, row, g.flock, true)}
+                                        </td>
                                       )}
-                                    </p>
-                                  )}
-                                </td>
-                                <td className="py-2 px-1.5 border-r border-slate-200 align-top">
-                                  <input
-                                    type="number"
-                                    step="1"
-                                    min="0"
-                                    max={t.liveF}
-                                    placeholder="0"
-                                    value={row.femaleMortality ?? ''}
-                                    onChange={(e) => updateShedRow(sid, 'femaleMortality', e.target.value)}
-                                    className="w-full h-8 px-1 border border-slate-300 rounded-lg text-xs font-bold text-center text-rose-700 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                                  />
-                                </td>
-                                <td className="py-2 px-1.5 border-r border-slate-200 align-top">
-                                  <input
-                                    type="number"
-                                    step="1"
-                                    min="0"
-                                    max={t.liveM}
-                                    placeholder="0"
-                                    value={row.maleMortality ?? ''}
-                                    onChange={(e) => updateShedRow(sid, 'maleMortality', e.target.value)}
-                                    className="w-full h-8 px-1 border border-slate-300 rounded-lg text-xs font-bold text-center text-rose-700 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                                  />
-                                </td>
-                                <td className="py-2 px-2 text-right font-mono align-top whitespace-nowrap">
-                                  <p className="font-bold text-emerald-800">
-                                    {stats.afterTotal.toLocaleString()}
-                                  </p>
-                                  <p className="text-[10px] text-slate-500">
-                                    <span className="text-pink-700">{stats.afterF.toLocaleString()}F</span>
-                                    {' | '}
-                                    <span className="text-sky-700">{stats.afterM.toLocaleString()}M</span>
-                                  </p>
-                                </td>
-                              </tr>
+                                      <td className="py-1 px-2 border-r border-slate-200 align-middle">
+                                        <input
+                                          type="number"
+                                          step="any"
+                                          min="0"
+                                          disabled={!hasPrimary}
+                                          placeholder="0"
+                                          value={row.feedQtyKg ?? ''}
+                                          onChange={(e) => updateShedRow(sid, 'feedQtyKg', e.target.value)}
+                                          className="w-full h-7 px-2 border border-slate-300 rounded-md text-xs font-bold text-center disabled:bg-slate-100 disabled:text-slate-400 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                        />
+                                        {(!hasSeparateMale ? stats.avgGm > 0 : stats.femaleAvgGm > 0) && (
+                                          <p className="text-[9px] font-mono font-bold text-indigo-700 text-center leading-none mt-0.5">
+                                            ~{!hasSeparateMale ? stats.avgGm : stats.femaleAvgGm} gm
+                                          </p>
+                                        )}
+                                      </td>
+                                      {anyNeedsMaleFeed && (
+                                        <td className="py-1 px-2 border-r border-slate-200 align-middle text-center">
+                                          {hasSeparateMale ? (
+                                            <>
+                                              <input
+                                                type="number"
+                                                step="any"
+                                                min="0"
+                                                placeholder="0"
+                                                value={row.maleFeedQtyKg ?? ''}
+                                                onChange={(e) => updateShedRow(sid, 'maleFeedQtyKg', e.target.value)}
+                                                className="w-full h-7 px-2 border border-sky-200 bg-sky-50/50 rounded-md text-xs font-bold text-center text-sky-900 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                              />
+                                              {stats.maleAvgGm > 0 && (
+                                                <p className="text-[9px] font-mono font-bold text-sky-700 text-center leading-none mt-0.5">
+                                                  ~{stats.maleAvgGm} gm
+                                                </p>
+                                              )}
+                                            </>
+                                          ) : (
+                                            <span className="text-slate-300 font-semibold">—</span>
+                                          )}
+                                        </td>
+                                      )}
+                                      <td className="py-1 px-1.5 border-r border-slate-200 align-middle">
+                                        <input
+                                          type="number"
+                                          step="1"
+                                          min="0"
+                                          max={t.liveF}
+                                          placeholder="0"
+                                          value={row.femaleMortality ?? ''}
+                                          onChange={(e) => updateShedRow(sid, 'femaleMortality', e.target.value)}
+                                          className="w-full h-7 px-1 border border-slate-300 rounded-md text-xs font-bold text-center text-rose-700 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                        />
+                                      </td>
+                                      <td className="py-1 px-1.5 border-r border-slate-200 align-middle">
+                                        <input
+                                          type="number"
+                                          step="1"
+                                          min="0"
+                                          max={t.liveM}
+                                          placeholder="0"
+                                          value={row.maleMortality ?? ''}
+                                          onChange={(e) => updateShedRow(sid, 'maleMortality', e.target.value)}
+                                          className="w-full h-7 px-1 border border-slate-300 rounded-md text-xs font-bold text-center text-rose-700 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                        />
+                                      </td>
+                                      <td className="py-1 px-2.5 text-right font-mono align-middle whitespace-nowrap leading-tight">
+                                        <p className="font-bold text-emerald-800 text-xs">
+                                          {stats.afterTotal.toLocaleString()}
+                                        </p>
+                                        <p className="text-[10px] text-slate-500">
+                                          <span className="text-pink-700">{stats.afterF.toLocaleString()}F</span>
+                                          {' | '}
+                                          <span className="text-sky-700">{stats.afterM.toLocaleString()}M</span>
+                                        </p>
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </Fragment>
                             );
                           })}
                         </tbody>
                       </table>
                     </div>
-
-                    {/* Mobile Shed Entry Cards */}
-                    <div className="md:hidden space-y-2">
-                      {selectedFlockTargets.map((t) => {
-                        const sid = t.key;
-                        const row = shedRows[sid] || {};
-                        const stats = modalSummary.rowStats[sid] || {
-                          afterF: t.liveF,
-                          afterM: t.liveM,
-                          afterTotal: t.liveF + t.liveM,
-                        };
-                        return (
-                          <div
-                            key={sid}
-                            className={`p-2.5 rounded-xl border space-y-2 ${
-                              stats.hasError ? 'border-rose-300 bg-rose-50/40' : 'border-slate-200 bg-white'
-                            }`}
-                          >
-                            <div className="flex items-center justify-between text-xs gap-2">
-                              <span className="font-bold text-slate-900">{t.shedName}</span>
-                              <div className="flex items-center gap-1.5 font-mono text-[10px] font-bold">
-                                {stats.avgGm > 0 && (
-                                  <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
-                                    ~{stats.avgGm} gm/bird
-                                  </span>
-                                )}
-                                <span className="text-emerald-800">
-                                  Live: {t.liveF}F | {t.liveM}M → {stats.afterTotal.toLocaleString()}
-                                </span>
-                              </div>
-                            </div>
-                            <div className="grid grid-cols-12 gap-2 items-end">
-                              {showPerShedFeedCol && (
-                                <div className="col-span-8">
-                                  <label className="block text-[10px] font-bold text-slate-600 uppercase mb-0.5">
-                                    {feedMatch.needsMaleFeed ? 'Female Feed' : 'Feed Formulation'}
-                                  </label>
-                                  {renderFeedPicker(sid, row, false)}
-                                </div>
-                              )}
-                              <div className={showPerShedFeedCol ? 'col-span-4' : 'col-span-12'}>
-                                <label className="block text-[10px] font-bold text-slate-600 uppercase mb-0.5">
-                                  {feedMatch.needsMaleFeed ? 'Female Feed (kg)' : 'Feed (kg)'}
-                                </label>
-                                <input
-                                  type="number"
-                                  step="any"
-                                  min="0"
-                                  disabled={primaryFeedsList.length === 0}
-                                  placeholder="0"
-                                  value={row.feedQtyKg ?? ''}
-                                  onChange={(e) => updateShedRow(sid, 'feedQtyKg', e.target.value)}
-                                  className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-bold text-right disabled:bg-slate-100 disabled:text-slate-400 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                                />
-                              </div>
-                            </div>
-                            {feedMatch.needsMaleFeed && maleFeedsList.length > 0 && (
-                              <div className="grid grid-cols-12 gap-2 items-end">
-                                {showPerShedFeedCol && (
-                                  <div className="col-span-8">
-                                    <label className="block text-[10px] font-bold text-sky-700 uppercase mb-0.5">
-                                      Male Feed (28w+)
-                                    </label>
-                                    {renderFeedPicker(sid, row, true)}
-                                  </div>
-                                )}
-                                <div className={showPerShedFeedCol ? 'col-span-4' : 'col-span-12'}>
-                                  <label className="block text-[10px] font-bold text-sky-700 uppercase mb-0.5">
-                                    Male Feed (kg · 28w+)
-                                  </label>
-                                  <input
-                                    type="number"
-                                    step="any"
-                                    min="0"
-                                    placeholder="0"
-                                    value={row.maleFeedQtyKg ?? ''}
-                                    onChange={(e) => updateShedRow(sid, 'maleFeedQtyKg', e.target.value)}
-                                    className="w-full h-8 px-2 border border-sky-200 bg-sky-50/60 rounded-lg text-xs font-bold text-right text-sky-900 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                                  />
-                                </div>
-                              </div>
-                            )}
-                            <div className="grid grid-cols-3 gap-2 items-end">
-                              <div>
-                                <label className="block text-[10px] font-bold text-rose-700 uppercase mb-0.5">
-                                  Mort F
-                                </label>
-                                <input
-                                  type="number"
-                                  step="1"
-                                  min="0"
-                                  max={t.liveF}
-                                  placeholder="0"
-                                  value={row.femaleMortality ?? ''}
-                                  onChange={(e) => updateShedRow(sid, 'femaleMortality', e.target.value)}
-                                  className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-bold text-center text-rose-700 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                                />
-                              </div>
-                              <div>
-                                <label className="block text-[10px] font-bold text-rose-700 uppercase mb-0.5">
-                                  Mort M
-                                </label>
-                                <input
-                                  type="number"
-                                  step="1"
-                                  min="0"
-                                  max={t.liveM}
-                                  placeholder="0"
-                                  value={row.maleMortality ?? ''}
-                                  onChange={(e) => updateShedRow(sid, 'maleMortality', e.target.value)}
-                                  className="w-full h-8 px-2 border border-slate-300 rounded-lg text-xs font-bold text-center text-rose-700 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                                />
-                              </div>
-                              <div>
-                                <label className="block text-[10px] font-bold text-emerald-700 uppercase mb-0.5">
-                                  Live After
-                                </label>
-                                <input
-                                  type="text"
-                                  readOnly
-                                  value={`${stats.afterF}F | ${stats.afterM}M`}
-                                  className="w-full h-8 px-1.5 border border-emerald-200 bg-emerald-50 text-emerald-800 rounded-lg text-[11px] font-mono font-bold text-center"
-                                />
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                      <div className="flex flex-wrap gap-1.5 font-mono font-bold">
-                        <span className="px-2 py-0.5 rounded bg-blue-50 border border-blue-200 text-blue-900">
-                          Feed: {modalSummary.totalFeedKg.toLocaleString()} kg
-                        </span>
-                        {modalSummary.avgFeedGm > 0 && (
-                          <span className="px-2 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-800">
-                            Avg: {modalSummary.avgFeedGm} gm/bird
-                          </span>
-                        )}
-                        <span className="px-2 py-0.5 rounded bg-rose-50 border border-rose-200 text-rose-800">
-                          Mort: {modalSummary.totalMort} ({modalSummary.totalFemaleMort}F | {modalSummary.totalMaleMort}M)
-                        </span>
-                        <span className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800">
-                          Live After: {modalSummary.liveAfter.toLocaleString()}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <input
-                          type="text"
-                          placeholder="Entered by (opt)"
-                          value={recordedByName}
-                          onChange={(e) => setRecordedByName(e.target.value)}
-                          className="h-8 px-2.5 border border-slate-300 rounded-lg text-xs font-semibold w-36 sm:w-44"
-                        />
-                      </div>
-                    </div>
                   </>
                 )}
               </div>
 
-              <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-200 flex justify-end gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsEntryModalOpen(false);
-                    setEditingEntry(null);
-                  }}
-                  className="px-3.5 py-1.5 border border-slate-300 rounded-lg text-xs font-bold text-slate-700 bg-white hover:bg-slate-100 cursor-pointer whitespace-nowrap"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
+              <div className="px-3.5 py-2 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0 text-[11px]">
+                <div className="flex flex-wrap items-center gap-1.5 font-mono font-bold">
+                  <span className="px-2 py-0.5 rounded bg-blue-50 border border-blue-200 text-blue-900">
+                    Feed: {modalSummary.totalFeedKg.toLocaleString()} kg
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-rose-50 border border-rose-200 text-rose-800">
+                    Mort: {modalSummary.totalMort} ({modalSummary.totalFemaleMort}F | {modalSummary.totalMaleMort}M)
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800">
+                    Live: {modalSummary.liveAfter.toLocaleString()}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2 ml-auto">
+                  <div className="flex items-center gap-1">
+                    <span className="text-[10px] font-bold text-slate-500 uppercase">By:</span>
+                    <input
+                      type="text"
+                      placeholder="Entered by"
+                      value={recordedByName}
+                      onChange={(e) => setRecordedByName(e.target.value)}
+                      className="h-7 px-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 bg-white w-24 sm:w-28 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsEntryModalOpen(false);
+                      setEditingEntry(null);
+                    }}
+                    className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-bold text-slate-700 bg-white hover:bg-slate-100 cursor-pointer whitespace-nowrap"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
                   disabled={
                     submitting ||
-                    !selectedFlock ||
+                    displayedFlocks.length === 0 ||
                     modalSummary.shortages.length > 0 ||
                     (modalSummary.totalFeedKg <= 0 && modalSummary.totalMort <= 0)
                   }
@@ -2154,7 +2286,8 @@ export default function FeedFlockMortalityTab({
                     : editingEntry
                       ? '💾 Update Entry'
                       : '💾 Save Entry'}
-                </button>
+                  </button>
+                </div>
               </div>
             </form>
           </div>

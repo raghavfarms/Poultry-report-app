@@ -31,17 +31,21 @@ async function resolveFarmId(farmInput) {
   return firm?._id || null;
 }
 
-async function getNextFlockEntryNumber() {
-  const last = await DailyFlockShedEntry.findOne({ entryNumber: /^DFS-\d+$/ })
-    .sort({ createdAt: -1 })
+async function getNextFlockEntryNumberStart() {
+  const docs = await DailyFlockShedEntry.find({ entryNumber: /^DFS-\d+$/ })
     .select('entryNumber')
     .lean();
+  let maxNum = 0;
+  for (const d of docs) {
+    const n = parseInt(String(d.entryNumber).replace('DFS-', ''), 10);
+    if (!Number.isNaN(n) && n > maxNum) maxNum = n;
+  }
+  return maxNum + 1;
+}
 
-  if (!last?.entryNumber) return 'DFS-0001';
-
-  const lastNum = parseInt(last.entryNumber.replace('DFS-', ''), 10);
-  const nextNum = (Number.isNaN(lastNum) ? 0 : lastNum) + 1;
-  return `DFS-${String(nextNum).padStart(4, '0')}`;
+async function getNextFlockEntryNumber() {
+  const next = await getNextFlockEntryNumberStart();
+  return `DFS-${String(next).padStart(4, '0')}`;
 }
 
 // Uses shared recomputeFlockTotals from flockController.js
@@ -586,6 +590,264 @@ export async function createDailyFlockShedEntry(req, res) {
     });
   } catch (err) {
     console.error('Error creating daily flock shed entry:', err);
+    return res.status(500).json({ success: false, message: err.message || 'Internal server error' });
+  }
+}
+
+// 1a. BULK CREATE Daily Flock Shed Entries across Multiple Flocks on One Date (Atomic Shared Feed Pool + Rollback Safe)
+// POST /api/feed-med-raw/flock-entries/bulk
+export async function bulkCreateDailyFlockShedEntries(req, res) {
+  try {
+    const {
+      farm,
+      entryDate,
+      flockEntries = [],
+      recordedByName = '',
+      notes = '',
+    } = req.body || {};
+
+    const farmId = await resolveFarmId(farm);
+    if (!farmId) {
+      return res.status(400).json({ success: false, message: 'Valid Farm is required.' });
+    }
+    if (!canAccessFirm(req.user, farmId, 'feed-med-raw')) {
+      return res.status(403).json({ success: false, message: 'You do not have access to this farm.' });
+    }
+
+    const dateCheck = validateEntryDateWindow(entryDate, req.user?.role, 'Entry Date');
+    if (dateCheck.error) {
+      return res.status(dateCheck.status).json({ success: false, message: dateCheck.error });
+    }
+
+    if (!Array.isArray(flockEntries) || flockEntries.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Enter feed quantity or daily mortality for at least one flock.',
+      });
+    }
+
+    // 1. Validate EVERY flock & shed row upfront + pool shared feeds (e.g. Male Feed) BEFORE any DB write
+    const preparedBlocks = [];
+    const totalNeededByFormulation = new Map();
+    const seenFlockIds = new Set();
+
+    for (const fe of flockEntries) {
+      const fId = String(fe?.flockId || '').trim();
+      if (!fId || !mongoose.Types.ObjectId.isValid(fId)) {
+        return res.status(400).json({ success: false, message: 'Valid Flock ID is required.' });
+      }
+      if (seenFlockIds.has(fId)) {
+        return res.status(400).json({ success: false, message: 'Duplicate flock in single submission.' });
+      }
+      seenFlockIds.add(fId);
+
+      const rawRows = Array.isArray(fe.shedEntries) ? fe.shedEntries : [];
+      const nonZeroRows = rawRows.filter(
+        (r) =>
+          (Number(r?.feedQtyKg) || 0) !== 0 ||
+          (Number(r?.maleFeedQtyKg) || 0) !== 0 ||
+          (Number(r?.femaleMortality) || 0) !== 0 ||
+          (Number(r?.maleMortality) || 0) !== 0
+      );
+      if (nonZeroRows.length === 0) continue;
+
+      const flock = await Flock.findById(fId).populate('placements.shed', 'name code');
+      if (!flock || flock.status !== 'Active' || String(flock.farm) !== String(farmId)) {
+        return res.status(404).json({
+          success: false,
+          message: `Active Flock (${fId}) not found on this farm.`,
+        });
+      }
+
+      recomputeFlockTotals(flock);
+      const placementMap = new Map(
+        (flock.placements || []).map((p) => [String(p.shed?._id || p.shed), p])
+      );
+
+      const validation = parseAndValidateShedLines({
+        flock,
+        placementMap,
+        shedEntries: nonZeroRows,
+      });
+      if (validation.error) {
+        return res.status(validation.status).json({
+          success: false,
+          message: `${flock.flockName || flock.code}: ${validation.error}`,
+        });
+      }
+
+      for (const [formId, qty] of validation.feedNeededByFormulation.entries()) {
+        totalNeededByFormulation.set(
+          formId,
+          Number(((totalNeededByFormulation.get(formId) || 0) + qty).toFixed(3))
+        );
+      }
+
+      preparedBlocks.push({
+        flock,
+        placementMap,
+        parsedLines: validation.parsedLines,
+      });
+    }
+
+    if (preparedBlocks.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Enter feed quantity or daily mortality in at least one shed.',
+      });
+    }
+
+    // 2. Atomically verify & deduct combined feed requirements (catches shared Male Feed shortage!)
+    const stockResult = await applyNetFeedStockDeltas({
+      farmId,
+      oldNeededMap: new Map(),
+      newNeededMap: totalNeededByFormulation,
+      userId: req.user._id,
+    });
+    if (stockResult.error) {
+      return res.status(stockResult.status).json({ success: false, message: stockResult.error });
+    }
+    const { formNameMap } = stockResult;
+
+    // 3. Persist each flock entry with rollback protection on unexpected failure
+    let nextSeq = await getNextFlockEntryNumberStart();
+    const createdIds = [];
+    const mutatedBatchAllocations = [];
+    const mutatedFlocksSnapshot = [];
+
+    try {
+      const cleanOperator = String(recordedByName || req.user?.name || '').trim();
+      const cleanNotes = String(notes || '').trim();
+      let grandFeedKg = 0;
+      let grandMort = 0;
+
+      for (const block of preparedBlocks) {
+        const { flock, placementMap, parsedLines } = block;
+
+        mutatedFlocksSnapshot.push({
+          flock,
+          unplacedF: Number(flock.unplacedDailyMortalityFemale) || 0,
+          unplacedM: Number(flock.unplacedDailyMortalityMale) || 0,
+          placementMorts: (flock.placements || []).map((p) => ({
+            p,
+            f: Number(p.dailyMortalityFemale) || 0,
+            m: Number(p.dailyMortalityMale) || 0,
+          })),
+        });
+
+        for (const line of parsedLines) {
+          if (line.feedQtyKg > 0 && line.formulationId) {
+            line.feedBatchAllocations = await allocateFeedBatchesFIFO({
+              farmId,
+              formulationId: line.formulationId,
+              qtyKg: line.feedQtyKg,
+            });
+            mutatedBatchAllocations.push(...line.feedBatchAllocations);
+          }
+          if (line.maleFeedQtyKg > 0 && line.maleFormulationId) {
+            line.maleFeedBatchAllocations = await allocateFeedBatchesFIFO({
+              farmId,
+              formulationId: line.maleFormulationId,
+              qtyKg: line.maleFeedQtyKg,
+            });
+            mutatedBatchAllocations.push(...line.maleFeedBatchAllocations);
+          }
+        }
+
+        for (const line of parsedLines) {
+          if (line.femaleMortality > 0 || line.maleMortality > 0) {
+            if (line.shedId) {
+              const placement = placementMap.get(line.shedId);
+              placement.dailyMortalityFemale =
+                (Number(placement.dailyMortalityFemale) || 0) + line.femaleMortality;
+              placement.dailyMortalityMale =
+                (Number(placement.dailyMortalityMale) || 0) + line.maleMortality;
+            } else {
+              flock.unplacedDailyMortalityFemale =
+                (Number(flock.unplacedDailyMortalityFemale) || 0) + line.femaleMortality;
+              flock.unplacedDailyMortalityMale =
+                (Number(flock.unplacedDailyMortalityMale) || 0) + line.maleMortality;
+            }
+          }
+        }
+        recomputeFlockTotals(flock);
+        await flock.save();
+
+        const {
+          finalShedEntries,
+          totalFeedKg,
+          totalFemaleMortality,
+          totalMaleMortality,
+          totalMortality,
+        } = buildFinalShedEntries(flock, placementMap, parsedLines, formNameMap);
+
+        const entryNumber = `DFS-${String(nextSeq).padStart(4, '0')}`;
+        nextSeq += 1;
+
+        const created = await DailyFlockShedEntry.create({
+          entryNumber,
+          entryDate: dateCheck.ymd,
+          farm: farmId,
+          flock: flock._id,
+          flockCode: flock.code || '',
+          flockName: flock.flockName || '',
+          shedEntries: finalShedEntries,
+          totalFeedKg,
+          totalFemaleMortality,
+          totalMaleMortality,
+          totalMortality,
+          recordedByName: cleanOperator,
+          notes: cleanNotes,
+          status: 'COMPLETED',
+          createdBy: req.user._id,
+        });
+
+        createdIds.push(created._id);
+        await recalculateFlockEntryTimeline(flock._id, flock);
+        grandFeedKg += totalFeedKg;
+        grandMort += totalMortality;
+      }
+
+      const entries = await DailyFlockShedEntry.find({ _id: { $in: createdIds } })
+        .populate('farm', 'name code')
+        .populate('flock', 'code flockName placementDate endDate liveTotalBirds')
+        .populate('createdBy', 'name email')
+        .lean();
+
+      return res.status(201).json({
+        success: true,
+        count: entries.length,
+        message: `Saved ${entries.length} flock ${entries.length === 1 ? 'entry' : 'entries'} for ${dateCheck.ymd} (${Number(grandFeedKg.toFixed(3)).toLocaleString()} kg feed, ${grandMort} mortality).`,
+        entries,
+      });
+    } catch (persistErr) {
+      // Roll back FarmStock, FIFO batch allocations, Flocks & any created entries cleanly
+      if (createdIds.length > 0) {
+        await DailyFlockShedEntry.deleteMany({ _id: { $in: createdIds } }).catch(() => {});
+      }
+      if (mutatedBatchAllocations.length > 0) {
+        await restoreFeedBatches(mutatedBatchAllocations).catch(() => {});
+      }
+      for (const snap of mutatedFlocksSnapshot) {
+        snap.flock.unplacedDailyMortalityFemale = snap.unplacedF;
+        snap.flock.unplacedDailyMortalityMale = snap.unplacedM;
+        for (const pm of snap.placementMorts) {
+          pm.p.dailyMortalityFemale = pm.f;
+          pm.p.dailyMortalityMale = pm.m;
+        }
+        recomputeFlockTotals(snap.flock);
+        await snap.flock.save().catch(() => {});
+      }
+      await applyNetFeedStockDeltas({
+        farmId,
+        oldNeededMap: totalNeededByFormulation,
+        newNeededMap: new Map(),
+        userId: req.user._id,
+      }).catch(() => {});
+      throw persistErr;
+    }
+  } catch (err) {
+    console.error('Error bulk creating daily flock shed entries:', err);
     return res.status(500).json({ success: false, message: err.message || 'Internal server error' });
   }
 }

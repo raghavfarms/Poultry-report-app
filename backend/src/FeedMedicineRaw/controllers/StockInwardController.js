@@ -7,10 +7,16 @@ import FeedSupplier from '../models/FeedSupplier.js';
 import Firm from '../../models/Firm.js';
 import { canAccessFirm } from '../../middleware/auth.js';
 import { getPermittedFirmsForModule } from '../../utils/userFirms.js';
-import { toBaseQuantity, getNextInwardNumber } from '../services/stockUnitService.js';
+import { toBaseQuantity, getNextInwardNumber, getNextInwardNumberStart } from '../services/stockUnitService.js';
 import { ensureBatchesInitialized, syncBatchesToFarmQty } from '../services/feedBatchFifoService.js';
 import { validateEntryDateWindow } from '../services/dateWindowService.js';
+import { reverseExtraGeneralMedicines } from '../services/feedProductionService.js';
 import FeedProductionBatch from '../models/FeedProductionBatch.js';
+import DailyFlockShedEntry from '../models/DailyFlockShedEntry.js';
+import FeedStockAudit from '../models/FeedStockAudit.js';
+import FeedStockTransfer from '../models/FeedStockTransfer.js';
+import Flock from '../models/Flock.js';
+import { recomputeFlockTotals } from './flockController.js';
 
 function escapeRegex(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -225,7 +231,7 @@ export async function getStockInwards(req, res) {
   }
 }
 
-// 3. CANCEL Stock Inward (Atomic reversal; blocks if stock already consumed)
+// 3. CANCEL / CLEAR Stock Inward (Fully cancels unconsumed inwards; clears unused remainder on partially-consumed Med batches)
 // PATCH /api/feed-med-raw/inward/:id/cancel
 export async function cancelStockInward(req, res) {
   try {
@@ -238,22 +244,61 @@ export async function cancelStockInward(req, res) {
     }
 
     const { baseQty: originalBaseQty } = toBaseQuantity(inward.quantity, inward.uom || inward.baseUom);
-    if (inward.itemType === 'Feed Medicine' && (Number(inward.baseQty) || 0) + 0.0001 < originalBaseQty) {
-      return res.status(400).json({
-        success: false,
-        message: 'Cannot cancel: part of this Feed Medicine batch has already been consumed in FeedMill.',
+    const unusedQty = Number(inward.baseQty) || 0;
+
+    if (inward.itemType === 'Feed Medicine') {
+      const hasFeedMillConsumption = unusedQty + 0.0001 < originalBaseQty;
+      inward.baseQty = 0;
+      if (!hasFeedMillConsumption) {
+        inward.status = 'CANCELLED';
+      }
+      await inward.save();
+
+      // Re-sync FarmStock.currentQty strictly to remaining active batches so there is never drift
+      const remainingMedInwards = await FeedStockInward.find({
+        farm: inward.farm,
+        item: inward.item,
+        status: 'ACTIVE',
+        itemType: 'Feed Medicine',
+        baseQty: { $gt: 0 },
+      })
+        .select('baseQty')
+        .lean();
+
+      const syncedQty = Number(
+        remainingMedInwards.reduce((sum, doc) => sum + (Number(doc.baseQty) || 0), 0).toFixed(4)
+      );
+
+      const updatedStock = await FarmStock.findOneAndUpdate(
+        { farm: inward.farm, item: inward.item },
+        {
+          $set: {
+            currentQty: syncedQty,
+            lastUpdatedBy: req.user._id,
+          },
+        },
+        { new: true }
+      );
+
+      return res.json({
+        success: true,
+        message: hasFeedMillConsumption
+          ? `Removed unused batch stock (-${unusedQty} ${inward.baseUom}) for #${inward.batchNumber || inward.inwardNumber}. FeedMill history kept intact.`
+          : `Inward ${inward.inwardNumber} cancelled and batch stock reversed.`,
+        inward,
+        stock: updatedStock,
       });
     }
 
-    // Atomically deduct ONLY if sufficient currentQty remains
+    // Raw Material: Atomically deduct ONLY if sufficient currentQty remains
     const decremented = await FarmStock.findOneAndUpdate(
       {
         farm: inward.farm,
         item: inward.item,
-        currentQty: { $gte: inward.baseQty },
+        currentQty: { $gte: unusedQty },
       },
       {
-        $inc: { currentQty: -inward.baseQty },
+        $inc: { currentQty: -unusedQty },
         $set: { lastUpdatedBy: req.user._id },
       },
       { new: true }
@@ -267,6 +312,7 @@ export async function cancelStockInward(req, res) {
     }
 
     inward.status = 'CANCELLED';
+    inward.baseQty = 0;
     await inward.save();
 
     return res.json({
@@ -332,9 +378,11 @@ export async function getFarmStocks(req, res) {
       const existing = list.find((b) => b.batchNumber === batchNo && b.expiryDate === exp);
       if (existing) {
         existing.qty = Number((existing.qty + (Number(inw.baseQty) || 0)).toFixed(3));
+        existing.inwardIds.push(inw._id);
       } else {
         list.push({
           inwardId: inw._id,
+          inwardIds: [inw._id],
           batchNumber: batchNo,
           expiryDate: exp,
           qty: Number(inw.baseQty) || 0,
@@ -630,6 +678,274 @@ export async function updateFarmStock(req, res) {
     });
   } catch (err) {
     console.error('Error updating farm stock:', err);
+    return res.status(500).json({ success: false, message: err.message || 'Internal server error' });
+  }
+}
+
+// 6. RESET ALL Farm Transactions for Fresh Testing (Admin Only; clears Stock, In/Out History, Batches, Shed Entries, Audits & Transfers; keeps Masters, BOMs, Suppliers, Sheds & Flocks intact)
+// POST /api/feed-med-raw/inward/reset-farm-data
+export async function resetFarmTransactionData(req, res) {
+  try {
+    const { farm, confirmText } = req.body || {};
+    if (String(confirmText || '').trim().toUpperCase() !== 'RESET') {
+      return res.status(400).json({
+        success: false,
+        message: 'Confirmation failed. Please type RESET to proceed.',
+      });
+    }
+
+    const farmId = await resolveFarmId(farm);
+    if (!farmId) {
+      return res.status(400).json({ success: false, message: 'Valid Farm is required.' });
+    }
+    if (!canAccessFirm(req.user, farmId, 'feed-med-raw')) {
+      return res.status(403).json({ success: false, message: 'You do not have access to this farm.' });
+    }
+
+    const firm = await Firm.findById(farmId).select('name').lean();
+
+    // Reverse any General Medicine extras issued from COMPLETED production batches before wiping
+    const batchesWithExtras = await FeedProductionBatch.find({
+      farm: farmId,
+      status: 'COMPLETED',
+      'extraGeneralMedicines.0': { $exists: true },
+    });
+    for (const batch of batchesWithExtras) {
+      await reverseExtraGeneralMedicines({ batch, userId: req.user._id });
+    }
+
+    const [shedRes, prodRes, inwRes, stockRes, auditRes, trfRes, flocks] = await Promise.all([
+      DailyFlockShedEntry.deleteMany({ farm: farmId }),
+      FeedProductionBatch.deleteMany({ farm: farmId }),
+      FeedStockInward.deleteMany({ farm: farmId }),
+      FarmStock.deleteMany({ farm: farmId }),
+      FeedStockAudit.deleteMany({ farm: farmId }),
+      FeedStockTransfer.deleteMany({ $or: [{ fromFarm: farmId }, { toFarm: farmId }] }),
+      Flock.find({ farm: farmId }),
+    ]);
+
+    for (const flock of flocks) {
+      flock.unplacedDailyMortalityFemale = 0;
+      flock.unplacedDailyMortalityMale = 0;
+      flock.dailyMortalityFemale = 0;
+      flock.dailyMortalityMale = 0;
+      flock.dailyMortalityTotal = 0;
+      for (const p of flock.placements || []) {
+        p.dailyMortalityFemale = 0;
+        p.dailyMortalityMale = 0;
+        p.dailyMortalityTotal = 0;
+      }
+      recomputeFlockTotals(flock);
+      await flock.save();
+    }
+
+    return res.json({
+      success: true,
+      message: `Full reset done for ${firm?.name || 'Farm'}: cleared ${inwRes.deletedCount} Stock In, ${stockRes.deletedCount} Stock rows, ${prodRes.deletedCount} Feed Batches, ${shedRes.deletedCount} Shed Entries, ${auditRes.deletedCount} Audits, ${trfRes.deletedCount} Transfers. Master data preserved.`,
+    });
+  } catch (err) {
+    console.error('Error resetting farm transaction data:', err);
+    return res.status(500).json({ success: false, message: err.message || 'Internal server error' });
+  }
+}
+
+// 7. BULK CREATE Stock Inwards (Multi-item / Excel import in one atomic request)
+// POST /api/feed-med-raw/inward/bulk
+export async function bulkCreateStockInwards(req, res) {
+  try {
+    const {
+      inwardDate,
+      farm,
+      supplier,
+      receiverName = '',
+      entries = [],
+    } = req.body || {};
+
+    const farmId = await resolveFarmId(farm);
+    if (!farmId) {
+      return res.status(400).json({ success: false, message: 'Valid Farm is required.' });
+    }
+    if (!canAccessFirm(req.user, farmId, 'feed-med-raw')) {
+      return res.status(403).json({ success: false, message: 'You do not have access to this farm.' });
+    }
+
+    const dateCheck = validateEntryDateWindow(inwardDate, req.user?.role, 'Stock In Date');
+    if (dateCheck.error) {
+      return res.status(dateCheck.status).json({ success: false, message: dateCheck.error });
+    }
+
+    let supplierId = null;
+    if (supplier) {
+      if (!mongoose.Types.ObjectId.isValid(supplier)) {
+        return res.status(400).json({ success: false, message: 'Invalid Supplier ID.' });
+      }
+      const supExists = await FeedSupplier.exists({ _id: supplier, active: true });
+      if (!supExists) {
+        return res.status(404).json({ success: false, message: 'Active supplier not found.' });
+      }
+      supplierId = supplier;
+    }
+
+    const nonZeroEntries = Array.isArray(entries)
+      ? entries.filter((row) => Number(row?.quantity) > 0)
+      : [];
+
+    if (nonZeroEntries.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Enter a quantity (> 0) for at least one item.',
+      });
+    }
+
+    const itemIds = nonZeroEntries
+      .map((r) => r?.item)
+      .filter((id) => id && mongoose.Types.ObjectId.isValid(id));
+
+    const masterDocs = await FeedMedRawMaster.find({
+      _id: { $in: itemIds },
+      isActive: true,
+    }).lean();
+    const masterMap = new Map(masterDocs.map((m) => [String(m._id), m]));
+
+    // Validate all rows upfront before writing any document
+    const validatedRows = [];
+    for (let i = 0; i < nonZeroEntries.length; i += 1) {
+      const row = nonZeroEntries[i];
+      const masterItem = row?.item ? masterMap.get(String(row.item)) : null;
+      if (!masterItem) {
+        return res.status(400).json({
+          success: false,
+          message: `Row ${i + 1}: Active master item not found.`,
+        });
+      }
+
+      const qtyNum = Number(row.quantity);
+      if (!Number.isFinite(qtyNum) || qtyNum <= 0) {
+        return res.status(400).json({
+          success: false,
+          message: `${masterItem.name}: Quantity must be greater than 0.`,
+        });
+      }
+
+      const entryUom = (row.uom || masterItem.uom || 'kg').toLowerCase().trim();
+      const { baseQty, baseUom } = toBaseQuantity(qtyNum, entryUom);
+      const { baseUom: masterBaseUom } = toBaseQuantity(1, masterItem.uom);
+
+      if (baseUom !== masterBaseUom) {
+        return res.status(400).json({
+          success: false,
+          message: `Unit mismatch for "${masterItem.name}": tracked in ${masterBaseUom}, got ${entryUom}.`,
+        });
+      }
+
+      const batchNumber =
+        masterItem.itemType === 'Feed Medicine' ? String(row.batchNumber || '').trim() : '';
+      const expiryDate =
+        masterItem.itemType === 'Feed Medicine' ? String(row.expiryDate || '').trim() : '';
+
+      if (masterItem.itemType === 'Feed Medicine') {
+        if (!batchNumber) {
+          return res.status(400).json({
+            success: false,
+            message: `${masterItem.name}: Batch Number is required for Feed Medicine.`,
+          });
+        }
+        if (!expiryDate) {
+          return res.status(400).json({
+            success: false,
+            message: `${masterItem.name}: Expiry Date is required for Feed Medicine.`,
+          });
+        }
+      }
+
+      validatedRows.push({
+        masterItem,
+        qtyNum,
+        entryUom,
+        baseQty,
+        baseUom,
+        batchNumber,
+        expiryDate,
+        stockCategory:
+          masterItem.itemType === 'Feed Medicine' ? 'FEED_MEDICINE' : 'RAW_MATERIAL',
+      });
+    }
+
+    let seq = await getNextInwardNumberStart();
+    const cleanReceiver = String(receiverName || req.user?.name || '').trim();
+
+    const docsToCreate = validatedRows.map((v) => {
+      const inwardNumber = `INW-${String(seq).padStart(4, '0')}`;
+      seq += 1;
+      return {
+        inwardNumber,
+        inwardDate: dateCheck.date,
+        farm: farmId,
+        item: v.masterItem._id,
+        itemType: v.masterItem.itemType,
+        supplier: supplierId,
+        quantity: v.qtyNum,
+        uom: v.entryUom,
+        baseQty: v.baseQty,
+        baseUom: v.baseUom,
+        batchNumber: v.batchNumber,
+        expiryDate: v.expiryDate,
+        receiverName: cleanReceiver,
+        status: 'ACTIVE',
+        createdBy: req.user._id,
+      };
+    });
+
+    const createdInwards = await FeedStockInward.insertMany(docsToCreate);
+
+    // Aggregate FarmStock increments per item
+    const incByItem = new Map();
+    for (const v of validatedRows) {
+      const key = String(v.masterItem._id);
+      const prev = incByItem.get(key);
+      if (prev) {
+        prev.baseQty = Number((prev.baseQty + v.baseQty).toFixed(4));
+      } else {
+        incByItem.set(key, {
+          itemId: v.masterItem._id,
+          stockCategory: v.stockCategory,
+          baseQty: v.baseQty,
+          baseUom: v.baseUom,
+        });
+      }
+    }
+
+    const stockBulkOps = Array.from(incByItem.values()).map((agg) => ({
+      updateOne: {
+        filter: { farm: farmId, item: agg.itemId },
+        update: {
+          $setOnInsert: {
+            farm: farmId,
+            stockCategory: agg.stockCategory,
+            item: agg.itemId,
+            formulation: null,
+            baseUom: agg.baseUom,
+          },
+          $set: { lastUpdatedBy: req.user._id },
+          $inc: { currentQty: agg.baseQty },
+        },
+        upsert: true,
+      },
+    }));
+
+    if (stockBulkOps.length > 0) {
+      await FarmStock.bulkWrite(stockBulkOps);
+    }
+
+    const firmDoc = await Firm.findById(farmId).select('name').lean();
+
+    return res.status(201).json({
+      success: true,
+      count: createdInwards.length,
+      message: `Bulk Stock In saved: ${createdInwards.length} items added to ${firmDoc?.name || 'Farm'}.`,
+    });
+  } catch (err) {
+    console.error('Error creating bulk stock inwards:', err);
     return res.status(500).json({ success: false, message: err.message || 'Internal server error' });
   }
 }

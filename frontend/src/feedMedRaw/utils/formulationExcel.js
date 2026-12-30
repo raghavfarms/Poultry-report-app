@@ -107,28 +107,34 @@ function matchMasterItemByName(rawName, masterItems = []) {
   if (!clean) return null;
 
   const aliased = INGREDIENT_ALIASES[clean] || clean;
+  // Always prefer active master items before falling back to inactive items
+  const activeOnly = masterItems.filter((m) => m.isActive !== false);
+  const pools = activeOnly.length > 0 ? [activeOnly, masterItems] : [masterItems];
 
-  // 1. Exact name or alias match
-  let found = masterItems.find((m) => {
-    const mKey = normalizeMatchKey(m.name);
-    const aKey = normalizeMatchKey(m.aliasName);
-    return mKey === clean || mKey === aliased || (aKey && (aKey === clean || aKey === aliased));
-  });
-  if (found) return found;
-
-  // 2. Partial inclusion match (avoid short false positives)
-  if (aliased.length >= 3) {
-    found = masterItems.find((m) => {
+  for (const pool of pools) {
+    // 1. Exact name or alias match
+    let found = pool.find((m) => {
       const mKey = normalizeMatchKey(m.name);
       const aKey = normalizeMatchKey(m.aliasName);
-      return (
-        (mKey.length >= 3 && (mKey.includes(aliased) || aliased.includes(mKey))) ||
-        (aKey && aKey.length >= 3 && (aKey.includes(aliased) || aliased.includes(aKey)))
-      );
+      return mKey === clean || mKey === aliased || (aKey && (aKey === clean || aKey === aliased));
     });
+    if (found) return found;
+
+    // 2. Partial inclusion match (avoid short false positives)
+    if (aliased.length >= 3) {
+      found = pool.find((m) => {
+        const mKey = normalizeMatchKey(m.name);
+        const aKey = normalizeMatchKey(m.aliasName);
+        return (
+          (mKey.length >= 3 && (mKey.includes(aliased) || aliased.includes(mKey))) ||
+          (aKey && aKey.length >= 3 && (aKey.includes(aliased) || aliased.includes(aKey)))
+        );
+      });
+      if (found) return found;
+    }
   }
 
-  return found || null;
+  return null;
 }
 
 function normalizeFarmValue(raw) {

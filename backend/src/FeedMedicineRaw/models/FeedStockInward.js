@@ -41,7 +41,7 @@ const feedStockInwardSchema = new mongoose.Schema(
     quantity: {
       type: Number,
       required: true,
-      min: [0.001, 'Quantity must be greater than 0'],
+      min: [0, 'Quantity must be 0 or greater'],
     },
     uom: {
       type: String,
@@ -51,7 +51,7 @@ const feedStockInwardSchema = new mongoose.Schema(
     baseQty: {
       type: Number,
       required: true,
-      min: 0.0001,
+      min: 0,
     },
     baseUom: {
       type: String,

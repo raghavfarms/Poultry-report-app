@@ -1,8 +1,10 @@
 import mongoose from 'mongoose';
 import FeedProductionBatch from '../models/FeedProductionBatch.js';
 import FeedFormulation from '../models/FeedFormulation.js';
+import FeedMedRawMaster from '../models/FeedMedRawMaster.js';
 import FarmStock from '../models/FarmStock.js';
 import FeedStockInward from '../models/FeedStockInward.js';
+import DailyFlockShedEntry from '../models/DailyFlockShedEntry.js';
 import Firm from '../../models/Firm.js';
 import { canAccessFirm } from '../../middleware/auth.js';
 import { getPermittedFirmsForModule } from '../../utils/userFirms.js';
@@ -36,6 +38,54 @@ async function resolveFarmId(farmInput) {
   return firm?._id || null;
 }
 
+async function resolveFormulationItemsForFarm(farmId, formulation) {
+  const normKey = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const activeMaster = await FeedMedRawMaster.find({ isActive: true })
+    .select('_id name aliasName itemType uom')
+    .lean();
+  const activeById = new Map(activeMaster.map((m) => [String(m._id), m]));
+
+  const farmStocks = await FarmStock.find({ farm: farmId, item: { $ne: null } })
+    .select('item currentQty')
+    .lean();
+  const qtyByItemId = new Map(farmStocks.map((s) => [String(s.item), Number(s.currentQty) || 0]));
+
+  let repairedInDb = false;
+  const resolvedItems = (formulation.items || []).map((it) => {
+    const idStr = String(it.itemId);
+    const hasExactActive = activeById.has(idStr);
+    const exactQty = qtyByItemId.get(idStr) || 0;
+
+    if (hasExactActive && exactQty > 0) return it;
+
+    const targetNameKey = normKey(it.itemName);
+    const candidates = activeMaster.filter(
+      (m) => normKey(m.name) === targetNameKey || (m.aliasName && normKey(m.aliasName) === targetNameKey)
+    );
+    const best =
+      candidates.find((c) => (qtyByItemId.get(String(c._id)) || 0) > 0) ||
+      (!hasExactActive ? candidates[0] : null);
+
+    if (best && String(best._id) !== idStr) {
+      if (!hasExactActive) repairedInDb = true;
+      return {
+        ...it,
+        itemId: best._id,
+        itemType: best.itemType,
+        itemName: best.name,
+        uom: best.uom || it.uom || 'kg',
+      };
+    }
+    return it;
+  });
+
+  if (repairedInDb) {
+    await FeedFormulation.findByIdAndUpdate(formulation._id, { $set: { items: resolvedItems } });
+  }
+
+  return { ...formulation, items: resolvedItems };
+}
+
 // 1. CREATE Feed Production Batch (BOM Scaling -> Deduct FarmStock & FEFO Med -> Add FINISHED_FEED)
 // POST /api/feed-med-raw/production
 export async function createProductionBatch(req, res) {
@@ -67,10 +117,11 @@ export async function createProductionBatch(req, res) {
       return res.status(dateCheck.status).json({ success: false, message: dateCheck.error });
     }
 
-    const formulation = await FeedFormulation.findById(formulationId).lean();
-    if (!formulation || formulation.isActive === false) {
+    const rawFormulation = await FeedFormulation.findById(formulationId).lean();
+    if (!rawFormulation || rawFormulation.isActive === false) {
       return res.status(404).json({ success: false, message: 'Active Feed Formulation recipe not found.' });
     }
+    const formulation = await resolveFormulationItemsForFarm(farmId, rawFormulation);
 
     // 1. Validate minimum 0.5 Ton batch size & scale ingredients first to get real mixed weight
     const tons = Number(batchTons);
@@ -103,7 +154,6 @@ export async function createProductionBatch(req, res) {
     const totalProducedKg = Number((grossProducedKg - lossNum).toFixed(3));
 
     // 2. Verify ALL stock (FarmStock + non-expired FEFO + extra General Medicines) BEFORE deducting
-    await verifyIngredientsStockAvailable(farmId, scaledIngredients);
     await verifyIngredientsStockAvailable(farmId, scaledIngredients);
     const verifiedExtras = await verifyGeneralMedicinesAvailable(farmId, extraGeneralMedicines);
 
@@ -293,35 +343,56 @@ export async function cancelProductionBatch(req, res) {
       return res.status(400).json({ success: false, message: 'This production batch is already cancelled.' });
     }
 
-    if (
-      batch.remainingQtyKg !== undefined &&
-      batch.remainingQtyKg !== null &&
-      Number(batch.remainingQtyKg) + 0.0001 < Number(batch.totalProducedKg)
-    ) {
+    // Verify against actual DailyFlockShedEntry allocations whether this batch really fed any sheds
+    const shedDocs = await DailyFlockShedEntry.find({
+      status: { $ne: 'CANCELLED' },
+      $or: [
+        { 'shedEntries.feedBatchAllocations.productionBatch': batch._id },
+        { 'shedEntries.maleFeedBatchAllocations.productionBatch': batch._id },
+      ],
+    })
+      .select('shedEntries.feedBatchAllocations shedEntries.maleFeedBatchAllocations')
+      .lean();
+
+    let fedToShedsKg = 0;
+    for (const doc of shedDocs) {
+      for (const line of doc.shedEntries || []) {
+        for (const alloc of line.feedBatchAllocations || []) {
+          if (String(alloc.productionBatch) === String(batch._id)) {
+            fedToShedsKg += Number(alloc.deductedQtyKg) || 0;
+          }
+        }
+        for (const alloc of line.maleFeedBatchAllocations || []) {
+          if (String(alloc.productionBatch) === String(batch._id)) {
+            fedToShedsKg += Number(alloc.deductedQtyKg) || 0;
+          }
+        }
+      }
+    }
+
+    if (fedToShedsKg > 0.0001) {
       return res.status(400).json({
         success: false,
-        message: `Cannot cancel ${batch.batchNumber}: part of this batch has already been issued to sheds (${batch.remainingQtyKg} kg left of ${batch.totalProducedKg} kg).`,
+        message: `Cannot cancel ${batch.batchNumber}: ${Number(fedToShedsKg.toFixed(2))} kg was already fed to sheds (cancel/edit that Daily Shed entry first).`,
       });
     }
 
-    const reversedFeed = await FarmStock.findOneAndUpdate(
-      {
-        farm: batch.farm,
-        formulation: batch.formulation,
-        currentQty: { $gte: batch.totalProducedKg },
-      },
-      {
-        $inc: { currentQty: -batch.totalProducedKg },
-        $set: { lastUpdatedBy: req.user._id },
-      },
-      { new: true }
-    );
+    // Safely deduct any remaining finished-feed stock (does not block if FarmStock was manually adjusted earlier)
+    const finishedStock = await FarmStock.findOne({
+      farm: batch.farm,
+      formulation: batch.formulation,
+    });
 
-    if (!reversedFeed) {
-      return res.status(400).json({
-        success: false,
-        message: 'Cannot cancel: part of this prepared feed has already been issued to sheds.',
-      });
+    const deductAmount =
+      batch.remainingQtyKg !== undefined && batch.remainingQtyKg !== null
+        ? Math.max(0, Number(batch.remainingQtyKg) || 0)
+        : Math.max(0, Number(batch.totalProducedKg) || 0);
+
+    if (finishedStock) {
+      const safeDeduct = Math.min(Number(finishedStock.currentQty) || 0, deductAmount);
+      finishedStock.currentQty = Number(Math.max(0, (Number(finishedStock.currentQty) || 0) - safeDeduct).toFixed(4));
+      finishedStock.lastUpdatedBy = req.user._id;
+      await finishedStock.save();
     }
 
     for (const ing of batch.ingredientsUsed || []) {
@@ -346,6 +417,7 @@ export async function cancelProductionBatch(req, res) {
     await reverseExtraGeneralMedicines({ batch, userId: req.user._id });
 
     batch.status = 'CANCELLED';
+    batch.remainingQtyKg = 0;
     await batch.save();
 
     return res.json({

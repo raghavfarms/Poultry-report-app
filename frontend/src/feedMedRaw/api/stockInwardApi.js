@@ -20,6 +20,13 @@ export async function createStockInwardApi(payload) {
   });      
 }
 
+export async function bulkCreateStockInwardsApi(payload) {
+  return await api('/feed-med-raw/inward/bulk', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
 export async function cancelStockInwardApi(id) {
   return await api(`/feed-med-raw/inward/${id}/cancel`, {
     method: 'PATCH',
@@ -104,6 +111,13 @@ export async function clearFeedStockAuditApi(params = {}) {
   const qs = query.toString() ? `?${query.toString()}` : '';
   return await api(`/feed-med-raw/inward/register/audit${qs}`, {
     method: 'DELETE',
+  });
+}
+
+export async function resetFarmTestDataApi(payload) {
+  return await api('/feed-med-raw/inward/reset-farm-data', {
+    method: 'POST',
+    body: payload,
   });
 }
 

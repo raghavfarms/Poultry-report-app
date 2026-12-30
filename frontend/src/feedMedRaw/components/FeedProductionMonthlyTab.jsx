@@ -78,6 +78,7 @@ export default function FeedProductionMonthlyTab({
   allFlocks = [],
   canManage = false,
   canInward = false,
+  refreshKey = 0,
   onOpenProductionModal,
   onTraceBatch,
   onRefreshAll,
@@ -127,7 +128,7 @@ export default function FeedProductionMonthlyTab({
 
   useEffect(() => {
     loadConsumptionEntries();
-  }, [loadConsumptionEntries]);
+  }, [loadConsumptionEntries, refreshKey]);
 
   const farmFlocks = useMemo(() => {
     if (!activeFirm?._id) return [];
@@ -181,15 +182,19 @@ export default function FeedProductionMonthlyTab({
     [monthBatches]
   );
 
-  // Authoritative Live Feed Stock Remaining on Farm
+  // Authoritative Live Feed Stock Remaining on Farm (sum of active live batch balances so count & kg always match)
   const liveLeftTotalKg = useMemo(() => {
+    const batchSum = productions
+      .filter((b) => b.status !== 'CANCELLED' && (Number(b.remainingQtyKg) || 0) > 0)
+      .reduce((sum, b) => sum + (Number(b.remainingQtyKg) || 0), 0);
+    if (batchSum > 0) return Number(batchSum.toFixed(3));
     return Number(
       farmStocks
         .filter((s) => s.stockCategory === 'FINISHED_FEED' && (Number(s.currentQty) || 0) > 0)
         .reduce((sum, s) => sum + (Number(s.currentQty) || 0), 0)
         .toFixed(3)
     );
-  }, [farmStocks]);
+  }, [productions, farmStocks]);
 
   const producedTotals = useMemo(() => {
     let tonsInput = 0;

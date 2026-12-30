@@ -10,9 +10,14 @@ import {
   fetchFarmStocks,
   updateFarmStockApi,
   fetchPendingFeedStockAuditsApi,
+  resetFarmTestDataApi,
 } from '../api/stockInwardApi.js';
-import { fetchProductionBatches } from '../api/feedProductionApi.js';
+import {
+  fetchProductionBatches,
+  cancelProductionBatchApi,
+} from '../api/feedProductionApi.js';
 import FeedProductionModal from './FeedProductionModal.jsx';
+import FeedBulkStockInModal from './FeedBulkStockInModal.jsx';
 import FeedFlockMortalityTab from './FeedFlockMortalityTab.jsx';
 import FeedStockRegisterTab from './FeedStockRegisterTab.jsx';
 import FeedProductionMonthlyTab from './FeedProductionMonthlyTab.jsx';
@@ -188,11 +193,15 @@ export default function FeedStockInwardTab({
 
   // Add Inward Modal state
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isBulkModalOpen, setIsBulkModalOpen] = useState(false);
   const [form, setForm] = useState(INITIAL_FORM);
   const [isItemDropdownOpen, setIsItemDropdownOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [modalError, setModalError] = useState('');
   const [cancellingId, setCancellingId] = useState(null);
+  const [resettingFarmData, setResettingFarmData] = useState(false);
+  const [movementFilter, setMovementFilter] = useState('ALL'); // ALL | TODAY | IN | OUT
+  const [movementSearch, setMovementSearch] = useState('');
 
   // Edit Stock Modal state (Name, Quantity, Batch, Expiry)
   const [editTarget, setEditTarget] = useState(null); // { stock, batch }
@@ -428,21 +437,63 @@ export default function FeedStockInwardTab({
 
   const handleDeleteBatchFromStock = async (batch) => {
     setOpenStockMenuKey(null);
-    if (!batch?.inwardId) return;
+    const ids =
+      Array.isArray(batch?.inwardIds) && batch.inwardIds.length > 0
+        ? batch.inwardIds
+        : batch?.inwardId
+          ? [batch.inwardId]
+          : [];
+    if (ids.length === 0) return;
     if (!window.confirm(`Cancel & remove batch #${batch.batchNumber}? Unused batch stock will be reversed.`)) {
       return;
     }
     try {
-      setCancellingId(batch.inwardId);
+      setCancellingId(ids[0]);
       setErrorMsg('');
-      const res = await cancelStockInwardApi(batch.inwardId);
-      setSuccessMsg(res?.message || `Batch #${batch.batchNumber} cancelled.`);
+      let lastRes = null;
+      for (const id of ids) {
+        lastRes = await cancelStockInwardApi(id);
+      }
+      setSuccessMsg(lastRes?.message || `Batch #${batch.batchNumber} removed.`);
       await loadData();
       setTimeout(() => setSuccessMsg(''), 3500);
     } catch (err) {
       setErrorMsg(err?.message || 'Failed to delete batch.');
     } finally {
       setCancellingId(null);
+    }
+  };
+
+  const handleResetFarmTestData = async () => {
+    if (!activeFirm?._id || !isApprover) return;
+    const farmTitle = activeFirm?.name || selectedFarm;
+    const typed = window.prompt(
+      `Full Reset for "${farmTitle}":\n\nThis will DELETE ALL Stock (Raw Mat, Feed Med, Prepared Feed), Stock In/Out History, Production Batches, Daily Shed Entries, Audits & Transfers for "${farmTitle}".\n\nONLY Master Data stays intact (Feed Medicine Master, Raw Material Master, Formulations/BOMs, Suppliers, Sheds & Flocks).\n\nType RESET to confirm:`
+    );
+    if (typed === null) return;
+    if (typed.trim().toUpperCase() !== 'RESET') {
+      setErrorMsg('Reset cancelled — type RESET exactly to confirm.');
+      return;
+    }
+
+    try {
+      setResettingFarmData(true);
+      setErrorMsg('');
+      const res = await resetFarmTestDataApi({
+        farm: activeFirm._id,
+        confirmText: typed.trim(),
+      });
+      setSuccessMsg(res?.message || `Fresh test data reset completed for ${farmTitle}.`);
+      setRegisterRefreshKey((k) => k + 1);
+      await Promise.all([loadData(), loadPendingTransfers()]);
+      if (typeof onRefreshMeta === 'function') {
+        await onRefreshMeta();
+      }
+      setTimeout(() => setSuccessMsg(''), 6000);
+    } catch (err) {
+      setErrorMsg(err?.message || 'Failed to reset farm test data.');
+    } finally {
+      setResettingFarmData(false);
     }
   };
 
@@ -560,68 +611,132 @@ export default function FeedStockInwardTab({
     });
   };
 
-  // Today's active inwards & productions for the Movement Log
-  const todayInwards = useMemo(() => {
+  // Active inwards & productions for Movement Log (shows all entries + quick Today / IN / OUT filter)
+  const activeInwards = useMemo(
+    () => inwards.filter((entry) => entry.status !== 'CANCELLED'),
+    [inwards]
+  );
+
+  const activeProductions = useMemo(
+    () => productions.filter((b) => b.status !== 'CANCELLED'),
+    [productions]
+  );
+
+  const allMovements = useMemo(() => {
     const todayKey = getLocalYMD();
-    return inwards.filter((entry) => {
-      if (entry.status === 'CANCELLED') return false;
-      const d = entry.inwardDate ? new Date(entry.inwardDate).toISOString().slice(0, 10) : '';
-      return d === todayKey;
+
+    const inItems = activeInwards.map((entry) => {
+      const dateStr = entry.inwardDate
+        ? new Date(entry.inwardDate).toISOString().slice(0, 10)
+        : '';
+      const displayQty =
+        Number(entry.baseQty) > 0
+          ? Number(entry.baseQty)
+          : Number(entry.quantity) || 0;
+      const qtyUom = Number(entry.baseQty) > 0 ? entry.baseUom : entry.uom || entry.baseUom;
+      return {
+        kind: 'IN',
+        id: entry._id,
+        raw: entry,
+        dateKey: dateStr,
+        isToday: dateStr === todayKey,
+        sortTime:
+          new Date(entry.inwardDate || 0).getTime() * 100000 +
+          (new Date(entry.createdAt || 0).getTime() % 100000),
+        createdTime: new Date(entry.createdAt || entry.inwardDate || 0).getTime(),
+        dateLabel: formatDateDDMMYYYY(entry.inwardDate),
+        title: entry.item?.name || '—',
+        subtitle: [
+          entry.inwardNumber,
+          entry.supplier?.name || 'Direct',
+          entry.batchNumber ? `Batch: ${entry.batchNumber}` : '',
+          entry.receiverName || '',
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        qtyLabel: `+${Number(displayQty).toLocaleString()} ${qtyUom}`,
+      };
     });
-  }, [inwards]);
 
-  const todayProductions = useMemo(() => {
-    const todayKey = getLocalYMD();
-    return productions.filter((b) => {
-      if (b.status === 'CANCELLED') return false;
-      const d = b.productionDate ? new Date(b.productionDate).toISOString().slice(0, 10) : '';
-      return d === todayKey;
+    const outItems = activeProductions.map((b) => {
+      const dateStr = b.productionDate
+        ? new Date(b.productionDate).toISOString().slice(0, 10)
+        : '';
+      return {
+        kind: 'OUT',
+        id: b._id,
+        raw: b,
+        dateKey: dateStr,
+        isToday: dateStr === todayKey,
+        sortTime:
+          new Date(b.productionDate || 0).getTime() * 100000 +
+          (new Date(b.createdAt || 0).getTime() % 100000),
+        createdTime: new Date(b.createdAt || b.productionDate || 0).getTime(),
+        dateLabel: formatDateDDMMYYYY(b.productionDate),
+        title: b.formulation?.feedName || 'Feed Formulation',
+        subtitle: [
+          b.batchNumber,
+          `${b.batchTons} Ton`,
+          Number(b.lossKg) > 0 ? `Loss: ${b.lossKg} kg` : '',
+          b.preparedBy || '',
+          b.extraGeneralMedicines?.length
+            ? `+${b.extraGeneralMedicines.length} Gen Med`
+            : '',
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        qtyLabel: `+${Number(b.totalProducedKg).toLocaleString()} kg`,
+      };
     });
-  }, [productions]);
 
-  const todayMovements = useMemo(() => {
-    const inItems = todayInwards.map((entry) => ({
-      kind: 'IN',
-      id: entry._id,
-      sortTime: new Date(entry.createdAt || entry.inwardDate || 0).getTime(),
-      title: entry.item?.name || '—',
-      subtitle: [
-        entry.inwardNumber,
-        entry.createdAt
-          ? new Date(entry.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-          : '',
-        entry.supplier?.name || 'Direct',
-        entry.batchNumber ? `Batch: ${entry.batchNumber}` : '',
-      ]
-        .filter(Boolean)
-        .join(' · '),
-      qtyLabel: `+${Number(entry.baseQty).toLocaleString()} ${entry.baseUom}`,
-    }));
+    return [...inItems, ...outItems].sort((a, b) => {
+      if (b.dateKey !== a.dateKey) return String(b.dateKey).localeCompare(String(a.dateKey));
+      return b.createdTime - a.createdTime;
+    });
+  }, [activeInwards, activeProductions]);
 
-    const outItems = todayProductions.map((b) => ({
-      kind: 'OUT',
-      id: b._id,
-      sortTime: new Date(b.createdAt || b.productionDate || 0).getTime(),
-      title: b.formulation?.feedName || 'Feed Formulation',
-      subtitle: [
-        b.batchNumber,
-        `${b.batchTons} Ton`,
-        Number(b.lossKg) > 0 ? `Loss: ${b.lossKg} kg` : '',
-        b.createdAt
-          ? new Date(b.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-          : '',
-        b.preparedBy || '',
-        b.extraGeneralMedicines?.length
-          ? `+${b.extraGeneralMedicines.length} Gen Med`
-          : '',
-      ]
-        .filter(Boolean)
-        .join(' · '),
-      qtyLabel: `+${Number(b.totalProducedKg).toLocaleString()} kg`,
-    }));
+  const filteredMovements = useMemo(() => {
+    const q = movementSearch.trim().toLowerCase();
+    return allMovements.filter((m) => {
+      if (movementFilter === 'TODAY' && !m.isToday) return false;
+      if (movementFilter === 'IN' && m.kind !== 'IN') return false;
+      if (movementFilter === 'OUT' && m.kind !== 'OUT') return false;
+      if (q) {
+        const hay = `${m.title} ${m.subtitle} ${m.dateLabel}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [allMovements, movementFilter, movementSearch]);
 
-    return [...inItems, ...outItems].sort((a, b) => b.sortTime - a.sortTime);
-  }, [todayInwards, todayProductions]);
+  const handleDeleteMovement = async (m) => {
+    if (!isApprover || !m?.id) return;
+    const msgPrompt =
+      m.kind === 'IN'
+        ? `Delete Stock In "${m.title}" (${m.raw?.inwardNumber}, ${m.qtyLabel})?\nUnused stock will be reversed.`
+        : `Delete Feed Batch "${m.title}" (${m.raw?.batchNumber}, ${m.qtyLabel})?\nUsed Raw Materials & Medicines will be restored.`;
+    if (!window.confirm(msgPrompt)) return;
+
+    try {
+      setCancellingId(m.id);
+      setErrorMsg('');
+      const res =
+        m.kind === 'IN'
+          ? await cancelStockInwardApi(m.id)
+          : await cancelProductionBatchApi(m.id);
+      setSuccessMsg(res?.message || 'Entry deleted and stock updated.');
+      setRegisterRefreshKey((k) => k + 1);
+      await loadData();
+      if (typeof onRefreshMeta === 'function') {
+        await onRefreshMeta();
+      }
+      setTimeout(() => setSuccessMsg(''), 3500);
+    } catch (err) {
+      setErrorMsg(err?.message || 'Failed to delete entry.');
+    } finally {
+      setCancellingId(null);
+    }
+  };
 
   const handleOpenModal = () => {
     setForm({
@@ -806,6 +921,19 @@ export default function FeedStockInwardTab({
                 <span>Transfer</span>
               </button>
             )}
+
+            {isApprover && (
+              <button
+                type="button"
+                onClick={handleResetFarmTestData}
+                disabled={!activeFirm?._id || resettingFarmData}
+                className="h-7 sm:h-8 px-2 bg-rose-50 hover:bg-rose-100 disabled:opacity-50 text-rose-700 border border-rose-200 font-bold text-[10px] sm:text-[11px] rounded-lg transition flex items-center gap-1 shrink-0 cursor-pointer"
+                title={`Reset old test transactions for ${selectedFarm} (keeps Masters, BOMs, Sheds & Flocks)`}
+              >
+                <span>🧹</span>
+                <span className="hidden sm:inline">{resettingFarmData ? 'Resetting...' : 'Reset Data'}</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -868,8 +996,8 @@ export default function FeedStockInwardTab({
             }`}
           >
             <span className="text-xs sm:text-sm shrink-0">🏠</span>
-            <span className="sm:hidden">Flock</span>
-            <span className="hidden sm:inline">Flock &amp; Mortality</span>
+            <span className="sm:hidden">Feed &amp; Mort</span>
+            <span className="hidden sm:inline">Feed &amp; Mortality</span>
           </button>
 
           <button
@@ -919,6 +1047,7 @@ export default function FeedStockInwardTab({
           canManage={canManage}
           allowAllPastDates={isApprover}
           defaultOperator={user?.name || ''}
+          refreshKey={registerRefreshKey}
           onOpenFeedReport={() => setViewMode('feed-report')}
           onRefreshAll={async () => {
             await loadData();
@@ -936,6 +1065,7 @@ export default function FeedStockInwardTab({
           allFlocks={allFlocks}
           canManage={canManage}
           canInward={canInward}
+          refreshKey={registerRefreshKey}
           onOpenProductionModal={() => setIsProductionModalOpen(true)}
           onEditStock={(s) => openEditStockModal(s, null)}
           onTraceBatch={handleTracePreparedFeed}
@@ -948,8 +1078,8 @@ export default function FeedStockInwardTab({
         />
       ) : viewMode === 'daily' ? (
         <div className="space-y-2.5 w-full max-w-5xl mx-auto">
-        {/* 2 Big IN / OUT Action Cards (Matches General Medicine Daily Action UI) */}
-        <div className="grid grid-cols-2 gap-2 sm:gap-2.5">
+        {/* 3 Fast Action Cards: Stock In / Bulk Stock In / Feed Production (OUT) */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-2.5">
           {/* Button A: Stock In */}
           <button
             type="button"
@@ -968,7 +1098,33 @@ export default function FeedStockInwardTab({
                 </span>
               </div>
               <p className="text-[9px] sm:text-[10px] text-emerald-100 truncate">
-                Add to {selectedFarm}
+                Single item to {selectedFarm}
+              </p>
+            </div>
+            <span className="text-xs font-bold text-white/50 group-hover:translate-x-0.5 transition hidden sm:inline pr-1">
+              ➔
+            </span>
+          </button>
+
+          {/* Button B: Bulk Stock In (Excel / Multi-Item) */}
+          <button
+            type="button"
+            disabled={!canInward && !canManage}
+            onClick={() => setIsBulkModalOpen(true)}
+            className="group p-2 sm:p-2.5 rounded-xl bg-gradient-to-r from-teal-600 to-cyan-600 hover:from-teal-700 hover:to-cyan-700 active:scale-[0.98] text-white shadow-2xs hover:shadow-xs transition flex items-center gap-2 cursor-pointer text-left disabled:opacity-50"
+          >
+            <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white/20 flex items-center justify-center text-sm sm:text-base shrink-0">
+              📊
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="text-[11px] sm:text-xs font-bold truncate flex items-center gap-1.5">
+                <span>Bulk Stock In</span>
+                <span className="bg-teal-900/50 text-teal-100 text-[9px] px-1.5 py-0.2 rounded font-extrabold truncate">
+                  Excel
+                </span>
+              </div>
+              <p className="text-[9px] sm:text-[10px] text-teal-100 truncate">
+                Multi-item / upload to {selectedFarm}
               </p>
             </div>
             <span className="text-xs font-bold text-white/50 group-hover:translate-x-0.5 transition hidden sm:inline pr-1">
@@ -1003,67 +1159,117 @@ export default function FeedStockInwardTab({
           </button>
         </div>
 
-        {/* Today's Summary Bar */}
-        <div className="flex items-center justify-between bg-white px-3 py-2 rounded-xl border border-slate-200 text-xs shadow-2xs">
-          <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
-            <span className="text-slate-400 font-bold text-[10px] uppercase tracking-wider">
-              Today:
+        {/* Summary & Filter Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-white px-3 py-2 rounded-xl border border-slate-200 text-xs shadow-2xs">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="text-slate-400 font-bold text-[10px] uppercase tracking-wider mr-0.5">
+              Total:
             </span>
             <span className="inline-flex items-center gap-1 font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded text-[11px]">
-              <span>📥</span> {todayInwards.length} In
+              <span>📥</span> {activeInwards.length} In
             </span>
             <span className="inline-flex items-center gap-1 font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded text-[11px]">
-              <span>🥣</span> {todayProductions.length} Out
+              <span>🥣</span> {activeProductions.length} Out
             </span>
+
+            <div className="h-4 w-px bg-slate-200 mx-1 hidden sm:block" />
+
+            {[
+              { id: 'ALL', label: `All (${allMovements.length})` },
+              { id: 'TODAY', label: 'Today' },
+              { id: 'IN', label: 'Stock In' },
+              { id: 'OUT', label: 'Feed Out' },
+            ].map((pill) => (
+              <button
+                key={pill.id}
+                type="button"
+                onClick={() => setMovementFilter(pill.id)}
+                className={`px-2 py-0.5 rounded-md text-[10px] font-bold border transition cursor-pointer ${
+                  movementFilter === pill.id
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                {pill.label}
+              </button>
+            ))}
           </div>
-          <button
-            type="button"
-            onClick={loadData}
-            disabled={loading}
-            className="text-slate-500 hover:text-slate-800 text-xs font-semibold flex items-center gap-1 transition cursor-pointer"
-          >
-            <span>↻</span> {loading ? '...' : 'Refresh'}
-          </button>
+
+          <div className="flex items-center gap-2">
+            <div className="relative">
+              <input
+                type="text"
+                placeholder="Search item, batch, date..."
+                value={movementSearch}
+                onChange={(e) => setMovementSearch(e.target.value)}
+                className="h-7 w-36 sm:w-44 pl-6 pr-5 border border-slate-300 rounded-lg text-[11px] bg-slate-50 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
+              />
+              <span className="absolute left-1.5 top-1.5 text-[10px] text-slate-400">🔍</span>
+              {movementSearch && (
+                <button
+                  type="button"
+                  onClick={() => setMovementSearch('')}
+                  className="absolute right-1.5 top-1 text-[10px] text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={loadData}
+              disabled={loading}
+              className="text-slate-500 hover:text-slate-800 text-xs font-semibold flex items-center gap-1 transition cursor-pointer"
+            >
+              <span>↻</span> {loading ? '...' : 'Refresh'}
+            </button>
+          </div>
         </div>
 
-        {/* Today's Movement Log */}
+        {/* Movement Log */}
         <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
           <div className="px-3 py-2 bg-slate-50/80 border-b border-slate-200 flex justify-between items-center gap-2 flex-wrap">
             <div className="flex items-center gap-1.5">
               <span className="text-xs">📜</span>
               <h2 className="text-xs font-bold text-slate-800 uppercase tracking-wide">
-                Today's Movement Log
+                Movement Log
               </h2>
             </div>
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] font-bold text-slate-500 bg-slate-200/60 px-2 py-0.5 rounded-full">
-                  {todayMovements.length} transactions
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setViewMode('stock')}
-                  className="text-[11px] font-bold text-blue-700 hover:text-blue-900 bg-blue-50 hover:bg-blue-100 px-2 py-0.5 rounded-lg border border-blue-200 flex items-center gap-1 transition cursor-pointer"
-                >
-                  <span>📦</span> Stock Report ➔
-                </button>
-              </div>
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] font-bold text-slate-500 bg-slate-200/60 px-2 py-0.5 rounded-full">
+                {filteredMovements.length} transactions
+              </span>
+              <button
+                type="button"
+                onClick={() => setViewMode('stock')}
+                className="text-[11px] font-bold text-blue-700 hover:text-blue-900 bg-blue-50 hover:bg-blue-100 px-2 py-0.5 rounded-lg border border-blue-200 flex items-center gap-1 transition cursor-pointer"
+              >
+                <span>📦</span> Stock Report ➔
+              </button>
+            </div>
           </div>
 
           {loading ? (
             <div className="p-6 text-center text-xs text-slate-400">
-              Loading today's activity...
+              Loading activity...
             </div>
-          ) : todayMovements.length === 0 ? (
+          ) : filteredMovements.length === 0 ? (
             <div className="p-6 text-center text-slate-400 space-y-1">
-              <p className="text-xs font-semibold text-slate-600">No movements recorded today</p>
+              <p className="text-xs font-semibold text-slate-600">
+                {movementFilter === 'TODAY'
+                  ? 'No movements recorded today'
+                  : 'No movements recorded yet'}
+              </p>
               <p className="text-[11px]">
-                Tap <strong className="text-emerald-700">+ Stock In</strong> or{' '}
+                Tap <strong className="text-emerald-700">+ Stock In</strong>,{' '}
+                <strong className="text-teal-700">Bulk Stock In</strong>, or{' '}
                 <strong className="text-blue-700">Feed Production (OUT)</strong> above.
               </p>
             </div>
           ) : (
-            <div className="divide-y divide-slate-100">
-              {todayMovements.map((m) => (
+            <div className="divide-y divide-slate-100 max-h-[420px] overflow-y-auto">
+              {filteredMovements.map((m) => (
                 <div
                   key={`${m.kind}-${m.id}`}
                   className="px-3 py-2.5 flex items-center justify-between gap-2 hover:bg-slate-50/70"
@@ -1079,13 +1285,20 @@ export default function FeedStockInwardTab({
                       {m.kind === 'IN' ? '📥' : '🥣'}
                     </span>
                     <div className="min-w-0">
-                      <p className="text-xs font-semibold text-slate-900 truncate">{m.title}</p>
-                      <p className="text-[10px] text-slate-500 truncate">{m.subtitle}</p>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-xs font-bold text-slate-900 truncate">
+                          {m.title}
+                        </span>
+                        <span className="px-1.5 py-0.2 rounded bg-slate-100 border border-slate-200 text-[10px] font-bold text-slate-700 tabular-nums shrink-0">
+                          {m.dateLabel}
+                        </span>
+                      </div>
+                      <p className="text-[10px] text-slate-500 truncate mt-0.5">{m.subtitle}</p>
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <span
-                      className={`px-2 py-0.5 rounded-md border text-xs font-semibold tabular-nums ${
+                      className={`px-2 py-0.5 rounded-md border text-xs font-bold tabular-nums ${
                         m.kind === 'IN'
                           ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
                           : 'bg-blue-50 border-blue-200 text-blue-800'
@@ -1093,6 +1306,18 @@ export default function FeedStockInwardTab({
                     >
                       {m.qtyLabel}
                     </span>
+
+                    {isApprover && (
+                      <button
+                        type="button"
+                        disabled={cancellingId === m.id}
+                        onClick={() => handleDeleteMovement(m)}
+                        className="px-2 py-1 rounded-md border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold cursor-pointer disabled:opacity-50 transition"
+                        title="Delete & reverse this entry (Admin only)"
+                      >
+                        {cancellingId === m.id ? '...' : '🗑️ Delete'}
+                      </button>
+                    )}
                   </div>
                 </div>
               ))}
@@ -1196,6 +1421,17 @@ export default function FeedStockInwardTab({
                   <span className="w-2 h-2 rounded-full bg-slate-400 inline-block" />
                   <span>Out of Stock ({stockCounts.out})</span>
                 </button>
+
+                {(canInward || canManage) && (
+                  <button
+                    type="button"
+                    onClick={() => setIsBulkModalOpen(true)}
+                    className="px-2.5 py-1 rounded-lg text-[11px] font-bold border border-teal-300 bg-teal-50 text-teal-800 hover:bg-teal-100 transition cursor-pointer shrink-0 flex items-center gap-1"
+                  >
+                    <span>📥</span>
+                    <span>Bulk Stock In</span>
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -2099,6 +2335,24 @@ export default function FeedStockInwardTab({
           </div>
         </div>
       )}
+      {/* Bulk Multi-Item / Excel Stock In Modal */}
+      <FeedBulkStockInModal
+        isOpen={isBulkModalOpen}
+        onClose={() => setIsBulkModalOpen(false)}
+        selectedFarm={selectedFarm}
+        activeFirm={activeFirm}
+        masterItems={allItems}
+        activeSuppliers={activeSuppliers}
+        allowAllPastDates={isApprover}
+        defaultOperator={user?.name || ''}
+        onSuccess={async (msg) => {
+          setSuccessMsg(msg);
+          setRegisterRefreshKey((k) => k + 1);
+          await loadData();
+          setTimeout(() => setSuccessMsg(''), 5000);
+        }}
+      />
+
       {/* Feed Production (OUT) Modal */}
       <FeedProductionModal
         isOpen={isProductionModalOpen}

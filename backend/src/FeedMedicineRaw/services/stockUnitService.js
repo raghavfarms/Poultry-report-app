@@ -26,15 +26,19 @@ export function toBaseQuantity(quantity, uom = 'kg') {
 /**
  * Generates next sequential Inward Number: INW-0001, INW-0002, ...
  */
-export async function getNextInwardNumber() {
-  const last = await FeedStockInward.findOne({ inwardNumber: /^INW-\d+$/ })
-    .sort({ createdAt: -1 })
+export async function getNextInwardNumberStart() {
+  const docs = await FeedStockInward.find({ inwardNumber: /^INW-\d+$/ })
     .select('inwardNumber')
     .lean();
+  let maxNum = 0;
+  for (const d of docs) {
+    const n = parseInt(String(d.inwardNumber).replace('INW-', ''), 10);
+    if (!Number.isNaN(n) && n > maxNum) maxNum = n;
+  }
+  return maxNum + 1;
+}
 
-  if (!last?.inwardNumber) return 'INW-0001';
-
-  const lastNum = parseInt(last.inwardNumber.replace('INW-', ''), 10);
-  const nextNum = (Number.isNaN(lastNum) ? 0 : lastNum) + 1;
+export async function getNextInwardNumber() {
+  const nextNum = await getNextInwardNumberStart();
   return `INW-${String(nextNum).padStart(4, '0')}`;
 }

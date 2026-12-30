@@ -63,8 +63,9 @@ export default function FeedProductionModal({
     [eligibleFormulations, formulationId]
   );
 
-  const stockByItemId = useMemo(() => {
-    const map = new Map();
+  const { stockByItemId, stockByItemName } = useMemo(() => {
+    const byId = new Map();
+    const byName = new Map();
     for (const s of farmStocks) {
       if (!s.item?._id) continue;
       let usableQty = Number(s.currentQty) || 0;
@@ -74,9 +75,13 @@ export default function FeedProductionModal({
           .reduce((acc, b) => acc + (Number(b.qty) || 0), 0);
         usableQty = Math.min(usableQty, Number(validSum.toFixed(4)));
       }
-      map.set(String(s.item._id), usableQty);
+      byId.set(String(s.item._id), usableQty);
+      const nameKey = String(s.item.name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+      if (nameKey && (!byName.has(nameKey) || usableQty > (byName.get(nameKey) || 0))) {
+        byName.set(nameKey, usableQty);
+      }
     }
-    return map;
+    return { stockByItemId: byId, stockByItemName: byName };
   }, [farmStocks]);
 
   const tonsNum = Number(batchTons) || 0;
@@ -89,7 +94,15 @@ export default function FeedProductionModal({
     return (selectedFormulation.items || []).map((it) => {
       const rawScaled = Number((Number(it.quantity || 0) * scaleFactor).toFixed(4));
       const { baseQty, baseUom } = toBasePreview(rawScaled, it.uom || 'kg');
-      const available = stockByItemId.get(String(it.itemId)) || 0;
+      const byIdQty = stockByItemId.get(String(it.itemId));
+      const nameKey = String(it.itemName || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+      const fallbackQty = stockByItemName.get(nameKey);
+      const available =
+        byIdQty !== undefined && byIdQty > 0
+          ? byIdQty
+          : fallbackQty !== undefined
+            ? fallbackQty
+            : byIdQty || 0;
       const isOk = available + 0.0001 >= baseQty;
 
       return {
@@ -102,7 +115,7 @@ export default function FeedProductionModal({
         isOk,
       };
     });
-  }, [selectedFormulation, tonsNum, stockByItemId]);
+  }, [selectedFormulation, tonsNum, stockByItemId, stockByItemName]);
 
   // Real mixed weight equals the actual sum of scaled ingredients (e.g. 999.5 kg if recipe is 999.5 kg)
   const grossProducedKg = useMemo(() => {
