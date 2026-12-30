@@ -1112,7 +1112,7 @@ export default function FeedFlocksTab({
                 <th className="py-2.5 px-3">Start Date &amp; Age</th>
                 <th className="py-2.5 px-3 text-center">Sheds</th>
                 <th className="py-2.5 px-3 text-right">Placed (F / M)</th>
-                <th className="py-2.5 px-3 text-right">Mortality (F / M)</th>
+                <th className="py-2.5 px-3 text-right">Opening Mort (F / M)</th>
                 <th className="py-2.5 px-3 text-right">Live Birds</th>
                 <th className="py-2.5 px-3 text-center">Status</th>
                 {canManage && <th className="py-2.5 px-3 text-center w-14">Actions</th>}
@@ -1139,9 +1139,11 @@ export default function FeedFlocksTab({
                   const initF = Number(fl.totalFemaleBirds) || 0;
                   const initM = Number(fl.totalMaleBirds) || 0;
                   const initTot = Number(fl.totalBirds) || initF + initM;
+                  const openMortF = Number(fl.openingMortalityFemale) || 0;
+                  const openMortM = Number(fl.openingMortalityMale) || 0;
+                  const openMortTot = Number(fl.openingMortalityTotal) || openMortF + openMortM;
                   const mortF = Number(fl.cumulativeMortalityFemale) || 0;
                   const mortM = Number(fl.cumulativeMortalityMale) || 0;
-                  const mortTot = Number(fl.cumulativeMortalityTotal) || mortF + mortM;
                   const liveF =
                     fl.liveFemaleBirds !== undefined
                       ? Number(fl.liveFemaleBirds)
@@ -1224,10 +1226,10 @@ export default function FeedFlocksTab({
                         </td>
                         <td className="py-2.5 px-3 text-right whitespace-nowrap">
                           <div className="font-mono font-bold text-rose-700">
-                            {mortTot.toLocaleString()}
+                            {openMortTot.toLocaleString()}
                           </div>
-                          <div className="text-[10px] font-mono text-slate-500">
-                            {mortF.toLocaleString()} / {mortM.toLocaleString()}
+                          <div className="text-[10px] font-mono text-slate-600">
+                            {openMortF.toLocaleString()} / {openMortM.toLocaleString()}
                           </div>
                         </td>
                         <td className="py-2.5 px-3 text-right whitespace-nowrap">
@@ -1281,8 +1283,8 @@ export default function FeedFlocksTab({
                                     <th className="py-1.5 px-3 text-right">Female</th>
                                     <th className="py-1.5 px-3 text-right">Male</th>
                                     <th className="py-1.5 px-3 text-right">Total Placed</th>
-                                    <th className="py-1.5 px-3 text-right">Mortality F</th>
-                                    <th className="py-1.5 px-3 text-right">Mortality M</th>
+                                    <th className="py-1.5 px-3 text-right">Open Mort F</th>
+                                    <th className="py-1.5 px-3 text-right">Open Mort M</th>
                                     <th className="py-1.5 px-3 text-right">Live Birds</th>
                                     <th className="py-1.5 px-3 text-right">Capacity</th>
                                   </tr>
@@ -1292,6 +1294,8 @@ export default function FeedFlocksTab({
                                     const pInitF = Number(p.femaleBirds) || 0;
                                     const pInitM = Number(p.maleBirds) || 0;
                                     const pInitT = Number(p.totalBirds) || pInitF + pInitM;
+                                    const pOpenF = Number(p.openingMortalityFemale) || 0;
+                                    const pOpenM = Number(p.openingMortalityMale) || 0;
                                     const pMortF = Number(p.mortalityFemale) || 0;
                                     const pMortM = Number(p.mortalityMale) || 0;
                                     const pLiveF =
@@ -1337,11 +1341,11 @@ export default function FeedFlocksTab({
                                         <td className="py-1.5 px-3 text-right font-mono font-bold text-slate-900">
                                           {pInitT.toLocaleString()}
                                         </td>
-                                        <td className="py-1.5 px-3 text-right font-mono text-rose-600">
-                                          {pMortF.toLocaleString()}
+                                        <td className="py-1.5 px-3 text-right font-mono text-rose-600 whitespace-nowrap">
+                                          {pOpenF.toLocaleString()}
                                         </td>
-                                        <td className="py-1.5 px-3 text-right font-mono text-rose-600">
-                                          {pMortM.toLocaleString()}
+                                        <td className="py-1.5 px-3 text-right font-mono text-rose-600 whitespace-nowrap">
+                                          {pOpenM.toLocaleString()}
                                         </td>
                                         <td className="py-1.5 px-3 text-right font-mono font-bold text-emerald-700 whitespace-nowrap">
                                           {pLiveT.toLocaleString()}

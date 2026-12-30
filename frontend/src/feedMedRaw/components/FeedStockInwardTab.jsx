@@ -538,39 +538,44 @@ export default function FeedStockInwardTab({
   const handleExportStockExcel = () => {
     const rows = filteredStocks.map((s) => {
       const isFeed = s.stockCategory === 'FINISHED_FEED';
-      const isMed = s.stockCategory === 'FEED_MEDICINE';
       const name = isFeed ? s.formulation?.feedName : s.item?.name;
-      const code = isFeed ? s.formulation?.bomNumber : s.item?.code;
-      const packSize = isMed ? Number(s.item?.packSize) || 0 : 0;
-      const packs =
-        packSize > 1 && s.item?.uom === s.baseUom
-          ? `${Number((s.currentQty / packSize).toFixed(2))} ${s.item?.packagingType || 'Pack'}`
+      const unit = s.baseUom || s.item?.uom || '-';
+      const packSize = !isFeed ? Number(s.item?.packSize) || 0 : 0;
+      const noOfPack =
+        packSize > 0 && (!s.item?.uom || s.item?.uom === s.baseUom)
+          ? Number(((Number(s.currentQty) || 0) / packSize).toFixed(2))
           : '-';
       const batchText =
         (s.batches || []).length > 0
-          ? s.batches.map((b) => `${b.batchNumber} (${b.expiryDate || '-'})`).join(', ')
+          ? s.batches.map((b) => b.batchNumber).filter(Boolean).join(', ')
           : '-';
+
       return {
-        Farm: s.farm?.name || selectedFarm,
-        Code: code || '-',
-        Item: name || '-',
-        Category:
-          s.stockCategory === 'RAW_MATERIAL'
-            ? 'Raw Material'
-            : s.stockCategory === 'FEED_MEDICINE'
-              ? 'Feed Medicine'
-              : 'Feed Formulation',
-        Packs: packs,
-        'Total In Stock': `${s.currentQty || 0} ${s.baseUom}`,
-        Batches: batchText,
-        'Next Expiry': s.nextExpiry ? formatDateDDMMYYYY(s.nextExpiry) : '-',
-        Status: s.shelfStatus || 'SAFE',
+        'Item Name': name || '-',
+        Unit: unit,
+        'Pack Size': packSize > 0 ? packSize : '-',
+        'No of Pack': noOfPack,
+        'Total Stock': Number(s.currentQty || 0),
+        Expiry: s.nextExpiry ? formatDateDDMMYYYY(s.nextExpiry) : '-',
+        Batch: batchText || '-',
       };
     });
     const ws = XLSX.utils.json_to_sheet(rows);
+    ws['!cols'] = [
+      { wch: 28 },
+      { wch: 8 },
+      { wch: 11 },
+      { wch: 12 },
+      { wch: 13 },
+      { wch: 14 },
+      { wch: 20 },
+    ];
     const wb = XLSX.utils.book_new();
+    const safeFarmName = String(activeFirm?.name || selectedFarm || 'Farm')
+      .trim()
+      .replace(/\s+/g, '_');
     XLSX.utils.book_append_sheet(wb, ws, 'Stock_Report');
-    XLSX.writeFile(wb, `FeedMedRaw_Stock_${selectedFarm}_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    XLSX.writeFile(wb, `${safeFarmName}_Stock_Report_${getLocalYMD()}.xlsx`);
   };
 
   const handleExportStockPdf = () => {
