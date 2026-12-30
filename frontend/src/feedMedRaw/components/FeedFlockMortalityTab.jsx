@@ -1465,15 +1465,15 @@ export default function FeedFlockMortalityTab({
                   className={`rounded-xl border overflow-hidden text-left tabular-nums transition cursor-pointer bg-white shadow-2xs ${
                     isSelected
                       ? 'border-emerald-500 ring-2 ring-emerald-500/70'
-                      : 'border-slate-200 hover:border-teal-300 hover:shadow-xs'
+                      : 'border-slate-300 hover:border-teal-400 hover:shadow-xs'
                   }`}
                 >
                   {/* Card Header: Flock + Feed Balance */}
                   <div
                     className={`px-2.5 py-1.5 border-b flex items-center justify-between gap-2 text-[11px] ${
                       isSelected
-                        ? 'bg-emerald-50/90 border-emerald-200'
-                        : 'bg-slate-50/90 border-slate-200/80'
+                        ? 'bg-emerald-50/90 border-emerald-300'
+                        : 'bg-slate-100 border-slate-300'
                     }`}
                   >
                     <div className="flex items-center gap-1.5 min-w-0">
@@ -1481,7 +1481,7 @@ export default function FeedFlockMortalityTab({
                         🐥 {b.label}
                       </span>
                       {b.ageText && b.ageText !== '—' && (
-                        <span className="px-1.5 py-0.2 rounded bg-teal-50 border border-teal-200 text-teal-800 text-[10px] font-bold">
+                        <span className="px-1.5 py-0.2 rounded bg-teal-50 border border-teal-300 text-teal-900 text-[10px] font-bold">
                           {b.ageText}
                         </span>
                       )}
@@ -1489,11 +1489,11 @@ export default function FeedFlockMortalityTab({
 
                     <div className="flex items-center gap-1.5 text-[10px] font-bold shrink-0">
                       <span className="text-blue-800">Made {b.producedKg.toLocaleString()}</span>
-                      <span className="text-slate-300">·</span>
+                      <span className="text-slate-500">·</span>
                       <span className="text-amber-800">Fed {b.issuedKg.toLocaleString()}</span>
                       {b.maleIssuedKg > 0 && (
                         <>
-                          <span className="text-slate-300">·</span>
+                          <span className="text-slate-500">·</span>
                           <span className="text-sky-800" title="Shared Male Feed fed to this flock">
                             ♂ {b.maleIssuedKg.toLocaleString()}
                           </span>
@@ -1502,8 +1502,8 @@ export default function FeedFlockMortalityTab({
                       <span
                         className={`px-1.5 py-0.5 rounded-md border ${
                           isLowLeft
-                            ? 'bg-rose-50 border-rose-200 text-rose-800'
-                            : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                            ? 'bg-rose-50 border-rose-300 text-rose-800'
+                            : 'bg-emerald-50 border-emerald-300 text-emerald-800'
                         }`}
                       >
                         Left {b.leftKg.toLocaleString()} kg
@@ -1512,15 +1512,15 @@ export default function FeedFlockMortalityTab({
                   </div>
 
                   {/* 3 Clean Aligned Stat Columns */}
-                  <div className="grid grid-cols-3 divide-x divide-slate-200/80 py-1.5 text-center">
+                  <div className="grid grid-cols-3 divide-x divide-slate-300 py-1.5 text-center">
                     <div className="px-2">
-                      <p className="text-[9px] font-bold text-slate-500 uppercase tracking-wider">
+                      <p className="text-[9px] font-bold text-slate-700 uppercase tracking-wider">
                         Placed
                       </p>
                       <p className="text-xs font-extrabold text-slate-950 mt-0.5">
                         {b.placedBirds.toLocaleString()}
                       </p>
-                      <p className="text-[9px] text-slate-500 font-medium">
+                      <p className="text-[10px] text-slate-700 font-semibold">
                         {b.placedF.toLocaleString()}F · {b.placedM.toLocaleString()}M
                       </p>
                     </div>
@@ -1532,7 +1532,7 @@ export default function FeedFlockMortalityTab({
                       <p className="text-xs font-extrabold text-rose-800 mt-0.5">
                         {b.cumMortTotal.toLocaleString()}
                       </p>
-                      <p className="text-[9px] text-slate-500 font-medium">
+                      <p className="text-[10px] text-slate-700 font-semibold">
                         {b.cumMortF.toLocaleString()}F · {b.cumMortM.toLocaleString()}M
                       </p>
                     </div>
@@ -1544,7 +1544,7 @@ export default function FeedFlockMortalityTab({
                       <p className="text-xs font-extrabold text-emerald-800 mt-0.5">
                         {b.liveBirds.toLocaleString()}
                       </p>
-                      <p className="text-[9px] text-slate-500 font-medium">
+                      <p className="text-[10px] text-slate-700 font-semibold">
                         {b.liveF.toLocaleString()}F · {b.liveM.toLocaleString()}M
                       </p>
                     </div>
@@ -1575,17 +1575,17 @@ export default function FeedFlockMortalityTab({
                   className={`rounded-xl border overflow-hidden text-left tabular-nums transition cursor-pointer bg-white shadow-2xs ${
                     filterFlockId === 'All'
                       ? 'border-slate-300'
-                      : 'border-amber-300 hover:border-emerald-400'
+                      : 'border-amber-400 hover:border-emerald-500'
                   }`}
                 >
-                  <div className="px-2.5 py-1.5 border-b border-slate-200/80 bg-slate-100/80 flex items-center justify-between gap-2 text-[11px]">
-                    <span className="font-extrabold text-slate-900 text-xs">
+                  <div className="px-2.5 py-1.5 border-b border-slate-300 bg-slate-100 flex items-center justify-between gap-2 text-[11px]">
+                    <span className="font-extrabold text-slate-950 text-xs">
                       🏢 {selectedFarm} Total ({eligibleFlocks.length} Flocks)
                     </span>
                     <span
                       className={`px-1.5 py-0.5 rounded-md border text-[10px] font-bold ${
                         filterFlockId === 'All'
-                          ? 'bg-white border-slate-300 text-slate-700'
+                          ? 'bg-white border-slate-300 text-slate-900'
                           : 'bg-emerald-600 border-emerald-600 text-white'
                       }`}
                     >
@@ -1593,15 +1593,15 @@ export default function FeedFlockMortalityTab({
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-3 divide-x divide-slate-200/80 py-1.5 text-center">
+                  <div className="grid grid-cols-3 divide-x divide-slate-300 py-1.5 text-center">
                     <div className="px-2">
-                      <p className="text-[9px] font-bold text-slate-500 uppercase tracking-wider">
+                      <p className="text-[9px] font-bold text-slate-700 uppercase tracking-wider">
                         Total Placed
                       </p>
                       <p className="text-xs font-extrabold text-slate-950 mt-0.5">
                         {totPlaced.toLocaleString()}
                       </p>
-                      <p className="text-[9px] text-slate-500 font-medium">
+                      <p className="text-[10px] text-slate-700 font-semibold">
                         {totPlacedF.toLocaleString()}F · {totPlacedM.toLocaleString()}M
                       </p>
                     </div>
@@ -1613,7 +1613,7 @@ export default function FeedFlockMortalityTab({
                       <p className="text-xs font-extrabold text-rose-800 mt-0.5">
                         {totMort.toLocaleString()}
                       </p>
-                      <p className="text-[9px] text-slate-500 font-medium">
+                      <p className="text-[10px] text-slate-700 font-semibold">
                         {totMortF.toLocaleString()}F · {totMortM.toLocaleString()}M
                       </p>
                     </div>
@@ -1625,7 +1625,7 @@ export default function FeedFlockMortalityTab({
                       <p className="text-xs font-extrabold text-emerald-800 mt-0.5">
                         {totLive.toLocaleString()}
                       </p>
-                      <p className="text-[9px] text-slate-500 font-medium">
+                      <p className="text-[10px] text-slate-700 font-semibold">
                         {totLiveF.toLocaleString()}F · {totLiveM.toLocaleString()}M
                       </p>
                     </div>

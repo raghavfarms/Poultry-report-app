@@ -45,10 +45,17 @@ function toBasePreview(quantity, uom = 'kg') {
   return { baseQty: Number(qty.toFixed(3)), baseUom: 'kg' };
 }
 
+function toLocalYMD(d) {
+  if (!d) return '';
+  const dt = new Date(d);
+  if (Number.isNaN(dt.getTime())) return '';
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+}
+
 function getLocalYMD(daysOffset = 0) {
   const dt = new Date();
   dt.setDate(dt.getDate() + daysOffset);
-  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+  return toLocalYMD(dt);
 }
 
 const INITIAL_FORM = {
@@ -200,7 +207,8 @@ export default function FeedStockInwardTab({
   const [modalError, setModalError] = useState('');
   const [cancellingId, setCancellingId] = useState(null);
   const [resettingFarmData, setResettingFarmData] = useState(false);
-  const [movementFilter, setMovementFilter] = useState('ALL'); // ALL | TODAY | IN | OUT
+  const [movementDate, setMovementDate] = useState(() => getLocalYMD());
+  const [movementFilter, setMovementFilter] = useState('ALL'); // ALL | IN | OUT
   const [movementSearch, setMovementSearch] = useState('');
 
   // Edit Stock Modal state (Name, Quantity, Batch, Expiry)
@@ -626,9 +634,7 @@ export default function FeedStockInwardTab({
     const todayKey = getLocalYMD();
 
     const inItems = activeInwards.map((entry) => {
-      const dateStr = entry.inwardDate
-        ? new Date(entry.inwardDate).toISOString().slice(0, 10)
-        : '';
+      const dateStr = toLocalYMD(entry.inwardDate);
       const displayQty =
         Number(entry.baseQty) > 0
           ? Number(entry.baseQty)
@@ -659,9 +665,7 @@ export default function FeedStockInwardTab({
     });
 
     const outItems = activeProductions.map((b) => {
-      const dateStr = b.productionDate
-        ? new Date(b.productionDate).toISOString().slice(0, 10)
-        : '';
+      const dateStr = toLocalYMD(b.productionDate);
       return {
         kind: 'OUT',
         id: b._id,
@@ -695,10 +699,23 @@ export default function FeedStockInwardTab({
     });
   }, [activeInwards, activeProductions]);
 
+  const dateScopedMovements = useMemo(() => {
+    if (!movementDate) return allMovements;
+    return allMovements.filter((m) => m.dateKey === movementDate);
+  }, [allMovements, movementDate]);
+
+  const dateInCount = useMemo(
+    () => dateScopedMovements.filter((m) => m.kind === 'IN').length,
+    [dateScopedMovements],
+  );
+  const dateOutCount = useMemo(
+    () => dateScopedMovements.filter((m) => m.kind === 'OUT').length,
+    [dateScopedMovements],
+  );
+
   const filteredMovements = useMemo(() => {
     const q = movementSearch.trim().toLowerCase();
-    return allMovements.filter((m) => {
-      if (movementFilter === 'TODAY' && !m.isToday) return false;
+    return dateScopedMovements.filter((m) => {
       if (movementFilter === 'IN' && m.kind !== 'IN') return false;
       if (movementFilter === 'OUT' && m.kind !== 'OUT') return false;
       if (q) {
@@ -707,7 +724,7 @@ export default function FeedStockInwardTab({
       }
       return true;
     });
-  }, [allMovements, movementFilter, movementSearch]);
+  }, [dateScopedMovements, movementFilter, movementSearch]);
 
   const handleDeleteMovement = async (m) => {
     if (!isApprover || !m?.id) return;
@@ -1162,21 +1179,50 @@ export default function FeedStockInwardTab({
         {/* Summary & Filter Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 bg-white px-3 py-2 rounded-xl border border-slate-200 text-xs shadow-2xs">
           <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="text-slate-400 font-bold text-[10px] uppercase tracking-wider mr-0.5">
-              Total:
-            </span>
+            <input
+              type="date"
+              value={movementDate}
+              max={getLocalYMD()}
+              onChange={(e) => setMovementDate(e.target.value)}
+              className="h-7 px-2 border border-slate-300 rounded-lg text-[11px] font-semibold bg-slate-50 text-slate-800 focus:ring-1 focus:ring-emerald-500 focus:outline-none cursor-pointer"
+              title="Show movements for selected date"
+            />
+            <button
+              type="button"
+              onClick={() => setMovementDate(getLocalYMD())}
+              className={`px-2 py-0.5 rounded-md text-[10px] font-bold border transition cursor-pointer ${
+                movementDate === getLocalYMD()
+                  ? 'bg-emerald-600 text-white border-emerald-600'
+                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              Today
+            </button>
+            <button
+              type="button"
+              onClick={() => setMovementDate('')}
+              className={`px-2 py-0.5 rounded-md text-[10px] font-bold border transition cursor-pointer ${
+                movementDate === ''
+                  ? 'bg-slate-800 text-white border-slate-800'
+                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              All Dates ({allMovements.length})
+            </button>
+
+            <div className="h-4 w-px bg-slate-200 mx-0.5 hidden sm:block" />
+
             <span className="inline-flex items-center gap-1 font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded text-[11px]">
-              <span>📥</span> {activeInwards.length} In
+              <span>📥</span> {dateInCount} In
             </span>
             <span className="inline-flex items-center gap-1 font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded text-[11px]">
-              <span>🥣</span> {activeProductions.length} Out
+              <span>🥣</span> {dateOutCount} Out
             </span>
 
-            <div className="h-4 w-px bg-slate-200 mx-1 hidden sm:block" />
+            <div className="h-4 w-px bg-slate-200 mx-0.5 hidden sm:block" />
 
             {[
-              { id: 'ALL', label: `All (${allMovements.length})` },
-              { id: 'TODAY', label: 'Today' },
+              { id: 'ALL', label: `All (${dateScopedMovements.length})` },
               { id: 'IN', label: 'Stock In' },
               { id: 'OUT', label: 'Feed Out' },
             ].map((pill) => (
@@ -1199,7 +1245,7 @@ export default function FeedStockInwardTab({
             <div className="relative">
               <input
                 type="text"
-                placeholder="Search item, batch, date..."
+                placeholder="Search item, batch..."
                 value={movementSearch}
                 onChange={(e) => setMovementSearch(e.target.value)}
                 className="h-7 w-36 sm:w-44 pl-6 pr-5 border border-slate-300 rounded-lg text-[11px] bg-slate-50 focus:ring-1 focus:ring-emerald-500 focus:outline-none"
@@ -1230,11 +1276,18 @@ export default function FeedStockInwardTab({
         {/* Movement Log */}
         <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
           <div className="px-3 py-2 bg-slate-50/80 border-b border-slate-200 flex justify-between items-center gap-2 flex-wrap">
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 flex-wrap">
               <span className="text-xs">📜</span>
               <h2 className="text-xs font-bold text-slate-800 uppercase tracking-wide">
                 Movement Log
               </h2>
+              <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                {movementDate
+                  ? movementDate === getLocalYMD()
+                    ? `Today · ${formatDateDDMMYYYY(`${movementDate}T12:00:00`)}`
+                    : formatDateDDMMYYYY(`${movementDate}T12:00:00`)
+                  : 'All Dates'}
+              </span>
             </div>
             <div className="flex items-center gap-2">
               <span className="text-[10px] font-bold text-slate-500 bg-slate-200/60 px-2 py-0.5 rounded-full">
@@ -1257,14 +1310,24 @@ export default function FeedStockInwardTab({
           ) : filteredMovements.length === 0 ? (
             <div className="p-6 text-center text-slate-400 space-y-1">
               <p className="text-xs font-semibold text-slate-600">
-                {movementFilter === 'TODAY'
-                  ? 'No movements recorded today'
-                  : 'No movements recorded yet'}
+                {movementSearch
+                  ? 'No matching movements found'
+                  : movementDate
+                    ? movementDate === getLocalYMD()
+                      ? `No movements recorded today (${formatDateDDMMYYYY(`${movementDate}T12:00:00`)})`
+                      : `No movements recorded on ${formatDateDDMMYYYY(`${movementDate}T12:00:00`)}`
+                    : 'No movements recorded yet'}
               </p>
               <p className="text-[11px]">
-                Tap <strong className="text-emerald-700">+ Stock In</strong>,{' '}
-                <strong className="text-teal-700">Bulk Stock In</strong>, or{' '}
-                <strong className="text-blue-700">Feed Production (OUT)</strong> above.
+                {movementDate && !movementSearch
+                  ? 'Pick another date above, click All Dates, or log a new Stock In / Feed Production entry.'
+                  : (
+                    <>
+                      Tap <strong className="text-emerald-700">+ Stock In</strong>,{' '}
+                      <strong className="text-teal-700">Bulk Stock In</strong>, or{' '}
+                      <strong className="text-blue-700">Feed Production (OUT)</strong> above.
+                    </>
+                    )}
               </p>
             </div>
           ) : (
