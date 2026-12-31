@@ -500,6 +500,21 @@ export async function createDailyFlockShedEntry(req, res) {
       return res.status(dateCheck.status).json({ success: false, message: dateCheck.error });
     }
 
+    // Strict 1-entry-per-flock-per-day guard (existing entry stays untouched)
+    const duplicateEntry = await DailyFlockShedEntry.findOne({
+      flock: flock._id,
+      entryDate: dateCheck.ymd,
+      status: 'COMPLETED',
+    })
+      .select('entryNumber')
+      .lean();
+    if (duplicateEntry) {
+      return res.status(409).json({
+        success: false,
+        message: `Duplicate entry: ${flock.flockName || flock.code} already has an entry (${duplicateEntry.entryNumber}) on ${dateCheck.ymd}. Only 1 entry per day is allowed — existing entry remains unchanged.`,
+      });
+    }
+
     const stockResult = await applyNetFeedStockDeltas({
       farmId,
       oldNeededMap: new Map(),
@@ -619,6 +634,21 @@ export async function bulkCreateDailyFlockShedEntries(req, res) {
       return res.status(dateCheck.status).json({ success: false, message: dateCheck.error });
     }
 
+    // Strict 1-entry-per-flock-per-day guard (existing entry stays untouched)
+    const duplicateEntry = await DailyFlockShedEntry.findOne({
+      flock: flock._id,
+      entryDate: dateCheck.ymd,
+      status: 'COMPLETED',
+    })
+      .select('entryNumber')
+      .lean();
+    if (duplicateEntry) {
+      return res.status(409).json({
+        success: false,
+        message: `Duplicate entry: ${flock.flockName || flock.code} already has an entry (${duplicateEntry.entryNumber}) on ${dateCheck.ymd}. Only 1 entry per day is allowed — existing entry remains unchanged.`,
+      });
+    }
+
     if (!Array.isArray(flockEntries) || flockEntries.length === 0) {
       return res.status(400).json({
         success: false,
@@ -694,6 +724,24 @@ export async function bulkCreateDailyFlockShedEntries(req, res) {
       return res.status(400).json({
         success: false,
         message: 'Enter feed quantity or daily mortality in at least one shed.',
+      });
+    }
+
+    // Strict 1-entry-per-flock-per-day guard across all non-empty blocks (existing entries remain untouched)
+    const duplicateEntries = await DailyFlockShedEntry.find({
+      flock: { $in: preparedBlocks.map((b) => b.flock._id) },
+      entryDate: dateCheck.ymd,
+      status: 'COMPLETED',
+    })
+      .select('flockName flockCode entryNumber')
+      .lean();
+    if (duplicateEntries.length > 0) {
+      const dupList = duplicateEntries
+        .map((d) => `${d.flockName || d.flockCode} (${d.entryNumber})`)
+        .join(', ');
+      return res.status(409).json({
+        success: false,
+        message: `Duplicate entry blocked for ${dateCheck.ymd}: ${dupList} already entered. Only 1 entry per flock per day is allowed — existing entry remains unchanged.`,
       });
     }
 
@@ -876,6 +924,20 @@ export async function updateDailyFlockShedEntry(req, res) {
         const dateCheck = validateEntryDateWindow(entryDate, req.user?.role, 'Entry Date');
         if (dateCheck.error) {
           return res.status(dateCheck.status).json({ success: false, message: dateCheck.error });
+        }
+        const dupOnTargetDate = await DailyFlockShedEntry.findOne({
+          _id: { $ne: existing._id },
+          flock: existing.flock,
+          entryDate: dateCheck.ymd,
+          status: 'COMPLETED',
+        })
+          .select('entryNumber')
+          .lean();
+        if (dupOnTargetDate) {
+          return res.status(409).json({
+            success: false,
+            message: `Duplicate entry: ${existing.flockName || existing.flockCode} already has an entry (${dupOnTargetDate.entryNumber}) on ${dateCheck.ymd}. Existing entry remains unchanged.`,
+          });
         }
       } else {
         const futureOnly = validateEntryDateWindow(entryDate, 'admin', 'Entry Date');

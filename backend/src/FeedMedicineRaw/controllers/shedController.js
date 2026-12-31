@@ -53,8 +53,6 @@ export async function createShed(req, res) {
       name,
       farm,
       shedType = '',
-      femaleCapacity = 0,
-      maleCapacity = 0,
       capacity,
     } = req.body;
 
@@ -93,26 +91,13 @@ export async function createShed(req, res) {
       }
     }
 
-    const female = Math.max(0, Number(femaleCapacity) || 0);
-    const male = Math.max(0, Number(maleCapacity) || 0);
-    const totalBirds = female + male;
     const totalCapacity = Math.max(0, Number(capacity) || 0);
-
-    if (totalBirds > totalCapacity) {
-      return res.status(400).json({
-        success: false,
-        message: `Total birds (${totalBirds.toLocaleString()}) cannot exceed Total Capacity (${totalCapacity.toLocaleString()}).`,
-      });
-    }
 
     const shed = await Shed.create({
       code: finalCode,
       name: normalizedName,
       farm: resolvedFarmId,
       shedType: typeof shedType === 'string' ? shedType.trim() : '',
-      femaleCapacity: female,
-      maleCapacity: male,
-      totalBirds,
       capacity: totalCapacity,
       createdBy: req.user._id,
     });
@@ -197,7 +182,7 @@ export async function updateShed(req, res) {
       });
     }
 
-    const { name, farm, shedType, femaleCapacity, maleCapacity, capacity } = req.body;
+    const { name, farm, shedType, capacity } = req.body;
     const shed = await Shed.findById(req.params.id);
     if (!shed) {
       return res.status(404).json({ success: false, message: 'Shed not found.' });
@@ -226,23 +211,8 @@ export async function updateShed(req, res) {
       shed.shedType = typeof shedType === 'string' ? shedType.trim() : '';
     }
 
-    const nextFemale =
-      femaleCapacity !== undefined ? Math.max(0, Number(femaleCapacity) || 0) : shed.femaleCapacity || 0;
-    const nextMale =
-      maleCapacity !== undefined ? Math.max(0, Number(maleCapacity) || 0) : shed.maleCapacity || 0;
-
-    shed.femaleCapacity = nextFemale;
-    shed.maleCapacity = nextMale;
-    shed.totalBirds = nextFemale + nextMale;
     if (capacity !== undefined) {
       shed.capacity = Math.max(0, Number(capacity) || 0);
-    }
-
-    if (shed.totalBirds > shed.capacity) {
-      return res.status(400).json({
-        success: false,
-        message: `Total birds (${shed.totalBirds.toLocaleString()}) cannot exceed Total Capacity (${shed.capacity.toLocaleString()}).`,
-      });
     }
 
     await shed.save();

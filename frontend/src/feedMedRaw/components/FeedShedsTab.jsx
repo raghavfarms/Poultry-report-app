@@ -12,8 +12,6 @@ const INITIAL_SHED_FORM = {
   name: '',
   farm: '',
   shedType: '',
-  femaleCapacity: '',
-  maleCapacity: '',
   capacity: '',
 };
 
@@ -122,26 +120,12 @@ export default function FeedShedsTab({
       .filter((s) => s.active !== false)
       .reduce(
         (acc, s) => {
-          const female = Number(s.femaleCapacity) || 0;
-          const male = Number(s.maleCapacity) || 0;
-          const birds = Number(s.totalBirds) || female + male;
-          const cap = Number(s.capacity) || 0;
-          acc.female += female;
-          acc.male += male;
-          acc.birds += birds;
-          acc.capacity += cap;
+          acc.capacity += Number(s.capacity) || 0;
           return acc;
         },
-        { female: 0, male: 0, birds: 0, capacity: 0 }
+        { capacity: 0 }
       );
   }, [filteredSheds]);
-
-  // Auto-calculated total birds & capacity check in modal
-  const modalTotalBirds =
-    Math.max(0, Number(shedFormData.femaleCapacity) || 0) +
-    Math.max(0, Number(shedFormData.maleCapacity) || 0);
-  const modalCapacity = Math.max(0, Number(shedFormData.capacity) || 0);
-  const exceedsCapacity = modalTotalBirds > modalCapacity;
 
   // Modal Handlers
   const handleOpenAddShedModal = () => {
@@ -164,8 +148,6 @@ export default function FeedShedsTab({
       name: shed.name || '',
       farm: shed.farm?._id || shed.farm || activeFirm?._id || selectedFarm,
       shedType: existingType,
-      femaleCapacity: shed.femaleCapacity ?? '',
-      maleCapacity: shed.maleCapacity ?? '',
       capacity: shed.capacity ?? '',
     });
     setIsCustomShedType(Boolean(isCustom));
@@ -193,24 +175,12 @@ export default function FeedShedsTab({
         throw new Error('Farm not loaded yet. Please refresh and try again.');
       }
 
-      const female = Math.max(0, Number(shedFormData.femaleCapacity) || 0);
-      const male = Math.max(0, Number(shedFormData.maleCapacity) || 0);
-      const totalBirds = female + male;
       const totalCapacity = Math.max(0, Number(shedFormData.capacity) || 0);
-
-      if (totalBirds > totalCapacity) {
-        throw new Error(
-          `Total birds (${totalBirds.toLocaleString()}) cannot exceed Total Capacity (${totalCapacity.toLocaleString()}).`
-        );
-      }
 
       const payload = {
         name: shedFormData.name,
         farm: targetFarm,
         shedType: (shedFormData.shedType || '').trim(),
-        femaleCapacity: female,
-        maleCapacity: male,
-        totalBirds,
         capacity: totalCapacity,
       };
 
@@ -400,9 +370,6 @@ export default function FeedShedsTab({
                 <th className="py-2.5 px-3">Shed Name</th>
                 <th className="py-2.5 px-3">Farm</th>
                 <th className="py-2.5 px-3">Shed Type</th>
-                <th className="py-2.5 px-3 text-right">Female</th>
-                <th className="py-2.5 px-3 text-right">Male</th>
-                <th className="py-2.5 px-3 text-right">Total Birds</th>
                 <th className="py-2.5 px-3 text-right">Total Capacity</th>
                 <th className="py-2.5 px-3 text-center">Status</th>
                 {canManage && <th className="py-2.5 px-3 text-center w-14">Actions</th>}
@@ -411,13 +378,13 @@ export default function FeedShedsTab({
             <tbody className="divide-y divide-slate-100">
               {loadingSheds ? (
                 <tr>
-                  <td colSpan={canManage ? 10 : 9} className="py-10 text-center text-slate-400">
+                  <td colSpan={canManage ? 7 : 6} className="py-10 text-center text-slate-400">
                     Loading sheds...
                   </td>
                 </tr>
               ) : filteredSheds.length === 0 ? (
                 <tr>
-                  <td colSpan={canManage ? 10 : 9} className="py-8 text-center text-slate-400">
+                  <td colSpan={canManage ? 7 : 6} className="py-8 text-center text-slate-400">
                     No sheds found. Click &quot;+ Add Shed&quot; to create one.
                   </td>
                 </tr>
@@ -425,9 +392,6 @@ export default function FeedShedsTab({
                 filteredSheds.map((s) => {
                   const farmLabel = getShortFarmLabel(s.farm?.name || '');
                   const isSanjana = farmLabel.toLowerCase().includes('sanjana');
-                  const female = Number(s.femaleCapacity) || 0;
-                  const male = Number(s.maleCapacity) || 0;
-                  const birds = Number(s.totalBirds) || female + male;
                   const cap = Number(s.capacity) || 0;
 
                   return (
@@ -455,15 +419,6 @@ export default function FeedShedsTab({
                         ) : (
                           <span className="text-slate-400 italic text-[11px]">None</span>
                         )}
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-mono text-pink-700 font-semibold">
-                        {female.toLocaleString()}
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-mono text-sky-700 font-semibold">
-                        {male.toLocaleString()}
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900">
-                        {birds.toLocaleString()}
                       </td>
                       <td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-700">
                         {cap.toLocaleString()}
@@ -540,15 +495,6 @@ export default function FeedShedsTab({
                 <tr className="bg-slate-50 border-t border-slate-200 text-xs font-bold text-slate-700">
                   <td colSpan={4} className="py-2 px-3">
                     Showing {filteredSheds.length} shed(s)
-                  </td>
-                  <td className="py-2 px-3 text-right font-mono text-pink-700">
-                    {totals.female.toLocaleString()}
-                  </td>
-                  <td className="py-2 px-3 text-right font-mono text-sky-700">
-                    {totals.male.toLocaleString()}
-                  </td>
-                  <td className="py-2 px-3 text-right font-mono text-slate-900">
-                    {totals.birds.toLocaleString()} birds
                   </td>
                   <td className="py-2 px-3 text-right font-mono text-emerald-800">
                     {totals.capacity.toLocaleString()} cap
@@ -705,69 +651,6 @@ export default function FeedShedsTab({
                   className="w-full h-9 px-2.5 border border-slate-300 rounded-lg text-xs font-medium text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                 />
               </div>
-
-              {/* Row 4: Female Bird, Male Bird, Auto Total Birds */}
-              <div className="grid grid-cols-3 gap-2">
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
-                    Female Bird
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    placeholder="0"
-                    value={shedFormData.femaleCapacity}
-                    onChange={(e) =>
-                      setShedFormData({
-                        ...shedFormData,
-                        femaleCapacity: e.target.value,
-                      })
-                    }
-                    className="w-full h-9 px-2.5 border border-slate-300 rounded-lg text-xs font-medium text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
-                    Male Bird
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    placeholder="0"
-                    value={shedFormData.maleCapacity}
-                    onChange={(e) =>
-                      setShedFormData({
-                        ...shedFormData,
-                        maleCapacity: e.target.value,
-                      })
-                    }
-                    className="w-full h-9 px-2.5 border border-slate-300 rounded-lg text-xs font-medium text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-700 uppercase mb-1">
-                    Total Birds
-                  </label>
-                  <input
-                    type="text"
-                    readOnly
-                    value={modalTotalBirds.toLocaleString()}
-                    className={`w-full h-9 px-2.5 border rounded-lg text-xs font-mono font-bold focus:outline-none cursor-not-allowed ${
-                      exceedsCapacity
-                        ? 'border-rose-300 bg-rose-50 text-rose-700'
-                        : 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                    }`}
-                  />
-                </div>
-              </div>
-
-              {exceedsCapacity && (
-                <div className="p-2 bg-rose-50 border border-rose-200 text-rose-700 rounded-lg text-[11px] font-semibold">
-                  ⚠ Total Birds ({modalTotalBirds.toLocaleString()}) must be less than or equal to Total Capacity ({modalCapacity.toLocaleString()}).
-                </div>
-              )}
 
               <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100">
                 <button

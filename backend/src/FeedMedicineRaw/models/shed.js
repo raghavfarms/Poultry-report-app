@@ -29,22 +29,6 @@ const shedSchema=new mongoose.Schema({
         trim:true,
         default:'',
     },
-    
-    femaleCapacity:{
-        type:Number,
-        min:0,
-        default:0,
-    },
-    maleCapacity:{
-        type:Number,
-        min:0,
-        default:0,
-    },
-    totalBirds:{
-        type:Number,
-        min:0,
-        default:0,
-    },
     capacity:{
         type:Number,
         min:0,

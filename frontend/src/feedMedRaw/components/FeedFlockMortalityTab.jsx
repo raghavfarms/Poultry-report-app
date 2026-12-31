@@ -206,6 +206,36 @@ export default function FeedFlockMortalityTab({
     return selectedFlock ? [selectedFlock] : [];
   }, [editingEntry, isAllFlocksMode, eligibleFlocks, selectedFlock]);
 
+  const existingEntryByFlockForModalDate = useMemo(() => {
+    const map = new Map();
+    const targetYmd = String(entryDate || '').slice(0, 10);
+    if (!targetYmd) return map;
+    for (const e of entries) {
+      if (e.status === 'CANCELLED') continue;
+      if (editingEntry && String(e._id) === String(editingEntry._id)) continue;
+      const d = e.entryDate ? String(e.entryDate).slice(0, 10) : '';
+      if (d === targetYmd) {
+        const fId = String(e.flock?._id || e.flock || '');
+        if (fId && !map.has(fId)) map.set(fId, e);
+      }
+    }
+    return map;
+  }, [entries, entryDate, editingEntry]);
+
+  const duplicateFlocksOnDate = useMemo(() => {
+    if (editingEntry) {
+      const fId = String(editingEntry.flock?._id || editingEntry.flock || selectedFlock?._id || '');
+      const dup = existingEntryByFlockForModalDate.get(fId);
+      return dup ? [{ flock: selectedFlock, entry: dup }] : [];
+    }
+    return displayedFlocks
+      .filter((fl) => existingEntryByFlockForModalDate.has(String(fl._id)))
+      .map((fl) => ({ flock: fl, entry: existingEntryByFlockForModalDate.get(String(fl._id)) }));
+  }, [editingEntry, selectedFlock, displayedFlocks, existingEntryByFlockForModalDate]);
+
+  const allDisplayedAreDuplicate =
+    displayedFlocks.length > 0 && duplicateFlocksOnDate.length === displayedFlocks.length;
+
   const buildTargetsForFlock = useCallback(
     (flockObj) => {
       if (!flockObj) return [];
@@ -997,7 +1027,7 @@ export default function FeedFlockMortalityTab({
   const handleOpenEntryModal = () => {
     setEditingEntry(null);
     setSelectedFlockId(eligibleFlocks.length > 1 ? 'ALL' : eligibleFlocks[0]?._id || '');
-    setEntryDate(new Date().toISOString().slice(0, 10));
+    setEntryDate(getLocalYMD(0));
     setRecordedByName(defaultOperator);
     setEntryNotes('');
     setModalError('');
@@ -1092,6 +1122,20 @@ export default function FeedFlockMortalityTab({
     const rowStats = {};
 
     for (const t of selectedFlockTargets) {
+      if (!editingEntry && existingEntryByFlockForModalDate.has(t.flockId)) {
+        const afterF = t.liveF;
+        const afterM = t.liveM;
+        rowStats[t.key] = {
+          afterF,
+          afterM,
+          afterTotal: afterF + afterM,
+          avgGm: 0,
+          femaleAvgGm: 0,
+          maleAvgGm: 0,
+          hasError: false,
+        };
+        continue;
+      }
       const row = shedRows[t.key] || {};
       const feedKg = Math.max(0, Number(row.feedQtyKg) || 0);
       const maleFeedKg = Math.max(0, Number(row.maleFeedQtyKg) || 0);
@@ -1202,7 +1246,7 @@ export default function FeedFlockMortalityTab({
       rowStats,
       neededByFeed,
     };
-  }, [displayedFlocks, selectedFlockTargets, shedRows, modalAvailableFeeds, editingEntry]);
+  }, [displayedFlocks, selectedFlockTargets, shedRows, modalAvailableFeeds, editingEntry, existingEntryByFlockForModalDate]);
 
   const handleSubmitEntry = async (e) => {
     e.preventDefault();
@@ -1220,8 +1264,18 @@ export default function FeedFlockMortalityTab({
         throw new Error(`You can only select dates from ${minEntryDate} to ${maxEntryDate} (last 3 days).`);
       }
 
+      if (allDisplayedAreDuplicate) {
+        const names = duplicateFlocksOnDate
+          .map((d) => `${d.flock?.flockName || d.flock?.code || 'Flock'} (${d.entry.entryNumber})`)
+          .join(', ');
+        throw new Error(
+          `Duplicate entry blocked: ${names} already entered on ${formatDateDDMMYYYY(chosenDate)}. Only 1 entry per day is allowed — existing entry remains unchanged.`
+        );
+      }
+
       const byFlock = new Map();
       for (const t of selectedFlockTargets) {
+        if (!editingEntry && existingEntryByFlockForModalDate.has(t.flockId)) continue;
         const r = shedRows[t.key] || {};
         const feedQtyKg = Number(r.feedQtyKg) || 0;
         const maleFeedQtyKg = Number(r.maleFeedQtyKg) || 0;
@@ -1468,7 +1522,7 @@ export default function FeedFlockMortalityTab({
                       : 'border-slate-300 hover:border-teal-400'
                   }`}
                 >
-                  {/* Header */}
+                  {/* Header: Flock + Age on left, Live Birds pill on right */}
                   <div
                     className={`w-full px-2.5 py-1 border-b flex items-center justify-between gap-2 text-[11px] ${
                       isSelected
@@ -1487,71 +1541,66 @@ export default function FeedFlockMortalityTab({
                       )}
                     </div>
 
-                    <span
-                      className={`px-1.5 py-0.2 rounded border text-[10px] font-bold whitespace-nowrap shrink-0 ${
-                        isLowLeft
-                          ? 'bg-rose-50 border-rose-300 text-rose-800'
-                          : 'bg-emerald-50 border-emerald-300 text-emerald-800'
-                      }`}
-                    >
-                      Left {b.leftKg.toLocaleString()} kg
+                    <span className="px-2 py-0.5 rounded border bg-emerald-50 border-emerald-300 text-emerald-900 text-[11px] font-extrabold whitespace-nowrap shrink-0">
+                      Live: {b.liveBirds.toLocaleString()} <span className="font-bold">({b.liveF.toLocaleString()}F · {b.liveM.toLocaleString()}M)</span>
                     </span>
                   </div>
 
-                  {/* Bird KPIs */}
+                  {/* Big 3-Column Feed KPIs */}
                   <div className="w-full flex-1 grid grid-cols-3 divide-x divide-slate-300 py-1.5 text-center items-center leading-tight">
                     <div className="px-1.5">
                       <p className="text-[8.5px] font-bold text-slate-700 uppercase tracking-wider">
-                        Placed
+                        Feed Made
                       </p>
-                      <p className="text-[13px] font-extrabold text-slate-950 mt-0.5">
-                        {b.placedBirds.toLocaleString()}
-                      </p>
-                      <p className="text-[9.5px] text-slate-700 font-semibold">
-                        {b.placedF.toLocaleString()}F · {b.placedM.toLocaleString()}M
+                      <p className="text-[12px] font-extrabold text-blue-800 mt-0.5">
+                        {b.producedKg.toLocaleString()} kg
                       </p>
                     </div>
 
                     <div className="px-1.5">
-                      <p className="text-[8.5px] font-bold text-rose-700 uppercase tracking-wider">
-                        Cum Mort ({b.cumMortPct}%)
+                      <p className="text-[8.5px] font-bold text-slate-700 uppercase tracking-wider">
+                        Consumed
                       </p>
-                      <p className="text-[13px] font-extrabold text-rose-800 mt-0.5">
-                        {b.cumMortTotal.toLocaleString()}
+                      <p className="text-[12px] font-extrabold text-amber-800 mt-0.5">
+                        {b.issuedKg.toLocaleString()} kg
                       </p>
-                      <p className="text-[9.5px] text-slate-700 font-semibold">
-                        {b.cumMortF.toLocaleString()}F · {b.cumMortM.toLocaleString()}M
-                      </p>
+                      {b.maleIssuedKg > 0 && (
+                        <p
+                          className="text-[9px] text-sky-900 font-bold mt-0.5"
+                          title="Shared Male Feed consumed by this flock"
+                        >
+                          ♂ Male Cons: {b.maleIssuedKg.toLocaleString()} kg
+                        </p>
+                      )}
                     </div>
 
-                    <div className="px-1.5">
-                      <p className="text-[8.5px] font-bold text-emerald-700 uppercase tracking-wider">
-                        Live Now
+                    <div className={`px-1.5 ${isLowLeft ? 'bg-rose-50/60' : ''}`}>
+                      <p
+                        className={`text-[8.5px] font-bold uppercase tracking-wider ${
+                          isLowLeft ? 'text-rose-700' : 'text-emerald-700'
+                        }`}
+                      >
+                        Feed Left
                       </p>
-                      <p className="text-[13px] font-extrabold text-emerald-800 mt-0.5">
-                        {b.liveBirds.toLocaleString()}
-                      </p>
-                      <p className="text-[9.5px] text-slate-700 font-semibold">
-                        {b.liveF.toLocaleString()}F · {b.liveM.toLocaleString()}M
+                      <p
+                        className={`text-[12px] font-extrabold mt-0.5 ${
+                          isLowLeft ? 'text-rose-800' : 'text-emerald-800'
+                        }`}
+                      >
+                        {b.leftKg.toLocaleString()} kg
                       </p>
                     </div>
                   </div>
 
-                  {/* Feed Footer */}
-                  <div className="w-full px-2.5 py-1 border-t border-slate-200 bg-slate-50/90 flex items-center justify-between gap-2 text-[10px] font-bold">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-blue-800">Made: {b.producedKg.toLocaleString()}</span>
-                      <span className="text-slate-400">·</span>
-                      <span className="text-amber-800">Cons.: {b.issuedKg.toLocaleString()} kg</span>
-                    </div>
-                    {b.maleIssuedKg > 0 && (
-                      <span
-                        className="px-1.5 py-0.2 rounded bg-sky-50 border border-sky-200 text-sky-900 shrink-0"
-                        title="Shared Male Feed consumed by this flock"
-                      >
-                        ♂ {b.maleIssuedKg.toLocaleString()} kg
-                      </span>
-                    )}
+                  {/* Compact Bottom Bird Summary Strip */}
+                  <div className="w-full px-2.5 py-1 border-t border-slate-200 bg-slate-50/90 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[11px] font-semibold text-slate-700">
+                    <span>
+                      Placed: <strong className="text-slate-900">{b.placedBirds.toLocaleString()}</strong>
+                    </span>
+                    <span>
+                      Cum Mort: <strong className="text-rose-800">{b.cumMortTotal.toLocaleString()} ({b.cumMortPct}%)</strong>{' '}
+                      <span className="text-slate-700">({b.cumMortF.toLocaleString()}F · {b.cumMortM.toLocaleString()}M)</span>
+                    </span>
                   </div>
                 </button>
               );
@@ -1570,6 +1619,7 @@ export default function FeedFlockMortalityTab({
               const totLiveM = eligibleFlocks.reduce((s, fl) => s + (Number(fl.liveMaleBirds) || 0), 0);
               const totMortPct =
                 totPlaced > 0 && totMort > 0 ? Number(((totMort * 100) / totPlaced).toFixed(2)) : 0;
+              const isFarmLowLeft = (Number(feedStockSummary.balanceKg) || 0) <= 0;
 
               return (
                 <button
@@ -1582,68 +1632,76 @@ export default function FeedFlockMortalityTab({
                       : 'border-amber-400 hover:border-emerald-500'
                   }`}
                 >
-                  {/* Header */}
+                  {/* Header: Farm Total on left, Live Birds or Show All pill on right */}
                   <div className="w-full px-2.5 py-1 border-b border-slate-300 bg-slate-100 flex items-center justify-between gap-2 text-[11px]">
                     <span className="font-extrabold text-slate-950 text-xs truncate">
                       🏢 {selectedFarm} Total ({eligibleFlocks.length} Flocks)
                     </span>
                     <span
-                      className={`px-1.5 py-0.2 rounded border text-[10px] font-bold whitespace-nowrap shrink-0 ${
+                      className={`px-2 py-0.5 rounded border text-[11px] font-extrabold whitespace-nowrap shrink-0 ${
                         filterFlockId === 'All'
-                          ? 'bg-white border-slate-300 text-slate-900'
+                          ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
                           : 'bg-emerald-600 border-emerald-600 text-white'
                       }`}
                     >
-                      {filterFlockId === 'All' ? `Feed Left ${feedStockSummary.balanceKg.toLocaleString()} kg` : 'Show All'}
+                      {filterFlockId === 'All'
+                        ? (
+                          <>
+                            Live: {totLive.toLocaleString()}{' '}
+                            <span className="font-bold">({totLiveF.toLocaleString()}F · {totLiveM.toLocaleString()}M)</span>
+                          </>
+                        )
+                        : 'Show All'}
                     </span>
                   </div>
 
-                  {/* Bird KPIs */}
+                  {/* Big 3-Column Feed KPIs */}
                   <div className="w-full flex-1 grid grid-cols-3 divide-x divide-slate-300 py-1.5 text-center items-center leading-tight">
                     <div className="px-1.5">
                       <p className="text-[8.5px] font-bold text-slate-700 uppercase tracking-wider">
-                        Total Placed
+                        Total Made
                       </p>
-                      <p className="text-[13px] font-extrabold text-slate-950 mt-0.5">
-                        {totPlaced.toLocaleString()}
-                      </p>
-                      <p className="text-[9.5px] text-slate-700 font-semibold">
-                        {totPlacedF.toLocaleString()}F · {totPlacedM.toLocaleString()}M
+                      <p className="text-[12px] font-extrabold text-blue-800 mt-0.5">
+                        {feedStockSummary.producedKg.toLocaleString()} kg
                       </p>
                     </div>
 
                     <div className="px-1.5">
-                      <p className="text-[8.5px] font-bold text-rose-700 uppercase tracking-wider">
-                        Cum Mort ({totMortPct}%)
+                      <p className="text-[8.5px] font-bold text-slate-700 uppercase tracking-wider">
+                        Total Cons.
                       </p>
-                      <p className="text-[13px] font-extrabold text-rose-800 mt-0.5">
-                        {totMort.toLocaleString()}
-                      </p>
-                      <p className="text-[9.5px] text-slate-700 font-semibold">
-                        {totMortF.toLocaleString()}F · {totMortM.toLocaleString()}M
+                      <p className="text-[12px] font-extrabold text-amber-800 mt-0.5">
+                        {feedStockSummary.issuedKg.toLocaleString()} kg
                       </p>
                     </div>
 
-                    <div className="px-1.5">
-                      <p className="text-[8.5px] font-bold text-emerald-700 uppercase tracking-wider">
-                        Live Birds
+                    <div className={`px-1.5 ${isFarmLowLeft ? 'bg-rose-50/60' : ''}`}>
+                      <p
+                        className={`text-[8.5px] font-bold uppercase tracking-wider ${
+                          isFarmLowLeft ? 'text-rose-700' : 'text-emerald-700'
+                        }`}
+                      >
+                        Feed Left
                       </p>
-                      <p className="text-[13px] font-extrabold text-emerald-800 mt-0.5">
-                        {totLive.toLocaleString()}
-                      </p>
-                      <p className="text-[9.5px] text-slate-700 font-semibold">
-                        {totLiveF.toLocaleString()}F · {totLiveM.toLocaleString()}M
+                      <p
+                        className={`text-[12px] font-extrabold mt-0.5 ${
+                          isFarmLowLeft ? 'text-rose-800' : 'text-emerald-800'
+                        }`}
+                      >
+                        {feedStockSummary.balanceKg.toLocaleString()} kg
                       </p>
                     </div>
                   </div>
 
-                  {/* Feed Footer */}
-                  <div className="w-full px-2.5 py-1 border-t border-slate-200 bg-slate-50/90 flex items-center justify-between gap-2 text-[10px] font-bold">
-                    <span className="text-blue-800">
-                      Total Made: {feedStockSummary.producedKg.toLocaleString()} kg
+                  {/* Compact Bottom Bird Summary Strip */}
+                  <div className="w-full px-2.5 py-1 border-t border-slate-200 bg-slate-50/90 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[11px] font-semibold text-slate-700">
+                    <span>
+                      Placed: <strong className="text-slate-900">{totPlaced.toLocaleString()}</strong>{' '}
+                      <span>({totPlacedF.toLocaleString()}F · {totPlacedM.toLocaleString()}M)</span>
                     </span>
-                    <span className="text-amber-800">
-                      Total Cons.: {feedStockSummary.issuedKg.toLocaleString()} kg
+                    <span>
+                      Cum Mort: <strong className="text-rose-800">{totMort.toLocaleString()} ({totMortPct}%)</strong>{' '}
+                      <span>({totMortF.toLocaleString()}F · {totMortM.toLocaleString()}M)</span>
                     </span>
                   </div>
                 </button>
@@ -1989,25 +2047,48 @@ export default function FeedFlockMortalityTab({
                           )}
                           {eligibleFlocks.map((fl) => {
                             const isSelected = String(fl._id) === String(selectedFlockId);
+                            const hasDup = existingEntryByFlockForModalDate.has(String(fl._id));
                             return (
                               <button
                                 key={fl._id}
                                 type="button"
                                 onClick={() => setSelectedFlockId(fl._id)}
+                                title={
+                                  hasDup
+                                    ? `Already entered on ${formatDateDDMMYYYY(entryDate)}`
+                                    : undefined
+                                }
                                 className={`px-2 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer flex items-center gap-1 ${
                                   isSelected
                                     ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-                                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                                    : hasDup
+                                      ? 'bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100'
+                                      : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
                                 }`}
                               >
                                 <span>🐔 {fl.flockName}</span>
                                 <span
                                   className={`text-[10px] font-mono ${
-                                    isSelected ? 'text-emerald-100' : 'text-slate-500'
+                                    isSelected
+                                      ? 'text-emerald-100'
+                                      : hasDup
+                                        ? 'text-amber-700'
+                                        : 'text-slate-500'
                                   }`}
                                 >
                                   ({Number(fl.liveTotalBirds || 0).toLocaleString()})
                                 </span>
+                                {hasDup && (
+                                  <span
+                                    className={`px-1 py-0.2 rounded text-[9px] font-extrabold ${
+                                      isSelected
+                                        ? 'bg-white/20 text-white'
+                                        : 'bg-amber-200/80 text-amber-950'
+                                    }`}
+                                  >
+                                    ✓ Done
+                                  </span>
+                                )}
                               </button>
                             );
                           })}
@@ -2045,6 +2126,38 @@ export default function FeedFlockMortalityTab({
                     </div>
                   </div>
                 </div>
+
+                {duplicateFlocksOnDate.length > 0 && (
+                  <div className="px-2.5 py-2 bg-amber-50 border border-amber-300 text-amber-950 rounded-xl text-[11px] font-semibold flex items-start gap-2">
+                    <span className="shrink-0">⚠️</span>
+                    <span>
+                      {allDisplayedAreDuplicate ? (
+                        <>
+                          <strong>Duplicate Entry Warning:</strong>{' '}
+                          {duplicateFlocksOnDate
+                            .map(
+                              (d) =>
+                                `${d.flock?.flockName || d.flock?.code || 'Flock'} (${d.entry.entryNumber})`
+                            )
+                            .join(', ')}{' '}
+                          already entered on <strong>{formatDateDDMMYYYY(entryDate)}</strong>. Only{' '}
+                          <strong>1 entry per day</strong> is allowed — existing entry remains unchanged.
+                        </>
+                      ) : (
+                        <>
+                          <strong>Already Entered on {formatDateDDMMYYYY(entryDate)}:</strong>{' '}
+                          {duplicateFlocksOnDate
+                            .map(
+                              (d) =>
+                                `${d.flock?.flockName || d.flock?.code || 'Flock'} (${d.entry.entryNumber})`
+                            )
+                            .join(', ')}{' '}
+                          {duplicateFlocksOnDate.length === 1 ? 'is' : 'are'} locked so existing entry stays unchanged. You can enter remaining flock(s).
+                        </>
+                      )}
+                    </span>
+                  </div>
+                )}
 
                 {displayedFlocks.length === 0 ? (
                   <div className="p-6 text-center text-xs text-slate-500 border border-dashed border-slate-300 rounded-xl">
@@ -2118,20 +2231,34 @@ export default function FeedFlockMortalityTab({
                             const hasPrimary = (fm.allowedPrimaryFeeds || []).length > 0;
                             const hasSeparateMale =
                               fm.needsMaleFeed && (fm.allowedMaleFeeds || []).length > 0;
+                            const dupEntryForGroup =
+                              !editingEntry && existingEntryByFlockForModalDate.get(g.flockId);
+                            const isFlockLockedDuplicate = Boolean(dupEntryForGroup);
                             const colSpanCount =
                               5 + (showPerShedFeedCol ? 1 : 0) + (anyNeedsMaleFeed ? 1 : 0);
 
                             return (
                               <Fragment key={g.flockId}>
                                 {flockGroups.length > 1 && (
-                                  <tr className="bg-emerald-50/80 border-t border-slate-300">
+                                  <tr
+                                    className={`border-t border-slate-300 ${
+                                      isFlockLockedDuplicate ? 'bg-amber-50/90' : 'bg-emerald-50/80'
+                                    }`}
+                                  >
                                     <td colSpan={colSpanCount} className="py-1 px-2.5">
                                       <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-emerald-950">
-                                        <span>
-                                          🐔 {g.flock.flockName || g.flock.code}{' '}
-                                          <span className="text-teal-700 font-semibold">
-                                            ({Math.floor(fm.ageWeeks)}w)
+                                        <span className="flex items-center gap-1.5 flex-wrap">
+                                          <span>
+                                            🐔 {g.flock.flockName || g.flock.code}{' '}
+                                            <span className="text-teal-700 font-semibold">
+                                              ({Math.floor(fm.ageWeeks)}w)
+                                            </span>
                                           </span>
+                                          {isFlockLockedDuplicate && (
+                                            <span className="px-1.5 py-0.2 rounded bg-amber-200/80 border border-amber-300 text-amber-950 text-[10px] font-extrabold">
+                                              🔒 Entered ({dupEntryForGroup.entryNumber}) · Locked
+                                            </span>
+                                          )}
                                         </span>
                                         <span className="font-mono text-[10px] text-emerald-800">
                                           Live: {Number(g.flock.liveTotalBirds || 0).toLocaleString()}
@@ -2150,7 +2277,16 @@ export default function FeedFlockMortalityTab({
                                   };
 
                                   return (
-                                    <tr key={sid} className={stats.hasError ? 'bg-rose-50/40' : ''}>
+                                    <tr
+                                      key={sid}
+                                      className={
+                                        isFlockLockedDuplicate
+                                          ? 'bg-amber-50/30 opacity-60'
+                                          : stats.hasError
+                                            ? 'bg-rose-50/40'
+                                            : ''
+                                      }
+                                    >
                                       <td className="py-1 px-2.5 border-r border-slate-200 align-middle whitespace-nowrap leading-tight">
                                         <p className="font-bold text-slate-900 text-xs">{t.shedName}</p>
                                         <p className="text-[10px] font-mono text-slate-500">
@@ -2169,13 +2305,13 @@ export default function FeedFlockMortalityTab({
                                           type="number"
                                           step="any"
                                           min="0"
-                                          disabled={!hasPrimary}
+                                          disabled={!hasPrimary || isFlockLockedDuplicate}
                                           placeholder="0"
-                                          value={row.feedQtyKg ?? ''}
+                                          value={isFlockLockedDuplicate ? '' : row.feedQtyKg ?? ''}
                                           onChange={(e) => updateShedRow(sid, 'feedQtyKg', e.target.value)}
                                           className="w-full h-7 px-2 border border-slate-300 rounded-md text-xs font-bold text-center disabled:bg-slate-100 disabled:text-slate-400 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                                         />
-                                        {(!hasSeparateMale ? stats.avgGm > 0 : stats.femaleAvgGm > 0) && (
+                                        {!isFlockLockedDuplicate && (!hasSeparateMale ? stats.avgGm > 0 : stats.femaleAvgGm > 0) && (
                                           <p className="text-[9px] font-mono font-bold text-indigo-700 text-center leading-none mt-0.5">
                                             ~{!hasSeparateMale ? stats.avgGm : stats.femaleAvgGm} gm
                                           </p>
@@ -2189,12 +2325,13 @@ export default function FeedFlockMortalityTab({
                                                 type="number"
                                                 step="any"
                                                 min="0"
+                                                disabled={isFlockLockedDuplicate}
                                                 placeholder="0"
-                                                value={row.maleFeedQtyKg ?? ''}
+                                                value={isFlockLockedDuplicate ? '' : row.maleFeedQtyKg ?? ''}
                                                 onChange={(e) => updateShedRow(sid, 'maleFeedQtyKg', e.target.value)}
-                                                className="w-full h-7 px-2 border border-sky-200 bg-sky-50/50 rounded-md text-xs font-bold text-center text-sky-900 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                                className="w-full h-7 px-2 border border-sky-200 bg-sky-50/50 rounded-md text-xs font-bold text-center text-sky-900 disabled:bg-slate-100 disabled:text-slate-400 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                                               />
-                                              {stats.maleAvgGm > 0 && (
+                                              {!isFlockLockedDuplicate && stats.maleAvgGm > 0 && (
                                                 <p className="text-[9px] font-mono font-bold text-sky-700 text-center leading-none mt-0.5">
                                                   ~{stats.maleAvgGm} gm
                                                 </p>
@@ -2211,10 +2348,11 @@ export default function FeedFlockMortalityTab({
                                           step="1"
                                           min="0"
                                           max={t.liveF}
+                                          disabled={isFlockLockedDuplicate}
                                           placeholder="0"
-                                          value={row.femaleMortality ?? ''}
+                                          value={isFlockLockedDuplicate ? '' : row.femaleMortality ?? ''}
                                           onChange={(e) => updateShedRow(sid, 'femaleMortality', e.target.value)}
-                                          className="w-full h-7 px-1 border border-slate-300 rounded-md text-xs font-bold text-center text-rose-700 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                          className="w-full h-7 px-1 border border-slate-300 rounded-md text-xs font-bold text-center text-rose-700 disabled:bg-slate-100 disabled:text-slate-400 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                                         />
                                       </td>
                                       <td className="py-1 px-1.5 border-r border-slate-200 align-middle">
@@ -2223,10 +2361,11 @@ export default function FeedFlockMortalityTab({
                                           step="1"
                                           min="0"
                                           max={t.liveM}
+                                          disabled={isFlockLockedDuplicate}
                                           placeholder="0"
-                                          value={row.maleMortality ?? ''}
+                                          value={isFlockLockedDuplicate ? '' : row.maleMortality ?? ''}
                                           onChange={(e) => updateShedRow(sid, 'maleMortality', e.target.value)}
-                                          className="w-full h-7 px-1 border border-slate-300 rounded-md text-xs font-bold text-center text-rose-700 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                          className="w-full h-7 px-1 border border-slate-300 rounded-md text-xs font-bold text-center text-rose-700 disabled:bg-slate-100 disabled:text-slate-400 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                                         />
                                       </td>
                                       <td className="py-1 px-2.5 text-right font-mono align-middle whitespace-nowrap leading-tight">
@@ -2291,6 +2430,7 @@ export default function FeedFlockMortalityTab({
                   disabled={
                     submitting ||
                     displayedFlocks.length === 0 ||
+                    allDisplayedAreDuplicate ||
                     modalSummary.shortages.length > 0 ||
                     (modalSummary.totalFeedKg <= 0 && modalSummary.totalMort <= 0)
                   }

@@ -227,7 +227,8 @@ export async function getFeedStockRegister(req, res) {
       const isIncoming = String(t.toFarm?._id || t.toFarm) === String(farmId) && t.status === 'ACCEPTED';
       const isOutgoing =
         String(t.fromFarm?._id || t.fromFarm) === String(farmId) &&
-        ['PENDING', 'ACCEPTED'].includes(t.status);
+        (t.status === 'ACCEPTED' ||
+          (t.status === 'PENDING' && t.stockHeldWithoutDeduction !== true));
 
       const row = ensureRegisterRow(rowsMap, {
         key: `ITEM:${String(itemId)}`,

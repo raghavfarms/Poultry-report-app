@@ -11,6 +11,7 @@ import { toBaseQuantity, getNextInwardNumber, getNextInwardNumberStart } from '.
 import { ensureBatchesInitialized, syncBatchesToFarmQty } from '../services/feedBatchFifoService.js';
 import { validateEntryDateWindow } from '../services/dateWindowService.js';
 import { reverseExtraGeneralMedicines } from '../services/feedProductionService.js';
+import { getPendingTransferHolds } from '../services/transferHoldService.js';
 import FeedProductionBatch from '../models/FeedProductionBatch.js';
 import DailyFlockShedEntry from '../models/DailyFlockShedEntry.js';
 import FeedStockAudit from '../models/FeedStockAudit.js';
@@ -245,8 +246,16 @@ export async function cancelStockInward(req, res) {
 
     const { baseQty: originalBaseQty } = toBaseQuantity(inward.quantity, inward.uom || inward.baseUom);
     const unusedQty = Number(inward.baseQty) || 0;
+    const { holdByItem, holdByInward } = await getPendingTransferHolds(inward.farm);
 
     if (inward.itemType === 'Feed Medicine') {
+      const heldForBatch = holdByInward.get(String(inward._id)) || 0;
+      if (heldForBatch > 0) {
+        return res.status(400).json({
+          success: false,
+          message: `Cannot cancel/delete batch #${inward.batchNumber || inward.inwardNumber}: ${heldForBatch} ${inward.baseUom} is currently on hold for a pending transfer.`,
+        });
+      }
       const hasFeedMillConsumption = unusedQty + 0.0001 < originalBaseQty;
       inward.baseQty = 0;
       if (!hasFeedMillConsumption) {
@@ -290,12 +299,14 @@ export async function cancelStockInward(req, res) {
       });
     }
 
-    // Raw Material: Atomically deduct ONLY if sufficient currentQty remains
+    // Raw Material: Atomically deduct ONLY if sufficient free stock (excluding pending transfer holds) remains
+    const heldForItem = holdByItem.get(String(inward.item)) || 0;
+    const requiredTotal = Number((unusedQty + heldForItem).toFixed(4));
     const decremented = await FarmStock.findOneAndUpdate(
       {
         farm: inward.farm,
         item: inward.item,
-        currentQty: { $gte: unusedQty },
+        currentQty: { $gte: requiredTotal },
       },
       {
         $inc: { currentQty: -unusedQty },
@@ -307,7 +318,10 @@ export async function cancelStockInward(req, res) {
     if (!decremented) {
       return res.status(400).json({
         success: false,
-        message: 'Cannot cancel: part of this inward stock has already been consumed in FeedMill.',
+        message:
+          heldForItem > 0
+            ? `Cannot cancel: ${heldForItem} ${inward.baseUom} is on hold for a pending transfer or already consumed in FeedMill.`
+            : 'Cannot cancel: part of this inward stock has already been consumed in FeedMill.',
       });
     }
 

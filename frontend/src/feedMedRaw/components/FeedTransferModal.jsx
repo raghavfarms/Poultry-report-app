@@ -334,7 +334,10 @@ export default function FeedTransferModal({
                 </label>
                 {selectedEntry && (
                   <span className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-extrabold shrink-0">
-                    Stock: {formatQty(selectedEntry.transferableQty)} {selectedEntry.baseUom}
+                    Avail: {formatQty(selectedEntry.transferableQty)} {selectedEntry.baseUom}
+                    {Number(selectedEntry.onHoldQty) > 0
+                      ? ` (${formatQty(selectedEntry.onHoldQty)} hold)`
+                      : ''}
                   </span>
                 )}
               </div>
@@ -497,8 +500,8 @@ export default function FeedTransferModal({
           <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-xl text-[11px] text-amber-900 flex items-center gap-2">
             <span className="shrink-0">🔒</span>
             <span>
-              <strong className="font-bold">Hold Protection:</strong> Selected stock stays on hold at{' '}
-              {senderFarmName} until Admin approves.
+              <strong className="font-bold">Hold Protection:</strong> Requested stock stays visible at{' '}
+              {senderFarmName} (on hold in backend) until Admin approves. Stock deducts only on approval.
             </span>
           </div>
         </form>

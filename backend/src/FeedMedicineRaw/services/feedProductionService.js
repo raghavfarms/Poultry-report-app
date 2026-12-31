@@ -7,6 +7,7 @@ import MedicineBatch from '../../medicine/models/MedicineBatch.js';
 import MedicineIssue from '../../medicine/models/MedicineIssue.js';
 import MedicineTransaction from '../../medicine/models/MedicineTransaction.js';
 import { toBaseQuantity } from './stockUnitService.js';
+import { getPendingTransferHolds } from './transferHoldService.js';
 
 function createHttpError(message, status = 400) {
   const err = new Error(message);
@@ -77,22 +78,30 @@ export function calculateScaledIngredients(formulation, batchTons) {
  */
 export async function verifyIngredientsStockAvailable(farmId, scaledIngredients) {
   const itemIds = scaledIngredients.map((i) => i.item);
-  const stocks = await FarmStock.find({
-    farm: farmId,
-    item: { $in: itemIds },
-  })
-    .select('item currentQty')
-    .lean();
+  const [stocks, holds] = await Promise.all([
+    FarmStock.find({
+      farm: farmId,
+      item: { $in: itemIds },
+    })
+      .select('item currentQty')
+      .lean(),
+    getPendingTransferHolds(farmId),
+  ]);
 
+  const { holdByItem, holdByInward } = holds;
   const qtyByItem = new Map(stocks.map((s) => [String(s.item), Number(s.currentQty) || 0]));
   const todayStr = new Date().toISOString().slice(0, 10);
   const shortages = [];
 
   for (const ing of scaledIngredients) {
     if (ing.usedQty <= 0) continue;
-    const available = qtyByItem.get(String(ing.item)) || 0;
+    const itemIdStr = String(ing.item);
+    const totalStock = qtyByItem.get(itemIdStr) || 0;
+    const onHold = holdByItem.get(itemIdStr) || 0;
+    const available = Number(Math.max(0, totalStock - onHold).toFixed(4));
     if (available + 0.0001 < ing.usedQty) {
-      shortages.push(`${ing.itemName} (need ${ing.usedQty} ${ing.baseUom}, available ${available} ${ing.baseUom})`);
+      const holdNote = onHold > 0 ? ` (${totalStock} in stock − ${onHold} on transfer hold)` : '';
+      shortages.push(`${ing.itemName} (need ${ing.usedQty} ${ing.baseUom}, available ${available} ${ing.baseUom}${holdNote})`);
       continue;
     }
 
@@ -107,7 +116,10 @@ export async function verifyIngredientsStockAvailable(farmId, scaledIngredients)
       })
         .select('baseQty')
         .lean();
-      const nonExpiredTotal = validBatches.reduce((sum, b) => sum + (Number(b.baseQty) || 0), 0);
+      const nonExpiredTotal = validBatches.reduce(
+        (sum, b) => sum + Math.max(0, (Number(b.baseQty) || 0) - (holdByInward.get(String(b._id)) || 0)),
+        0
+      );
       if (nonExpiredTotal + 0.0001 < ing.usedQty) {
         shortages.push(
           `${ing.itemName} non-expired batch stock insufficient (need ${ing.usedQty} ${ing.baseUom}, valid available ${Number(nonExpiredTotal.toFixed(3))} ${ing.baseUom})`
@@ -175,24 +187,31 @@ export async function verifyGeneralMedicinesAvailable(farmId, extraGeneralMedici
 export async function deductFeedMedBatchesFEFO({ farmId, itemId, itemName, neededQty }) {
   const todayStr = new Date().toISOString().slice(0, 10);
 
-  const batches = await FeedStockInward.find({
-    farm: farmId,
-    item: itemId,
-    status: 'ACTIVE',
-    itemType: 'Feed Medicine',
-    baseQty: { $gt: 0 },
-    expiryDate: { $gte: todayStr },
-  }).sort({ expiryDate: 1, inwardDate: 1 });
+  const [batches, holds] = await Promise.all([
+    FeedStockInward.find({
+      farm: farmId,
+      item: itemId,
+      status: 'ACTIVE',
+      itemType: 'Feed Medicine',
+      baseQty: { $gt: 0 },
+      expiryDate: { $gte: todayStr },
+    }).sort({ expiryDate: 1, inwardDate: 1 }),
+    getPendingTransferHolds(farmId),
+  ]);
 
+  const { holdByInward } = holds;
   let remaining = Number(neededQty) || 0;
   const allocations = [];
 
   for (const batch of batches) {
     if (remaining <= 0.0001) break;
-    const avail = Number(batch.baseQty) || 0;
+    const rawAvail = Number(batch.baseQty) || 0;
+    const held = holdByInward.get(String(batch._id)) || 0;
+    const avail = Math.max(0, Number((rawAvail - held).toFixed(4)));
+    if (avail <= 0.0001) continue;
     const take = Math.min(avail, remaining);
 
-    batch.baseQty = Number((avail - take).toFixed(4));
+    batch.baseQty = Number((rawAvail - take).toFixed(4));
     await batch.save();
 
     allocations.push({

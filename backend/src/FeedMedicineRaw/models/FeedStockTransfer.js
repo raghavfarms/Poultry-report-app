@@ -85,6 +85,10 @@ const feedStockTransferSchema = new mongoose.Schema(
       default: 'PENDING',
       index: true,
     },
+    stockHeldWithoutDeduction: {
+      type: Boolean,
+      default: true,
+    },
     rejectionReason: {
       type: String,
       trim: true,
